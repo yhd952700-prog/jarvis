@@ -35,7 +35,6 @@ fail-closed 抛错，绝不本地编造 slot / 次跑时刻（宁可链停响亮
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
@@ -44,6 +43,7 @@ from src.common.env_parse import env_failfast_int
 from src.workers._support import PRINCIPAL as _PRINCIPAL  # - 旧名保留
 from src.workers._support import audit as _audit
 from src.dual_engine import system_jobs_judgement as _contract
+from src.tasks.job_blocking import run_job_blocking
 from src.tasks.journal import get_execution_journal
 __all__ = ["_PRINCIPAL"]
 
@@ -185,7 +185,7 @@ async def run_recovery_scan(
     journal 同步扫描 + 审计在工作线程跑（CA：async handler 内
     同步重活/判定不得占网关事件循环）；语义/异常不变。
     """
-    return await asyncio.to_thread(
+    return await run_job_blocking(
         _run_recovery_scan_sync,
         older_than_seconds=older_than_seconds,
         journal_path=journal_path,
@@ -217,7 +217,7 @@ async def run_audit_reconciliation(
         task_id,
     )
     try:
-        outcome = await asyncio.to_thread(
+        outcome = await run_job_blocking(
             run_nightly, report_path=report_path, data_dir=data_dir
         )
     except Exception as exc:
@@ -548,13 +548,13 @@ def _derive_next_daily(kind, now, target_date):
 
 
 def _recovery_chain(now, interval, slot):
-    """next_slot + 起点两次判定批处理（同步，to_thread 用）。"""
+    """next_slot + 起点两次判定批处理（同步，run_job_blocking 用）。"""
     next_slot = _derive_next_slot(now, interval, slot)
     return next_slot, recovery_slot_start(next_slot, interval)
 
 
 def _daily_chain(kind, now, target_date, job_key_fn):
-    """每日 next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    """每日 next_run + job_key 两次判定批处理（同步，run_job_blocking 用）。"""
     run_at = _derive_next_daily(kind, now, target_date)
     return run_at, job_key_fn(run_at)
 
@@ -562,7 +562,7 @@ def _daily_chain(kind, now, target_date, job_key_fn):
 async def _enqueue_recovery_slot(
     scheduler: "LocalScheduler", slot: int, interval: int, run_at: datetime
 ) -> int:
-    job_key = await asyncio.to_thread(recovery_job_key, slot)
+    job_key = await run_job_blocking(recovery_job_key, slot)
     return await scheduler.enqueue_async(
         RECOVERY_SCAN_JOB,
         run_at=run_at,
@@ -597,7 +597,7 @@ async def recovery_scan_local(
         raise ValueError(
             f"interval_seconds must be >= {MIN_RECOVERY_INTERVAL_SECONDS}"
         )
-    next_slot, next_run_at = await asyncio.to_thread(
+    next_slot, next_run_at = await run_job_blocking(
         _recovery_chain, scheduler.now(), interval, slot)
     await _enqueue_recovery_slot(scheduler, next_slot, interval, next_run_at)
     result = await run_recovery_scan(older_than_seconds=0.0)
@@ -617,7 +617,7 @@ async def audit_reconciliation_local(
     死亡至重启 seed（soak 2026-12-17 实证）。旧行 payload 无
     target_date 时退回 now 派生（原行为）。
     """
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _daily_chain, "audit", scheduler.now(), target_date,
         audit_reconciliation_job_key)
     await scheduler.enqueue_async(
@@ -643,7 +643,7 @@ async def redteam_selfcheck_local(
     修复任务进单一账本。安检自身 error 如实抛给排程器重试/死信，
     不冒充通过。
     """
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _daily_chain, "redteam", scheduler.now(), target_date,
         redteam_selfcheck_job_key)
     await scheduler.enqueue_async(
@@ -656,7 +656,7 @@ async def redteam_selfcheck_local(
     )
     from src.security.redteam_selfcheck import run_selfcheck
 
-    result = await asyncio.to_thread(run_selfcheck)
+    result = await run_job_blocking(run_selfcheck)
     if result["state"] == "error":
         raise RuntimeError(f"redteam selfcheck error: {result['errors']}")
     return {**result, "next_run_at": next_run_at.isoformat()}

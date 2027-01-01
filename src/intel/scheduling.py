@@ -25,7 +25,6 @@ run_at / job_key / allow_network（宁可链停响亮报错，不双 seed、
 
 from __future__ import annotations
 
-import asyncio
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -39,6 +38,7 @@ from src.intel.models import ScanBudget
 from src.intel.osv_client import OsvClient
 from src.intel.scanner import IntelScanner, IntelScanResult
 from src.intel.store import IntelStore
+from src.tasks.job_blocking import run_job_blocking
 
 WEEKLY_SCAN_JOB = "jarvis.intel.weekly_scan"
 WEEKLY_JOB_KEY_PREFIX = "jarvis.intel.weekly_scan"
@@ -197,7 +197,7 @@ def register_weekly_jobs(scheduler: Any) -> list[str]:
     """按排程器约定注册周报处理器；返回当前已注册的 job 名称。"""
     async def handler(**payload: Any) -> dict[str, Any]:
         # 扫描是阻塞 I/O；放到线程里，避免卡住排程器的心跳和租约刷新。
-        return await asyncio.to_thread(execute_weekly_scan, scheduler, **payload)
+        return await run_job_blocking(execute_weekly_scan, scheduler, **payload)
 
     from src.common.scheduler_value import (
         callable_attr_or_none, name_list)

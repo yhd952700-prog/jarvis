@@ -10,7 +10,6 @@ the ops-console gateway.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import time
@@ -20,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.engines import data_dir
 from src.common.env_parse import env_hour
+from src.tasks.job_blocking import run_job_blocking
 from src.tasks.reminder_time import daily_job_key, register_daily_job, seed_daily_job
 from src.tasks.dated_archive import DatedArchive
 
@@ -224,20 +224,20 @@ def daily_summary_job_key(run_at: datetime) -> str:
 
 
 def _next_chain(now):
-    """next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    """next_run + job_key 两次判定批处理（同步，run_job_blocking 用）。"""
     run_at = next_daily_summary_run(now)
     return run_at, daily_summary_job_key(run_at)
 
 
 async def execute_daily_summary(scheduler: Any, **payload: Any) -> Dict[str, Any]:
     owner = str(payload.get("owner_account_id") or "")
-    record = await asyncio.to_thread(run_daily_summary, owner)
+    record = await run_job_blocking(run_daily_summary, owner)
     scheduler.audit_event(
         "local_scheduler.daily_summary",
         "success" if record.get("status") == "success" else "failure",
         {"date": record.get("date"), "scheduler_owner": scheduler.owner},
     )
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _next_chain, scheduler.now())
     # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
     await scheduler.enqueue_async(DAILY_SUMMARY_JOB, run_at=next_run_at,

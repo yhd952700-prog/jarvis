@@ -61,7 +61,6 @@ complete」之一，或已完成数 >= 计划数（计划数 > 0 时）即视为
 from __future__ import annotations
 from src.common.atomic_write import load_json_file, read_bounded_text
 
-import asyncio
 import csv
 import io
 import json
@@ -78,6 +77,7 @@ from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
 from src.common.env_parse import env_hour
+from src.tasks.job_blocking import run_job_blocking
 from src.tasks.reminder_time import daily_job_key, register_daily_job, seed_daily_job
 from src.common.content_value import (
     CONTENT_MAX_COLUMN,
@@ -1178,14 +1178,14 @@ def content_patrol_job_key(run_at: datetime) -> str:
 
 
 def _next_chain(now):
-    """next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    """next_run + job_key 两次判定批处理（同步，run_job_blocking 用）。"""
     run_at = next_content_patrol_run(now)
     return run_at, content_patrol_job_key(run_at)
 
 
 async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, Any]:
     """排程器处理器：跑一次巡检链路，跑完按日自续排下一天。"""
-    record = await asyncio.to_thread(run_content_patrol)
+    record = await run_job_blocking(run_content_patrol)
     scheduler.audit_event(
         "local_scheduler.content_patrol",
         "success" if record.get("status") == "success" else "failure",
@@ -1200,7 +1200,7 @@ async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, An
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _next_chain, scheduler.now())
     # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
     await scheduler.enqueue_async(

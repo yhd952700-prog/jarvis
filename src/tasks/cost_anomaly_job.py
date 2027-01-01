@@ -23,12 +23,12 @@ slot / run_at / job_key（宁可链停响亮报错，不双 seed）。
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict
 
 from src.dual_engine import cost_anomaly_job_judgement as _contract
+from src.tasks.job_blocking import run_job_blocking
 from src.tasks.local_scheduler import LocalScheduler
 
 logger = logging.getLogger(__name__)
@@ -255,7 +255,7 @@ def _scan_and_pause(rows_and_truncated):
 
 
 def _cost_chain(now):
-    """slot + plan + job_key 三次判定批处理（同步，to_thread 用）。"""
+    """slot + plan + job_key 三次判定批处理（同步，run_job_blocking 用）。"""
     slot, run_at = _next_slot(now)
     plan = _judge("plan", {})
     return slot, run_at, plan, _job_key(slot)
@@ -265,7 +265,7 @@ async def cost_anomaly_daily(
     scheduler: LocalScheduler, **_: Any
 ) -> Dict[str, Any]:
     """跑一次成本异常扫描并自续排下一日（先排后跑，不断链）。"""
-    slot, run_at, plan, job_key = await asyncio.to_thread(
+    slot, run_at, plan, job_key = await run_job_blocking(
         _cost_chain, scheduler.now())
     await scheduler.enqueue_async(
         plan["job"],
@@ -275,7 +275,7 @@ async def cost_anomaly_daily(
         priority=plan["priority"],
     )
     try:
-        report = await asyncio.to_thread(
+        report = await run_job_blocking(
             lambda: _scan_and_pause(_usage_rows()))
     except Exception as exc:  # noqa: BLE001 - 失败进死信，不能静默
         logger.exception("成本异常每日扫描失败：%s", exc)
@@ -323,7 +323,7 @@ async def cost_anomaly_daily(
     if ok:
         next_run_at, ok = probe(
             "isoformat", lambda: run_at.isoformat())
-    verdict = await asyncio.to_thread(_judge, "summary", params)
+    verdict = await run_job_blocking(_judge, "summary", params)
     _raise_verdict(verdict, sources)
     summary = {
         "tier": tier,

@@ -32,7 +32,6 @@ version exists and that they must confirm the upgrade.
 from __future__ import annotations
 from src.common.policy_value import TRUTHY_WORDS
 
-import asyncio
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -41,6 +40,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.atomic_write import atomic_write_text
 from src.common.upgrade_value import clean_notify_row, judged_delay, judged_interval
+from src.tasks.job_blocking import run_job_blocking
 from src.tasks.local_scheduler import ACTIVE_STATUSES, LocalScheduler
 from src.tasks.reminder_notify import build_default_notifier
 
@@ -222,7 +222,7 @@ def make_update_check_handler(
                 # 运营者显式开启自动更新：查版→下载校验→supervisor 编排
                 # （备份/停进程/应用/迁移/启动/健康/提交/失败回滚）。
                 # 未签名包默认在策略门拒绝，见 autoupdate.run_auto_update。
-                auto = await asyncio.to_thread(
+                auto = await run_job_blocking(
                     run_auto_update, manager, trigger="weekly-auto"
                 )
                 manager.annotate_last_check(
@@ -243,7 +243,7 @@ def make_update_check_handler(
                     "notified": False,
                     "next_check_at": next_check_at,
                 }
-            result = await asyncio.to_thread(manager.check, trigger="weekly")
+            result = await run_job_blocking(manager.check, trigger="weekly")
             notified = False
             if result.update_available and result.release is not None:
                 title = f"贾维斯有新版本 {result.release.version}"
@@ -252,7 +252,7 @@ def make_update_check_handler(
                     "请打开贾维斯确认升级；不会自动安装。"
                 )
                 notifier = (notifier_factory or build_default_notifier)()
-                results = await asyncio.to_thread(notifier.notify, title, body)
+                results = await run_job_blocking(notifier.notify, title, body)
                 dicts = _notify_result_dicts(results)
                 notified = any(item.get("ok") is True for item in dicts)
                 manager.annotate_last_check(

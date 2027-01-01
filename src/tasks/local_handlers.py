@@ -51,13 +51,13 @@ audit_reconciliation，本体在 `src/tasks/system_jobs.py`）也归这里
 
 from __future__ import annotations
 
-import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass as _dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from src.backup.auto_backup import (
     AUTO_BACKUP_HOUR,
@@ -74,6 +74,7 @@ from src.tasks.cost_anomaly_job import (
     _make_cost_anomaly_handler,
     seed_cost_anomaly,
 )
+from src.tasks.job_blocking import run_job_blocking
 from src.tasks.local_scheduler import LocalScheduler
 from src.tasks.reminder_time import daily_job_key, local_timezone, next_local_run
 from src.tasks.reminders import (
@@ -359,7 +360,7 @@ def _interval_chain_next(
 ) -> tuple[int, datetime, str]:
     """下一 slot + 起点 + job_key 三次判定批处理（同步）。
 
-    async handler 必须经 asyncio.to_thread 调用本函数：判定 IPC
+    async handler 必须经 run_job_blocking 调用本函数：判定 IPC
     在 sidecar 未起/重启时单次可等约 25s，直调会冻结网关事件
     循环（CA 续命者）。求值序与旧直调逐字一致。
     """
@@ -368,7 +369,7 @@ def _interval_chain_next(
 
 
 def _daily_chain(next_run_fn, job_key_fn, now: datetime):
-    """每日链 next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    """每日链 next_run + job_key 两次判定批处理（同步，run_job_blocking 用）。"""
     run_at = next_run_fn(now)
     return run_at, job_key_fn(run_at)
 
@@ -594,7 +595,7 @@ async def local_heartbeat(
     ``now + interval`` 派生 key，重试时刻不同即多一条链）。
     """
     interval = heartbeat_interval_seconds() if interval_seconds is None else _chain_interval(interval_seconds)
-    await asyncio.to_thread(
+    await run_job_blocking(
         _check_min_interval, interval, MIN_HEARTBEAT_SECONDS,
         suffix_s=False)
     scheduler.audit_event(
@@ -602,7 +603,7 @@ async def local_heartbeat(
         "success",
         {"interval_seconds": interval, "scheduler_owner": scheduler.owner},
     )
-    next_slot, next_run_at, job_key = await asyncio.to_thread(
+    next_slot, next_run_at, job_key = await run_job_blocking(
         _interval_chain_next, scheduler.now(), HEARTBEAT_KEY_PREFIX,
         interval)
     # 自调度入队走工作线程（Wave 4 P1(a)）：同步 enqueue 的 COMMIT 在
@@ -886,7 +887,7 @@ async def daily_backup(
 ) -> Dict[str, Any]:
     """跑一次每日自动备份，并按心跳的自调度模式排下一天 03:00。"""
     try:
-        meta = await asyncio.to_thread(run_daily_auto_backup, data_dir())
+        meta = await run_job_blocking(run_daily_auto_backup, data_dir())
     except AutoBackupDeferred as exc:
         # 资源让路推迟：不是失败，不进死信；记 deferred 审计并照常
         # 排下一天（S3-1 本机资源让路）。
@@ -896,7 +897,7 @@ async def daily_backup(
             "deferred",
             {"reason": type(exc).__name__, "scheduler_owner": scheduler.owner},
         )
-        next_run_at, job_key = await asyncio.to_thread(
+        next_run_at, job_key = await run_job_blocking(
             _daily_chain, next_daily_backup_run, _daily_backup_job_key,
             scheduler.now())
         await scheduler.enqueue_async(
@@ -914,7 +915,7 @@ async def daily_backup(
     # 下一次按排程器的时钟算（不是墙钟）：排程器的 now() 在测试里可 fake，
     # 且正在跑的作业行还是 running 状态 —— 用墙钟会在测试里算回当天
     # 03:00，与当前作业的 job_key 撞车、入队被去重掉。
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _daily_chain, next_daily_backup_run, _daily_backup_job_key,
         scheduler.now())
     await scheduler.enqueue_async(
@@ -949,7 +950,7 @@ async def retention_daily(
     先排下一天再清理：清理中途失败/崩溃也不丢次日链（备份是跑完再排，
     这里刻意反过来——清理失败靠排程器重试，次日链不能断）。
     """
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _daily_chain, next_daily_retention_run, _retention_job_key,
         scheduler.now())
     await scheduler.enqueue_async(
@@ -967,7 +968,7 @@ async def retention_daily(
         )
         return {"status": "skipped", "next_run_at": next_run_at.isoformat()}
     try:
-        result = await asyncio.to_thread(prune_all, data_dir(), settings)
+        result = await run_job_blocking(prune_all, data_dir(), settings)
     except Exception as exc:  # noqa: BLE001 - 清理失败要进死信，不能静默跳过
         logger.exception("每日自动清理失败：%s", exc)
         scheduler.audit_event(
@@ -1002,7 +1003,7 @@ async def retention_daily(
                             capped = True
             elif isinstance(value, int) and not isinstance(value, bool):
                 flat_counts[category] = value
-        proof = await asyncio.to_thread(
+        proof = await run_job_blocking(
             issue_deletion_proof,
             source="retention_daily",
             actor=str(scheduler.owner or "system"),
@@ -1054,7 +1055,7 @@ async def memory_sleep_daily(
     **_: Any,
 ) -> Dict[str, Any]:
     """每夜记忆睡眠整理，并自续排下一天 03:45（先排后跑，失败不断链）。"""
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _daily_chain, next_daily_memory_sleep_run,
         _memory_sleep_job_key, scheduler.now())
     await scheduler.enqueue_async(
@@ -1064,7 +1065,7 @@ async def memory_sleep_daily(
         payload={},
     )
     try:
-        result = await asyncio.to_thread(run_memory_sleep_all_spaces)
+        result = await run_job_blocking(run_memory_sleep_all_spaces)
     except Exception as exc:  # noqa: BLE001 - 失败进死信，不能静默
         logger.exception("记忆睡眠整理失败：%s", exc)
         scheduler.audit_event(
@@ -1101,10 +1102,10 @@ async def email_poll(
     interval = (
         email_poll_interval_seconds() if interval_seconds is None else _chain_interval(interval_seconds)
     )
-    await asyncio.to_thread(
+    await run_job_blocking(
         _check_min_interval, interval, MIN_EMAIL_POLL_SECONDS,
         suffix_s=True)
-    result = await asyncio.to_thread(poll_gmail_once)
+    result = await run_job_blocking(poll_gmail_once)
     scheduler.audit_event(
         "local_scheduler.email_poll",
         "success",
@@ -1115,7 +1116,7 @@ async def email_poll(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_slot, next_run_at, job_key = await asyncio.to_thread(
+    next_slot, next_run_at, job_key = await run_job_blocking(
         _interval_chain_next, scheduler.now(), EMAIL_POLL_KEY_PREFIX,
         interval)
     await scheduler.enqueue_async(
@@ -1150,7 +1151,7 @@ async def bot_patrol(
         bot_patrol_interval_seconds()
         if interval_seconds is None else _chain_interval(interval_seconds)
     )
-    await asyncio.to_thread(
+    await run_job_blocking(
         _check_min_interval, interval, MIN_BOT_PATROL_SECONDS,
         suffix_s=True)
     result = await run_patrol_once()
@@ -1165,7 +1166,7 @@ async def bot_patrol(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_slot, next_run_at, job_key = await asyncio.to_thread(
+    next_slot, next_run_at, job_key = await run_job_blocking(
         _interval_chain_next, scheduler.now(), BOT_PATROL_KEY_PREFIX,
         interval)
     await scheduler.enqueue_async(
@@ -1202,10 +1203,10 @@ async def task_residual_poll(
         task_residual_interval_seconds()
         if interval_seconds is None else _chain_interval(interval_seconds)
     )
-    await asyncio.to_thread(
+    await run_job_blocking(
         _check_min_interval, interval, MIN_TASK_RESIDUAL_SECONDS,
         suffix_s=True)
-    next_slot, next_run_at, job_key = await asyncio.to_thread(
+    next_slot, next_run_at, job_key = await run_job_blocking(
         _interval_chain_next, scheduler.now(),
         TASK_RESIDUAL_KEY_PREFIX, interval)
     await scheduler.enqueue_async(
@@ -1215,7 +1216,7 @@ async def task_residual_poll(
         payload={"interval_seconds": interval, "slot": next_slot},
     )
     try:
-        result = await asyncio.to_thread(
+        result = await run_job_blocking(
             produce_residual_evidence, scheduler_db=scheduler.db_path)
     except Exception as exc:  # noqa: BLE001 - 标错审计后上抛重试
         scheduler.audit_event(
@@ -1275,10 +1276,10 @@ async def dispatch_watchdog_poll(
         dispatch_watchdog_interval_seconds()
         if interval_seconds is None else _chain_interval(interval_seconds)
     )
-    await asyncio.to_thread(
+    await run_job_blocking(
         _check_min_interval, interval,
         MIN_DISPATCH_WATCHDOG_SECONDS, suffix_s=True)
-    next_slot, next_run_at, job_key = await asyncio.to_thread(
+    next_slot, next_run_at, job_key = await run_job_blocking(
         _interval_chain_next, scheduler.now(),
         DISPATCH_WATCHDOG_KEY_PREFIX, interval)
     await scheduler.enqueue_async(
@@ -1288,7 +1289,7 @@ async def dispatch_watchdog_poll(
         payload={"interval_seconds": interval, "slot": next_slot},
     )
     try:
-        result = await asyncio.to_thread(
+        result = await run_job_blocking(
             get_dispatch_store().watchdog_scan)
     except Exception as exc:  # noqa: BLE001 - 标错审计后上抛重试
         scheduler.audit_event(
@@ -1343,7 +1344,7 @@ async def routine_fire(
     # 注意调度器时钟是 naive-UTC，先挂 tzinfo 再转时间戳，免得本地时区
     # 把它读偏。
     moment = scheduler.now().replace(tzinfo=timezone.utc).timestamp()
-    result = await asyncio.to_thread(
+    result = await run_job_blocking(
         fire_scheduled_routine, store, str(routine_id), float(occurrence),
         now=moment,
     )
@@ -1351,7 +1352,7 @@ async def routine_fire(
     if routine is not None and routine.get("trigger_type") == TRIGGER_SCHEDULE:
         # enqueue_routine_fire 是同步 SQLite 写，走工作线程（Wave 4 P1(a)）；
         # 它内部已吞掉入队失败（返回 None、不阻断），播种会补排。
-        await asyncio.to_thread(enqueue_routine_fire, scheduler, routine)
+        await run_job_blocking(enqueue_routine_fire, scheduler, routine)
     return result
 
 
@@ -1403,13 +1404,13 @@ async def routine_triggers_poll(
         routine_triggers_interval_seconds()
         if interval_seconds is None else _chain_interval(interval_seconds)
     )
-    await asyncio.to_thread(
+    await run_job_blocking(
         _check_min_interval, interval, MIN_ROUTINE_TRIGGERS_SECONDS,
         suffix_s=False)
     store = get_routine_store()
     runner = RoutineRunner(store)
-    email_result = await asyncio.to_thread(poll_email_triggers, store, runner)
-    calendar_result = await asyncio.to_thread(poll_calendar_triggers, store, runner)
+    email_result = await run_job_blocking(poll_email_triggers, store, runner)
+    calendar_result = await run_job_blocking(poll_calendar_triggers, store, runner)
     scheduler.audit_event(
         "local_scheduler.routine_triggers",
         "success",
@@ -1421,7 +1422,7 @@ async def routine_triggers_poll(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_slot, next_run_at, job_key = await asyncio.to_thread(
+    next_slot, next_run_at, job_key = await run_job_blocking(
         _interval_chain_next, scheduler.now(),
         ROUTINE_TRIGGERS_KEY_PREFIX, interval)
     await scheduler.enqueue_async(
@@ -1855,7 +1856,7 @@ def _make_reminder_handler(scheduler: LocalScheduler, service=None):
     async def handler(**payload: Any) -> Dict[str, Any]:
         svc = service or get_reminder_service(scheduler=scheduler)
         # 通知会阻塞（PowerShell 气泡/文件写入），放线程池执行，别卡住 tick 循环。
-        return await asyncio.to_thread(svc.handle_fire, payload)
+        return await run_job_blocking(svc.handle_fire, payload)
 
     return handler
 
@@ -1863,6 +1864,6 @@ def _make_reminder_handler(scheduler: LocalScheduler, service=None):
 def _make_reminder_digest_handler(scheduler: LocalScheduler, service=None):
     async def handler(**payload: Any) -> Dict[str, Any]:
         svc = service or get_reminder_service(scheduler=scheduler)
-        return await asyncio.to_thread(svc.handle_digest, payload)
+        return await run_job_blocking(svc.handle_digest, payload)
 
     return handler

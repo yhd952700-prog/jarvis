@@ -29,7 +29,6 @@ U4 简报汇总的是例程结果 / 提醒 / 日程 / 待审批；本模块按�
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import time
@@ -42,6 +41,7 @@ from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
 from src.common.env_parse import env_hour
+from src.tasks.job_blocking import run_job_blocking
 from src.tasks.reminder_time import daily_job_key, register_daily_job, seed_daily_job
 from src.tasks.briefing import BRIEFING_TIMEZONE
 from src.tasks.dated_archive import DatedArchive
@@ -581,7 +581,7 @@ def morning_brief_job_key(run_at: datetime) -> str:
 
 
 def _next_chain(now):
-    """next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    """next_run + job_key 两次判定批处理（同步，run_job_blocking 用）。"""
     run_at = next_morning_brief_run(now)
     return run_at, morning_brief_job_key(run_at)
 
@@ -589,7 +589,7 @@ def _next_chain(now):
 async def execute_morning_brief(scheduler: Any, **payload: Any) -> Dict[str, Any]:
     """排程器处理器：跑一次简报链路，跑完按日自续排下一天。"""
     owner = str(payload.get("owner_account_id") or "") or default_owner_account_id()
-    record = await asyncio.to_thread(run_morning_brief, owner)
+    record = await run_job_blocking(run_morning_brief, owner)
     scheduler.audit_event(
         "local_scheduler.morning_brief",
         "success" if record.get("status") == "success" else "failure",
@@ -603,7 +603,7 @@ async def execute_morning_brief(scheduler: Any, **payload: Any) -> Dict[str, Any
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_run_at, job_key = await asyncio.to_thread(
+    next_run_at, job_key = await run_job_blocking(
         _next_chain, scheduler.now())
     # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
     await scheduler.enqueue_async(
