@@ -8,9 +8,12 @@ exact-set pinned so any addition/removal turns this gate red:
 
 1. MIGRATION_ONLY_TABLES (27): runtime tables owned by raw-SQL modules
    (006 runtime baseline et al.) plus alembic bookkeeping; deliberately
-   not ORM models. Autogenerate would propose dropping them -- never
-   accept that; add new runtime tables here in the same commit as the
-   migration that creates them.
+   not ORM models. Each has a single registered authority + owner in
+   src/integrations/db_only_tables.py (MIGRATION_ONLY_TABLE_AUTHORITY,
+   database-70d99e54da69) -- this gate consumes that registry, it does
+   not duplicate it. Autogenerate would propose dropping them -- never
+   accept that; register new runtime tables there, with owner, in the
+   same commit as the migration that creates them.
 2. MIGRATION_ONLY_INDEXES (0, was 98): indexes migrations create on ORM
    tables that the ORM does not declare. All 98 were declared into ORM
    __table_args__ by database-a9f462ba6c94, so autogenerate no longer
@@ -44,35 +47,14 @@ requires_migrations = pytest.mark.skipif(
     not _available(),
     reason="alembic/sqlalchemy 未安装：装 [migrations] extra 后真跑")
 
-MIGRATION_ONLY_TABLES = frozenset({
-    "ai_model_configs",
-    "alembic_baseline_tables",
-    "alembic_version",
-    "audit_events",
-    "chain_state",
-    "checkpoints",
-    "consumed",
-    "conversation_turns",
-    "dual_signature_evidence",
-    "executor_fence",
-    "executor_fence_consumed",
-    "fence_epoch",
-    "human_identities",
-    "journal_events",
-    "knowledge_vectors",
-    "leases",
-    "memory_entries",
-    "meta",
-    "profile_facts",
-    "profile_lists",
-    "profile_meta",
-    "profile_preferences",
-    "profile_relationships",
-    "provider_metric_samples",
-    "revoked_tokens",
-    "verification_checkpoints",
-    "writer_lease",
-})
+# Sole authority registry lives in src/integrations/db_only_tables.py
+# (database-70d99e54da69): 24 runtime-owner + 2 migration-baseline +
+# 1 framework (alembic_version). This gate no longer keeps a second,
+# bare copy of the 27 names.
+from src.integrations.db_only_tables import (  # noqa: E402
+    MIGRATION_ONLY_TABLE_AUTHORITY,
+    MIGRATION_ONLY_TABLES,
+)
 
 # (index name, table, columns, unique) -- EMPTY since database-a9f462ba6c94:
 # all 98 formerly migration-only indexes are now declared in ORM
@@ -189,3 +171,20 @@ def test_census_detects_injected_drift(tmp_path, monkeypatch):
         census["migration_only_indexes"])
     assert census["migration_only_tables"] != MIGRATION_ONLY_TABLES
     assert census["migration_only_indexes"] != MIGRATION_ONLY_INDEXES
+
+
+def test_migration_only_authority_evidence_per_table():
+    """Per-table disposition evidence: owner file exists and names the
+    table; classes are the three registered kinds; count pinned 27."""
+    assert len(MIGRATION_ONLY_TABLE_AUTHORITY) == 27
+    assert set(MIGRATION_ONLY_TABLE_AUTHORITY) == set(MIGRATION_ONLY_TABLES)
+    classes = {}
+    for table, (kind, owner) in MIGRATION_ONLY_TABLE_AUTHORITY.items():
+        assert kind in {"runtime-owner", "migration-baseline", "framework"}, table
+        classes[kind] = classes.get(kind, 0) + 1
+        owner_path = REPO / owner
+        assert owner_path.is_file(), (table, owner)
+        assert table in owner_path.read_text(
+            encoding="utf-8", errors="ignore"), (table, owner)
+    assert classes == {"runtime-owner": 24, "migration-baseline": 2,
+                       "framework": 1}, classes

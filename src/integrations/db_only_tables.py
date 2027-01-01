@@ -13,7 +13,8 @@ src 内无建表出处，owner 如实标 006 本身，不虚构 store。
 
 from __future__ import annotations
 
-__all__ = ["DB_ONLY_TABLES", "DB_ONLY_TABLE_OWNERS"]
+__all__ = ["DB_ONLY_TABLES", "DB_ONLY_TABLE_OWNERS",
+           "MIGRATION_ONLY_TABLES", "MIGRATION_ONLY_TABLE_AUTHORITY"]
 
 DB_ONLY_TABLE_OWNERS: dict[str, str] = {
     "ai_model_configs": "src/ai/model_config.py",
@@ -45,3 +46,34 @@ DB_ONLY_TABLE_OWNERS: dict[str, str] = {
 }
 
 DB_ONLY_TABLES: frozenset[str] = frozenset(DB_ONLY_TABLE_OWNERS)
+
+# --- 27 migration-only runtime tables authority disposition
+# (database-70d99e54da69) -------------------------------------------------
+# Every table at alembic head that ORM metadata does not declare has
+# exactly one registered authority below; no table is left as a bare
+# name in a test-side exception set. Disposition classes:
+#   runtime-owner       raw-SQL store module owns DDL/read/write; the
+#                       006 migration only baselines its schema.
+#   migration-baseline  no src store creates it; 006 itself is owner.
+#   framework           alembic bookkeeping, owned by alembic; read
+#                       (never written) by src/upgrade/startup_migration.py.
+# Declaring these in ORM was rejected per-table: each already has a
+# single raw-SQL owner whose CREATE TABLE is the live DDL authority, so
+# an ORM declaration would create a second, drifting authority (the
+# exact patch/overlap this registry exists to prevent). The drift gate
+# (tests/test_h_schema_drift_gate.py) consumes THIS registry as its
+# sole exception list and verifies owner evidence per table.
+MIGRATION_ONLY_TABLE_AUTHORITY: dict[str, tuple[str, str]] = {
+    table: (
+        "migration-baseline"
+        if owner.startswith("alembic/versions/")
+        else "runtime-owner",
+        owner,
+    )
+    for table, owner in DB_ONLY_TABLE_OWNERS.items()
+}
+MIGRATION_ONLY_TABLE_AUTHORITY["alembic_version"] = (
+    "framework", "src/upgrade/startup_migration.py")
+
+MIGRATION_ONLY_TABLES: frozenset[str] = frozenset(
+    MIGRATION_ONLY_TABLE_AUTHORITY)
