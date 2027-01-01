@@ -250,6 +250,90 @@ def _type_matches(value: Any, expected: Any) -> bool:
     return False
 
 
+def _constraint_errors(spec, value, key):
+    """Enforce declared JSON-Schema constraints (route I v8).
+
+    Real tool schemas declare bounds (kernel_tools query
+    maxLength 2000, plugin_tools speed minimum 0.5 maximum 2.0)
+    that were never checked, so out-of-bound agent arguments
+    reached the tool fn. Invalid constraint declarations are
+    schema errors (fail-closed), never silently ignored.
+    """
+    import re as _re
+
+    errors = []
+    def _num(name):
+        raw = spec.get(name)
+        if raw is None:
+            return None
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) \
+                or not math.isfinite(float(raw)):
+            errors.append(f"工具参数定义不合法：{key} {name}")
+            return None
+        return float(raw)
+    def _count(name):
+        raw = spec.get(name)
+        if raw is None:
+            return None
+        if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+            errors.append(f"工具参数定义不合法：{key} {name}")
+            return None
+        return raw
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        lo, hi = _num("minimum"), _num("maximum")
+        elo, ehi = _num("exclusiveMinimum"), _num("exclusiveMaximum")
+        if lo is not None and value < lo:
+            errors.append(f"参数 {key} 小于最小值 {spec['minimum']}")
+        if hi is not None and value > hi:
+            errors.append(f"参数 {key} 大于最大值 {spec['maximum']}")
+        if elo is not None and value <= elo:
+            errors.append(f"参数 {key} 必须大于 {spec['exclusiveMinimum']}")
+        if ehi is not None and value >= ehi:
+            errors.append(f"参数 {key} 必须小于 {spec['exclusiveMaximum']}")
+        mult = _num("multipleOf")
+        if mult is not None:
+            if mult == 0:
+                errors.append(f"工具参数定义不合法：{key} multipleOf")
+            elif not math.isclose(value / mult, round(value / mult),
+                                  rel_tol=1e-9, abs_tol=1e-9):
+                errors.append(f"参数 {key} 必须是 {spec['multipleOf']} 的倍数")
+    if isinstance(value, str):
+        lo, hi = _count("minLength"), _count("maxLength")
+        if lo is not None and len(value) < lo:
+            errors.append(f"参数 {key} 长度不足 {lo}")
+        if hi is not None and len(value) > hi:
+            errors.append(f"参数 {key} 长度超过 {hi}")
+        pattern = spec.get("pattern")
+        if pattern is not None:
+            from ..common.schema_value import catastrophic_pattern
+            if not isinstance(pattern, str) or len(pattern) > 2000 \
+                    or catastrophic_pattern(pattern):
+                errors.append(f"工具参数定义不合法：{key} pattern")
+            else:
+                try:
+                    matched = _re.search(pattern, value) is not None
+                except _re.error:
+                    errors.append(f"工具参数定义不合法：{key} pattern")
+                else:
+                    if not matched:
+                        errors.append(f"参数 {key} 格式不符合要求")
+    if isinstance(value, (list, tuple)):
+        lo, hi = _count("minItems"), _count("maxItems")
+        if lo is not None and len(value) < lo:
+            errors.append(f"参数 {key} 至少需要 {lo} 项")
+        if hi is not None and len(value) > hi:
+            errors.append(f"参数 {key} 最多 {hi} 项")
+        if spec.get("uniqueItems") is True:
+            seen = []
+            for item in value:
+                marker = (type(item).__name__, repr(item))
+                if marker in seen:
+                    errors.append(f"参数 {key} 不允许重复项")
+                    break
+                seen.append(marker)
+    return errors
+
+
 def validate_tool_inputs(
     schema: Optional[Mapping[str, Any]], inputs: Any
 ) -> List[str]:
@@ -316,6 +400,7 @@ def validate_tool_inputs(
                         type(value) is type(item) and value == item)
                         for item in enum):
                     errors.append(f"参数 {key} 取值不在允许范围")
+            errors.extend(_constraint_errors(spec, value, key))
             # Nested object/array schemas must be enforced recursively
             # (route I par-03): a declared sub-schema that is never
             # checked lets wrong-typed nested values reach the tool fn.
@@ -338,6 +423,8 @@ def validate_tool_inputs(
                                 f"参数 {key}[{idx}] 类型错误：期望 {itype}，"
                                 f"实际 {type(item).__name__}")
                             continue
+                    errors.extend(_constraint_errors(
+                        items, item, f"{key}[{idx}]"))
                     if isinstance(item, Mapping) and (
                             "properties" in items or "required" in items):
                         for sub in validate_tool_inputs(items, item):
