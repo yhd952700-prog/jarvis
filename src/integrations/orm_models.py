@@ -11,7 +11,7 @@ import os
 
 from sqlalchemy import (
     Column, Integer, String, Float, Boolean, DateTime, Text, JSON, BigInteger,
-    ForeignKey,
+    ForeignKey, Index,
 )
 from sqlalchemy import create_engine as _create_engine
 from sqlalchemy.orm import sessionmaker as _sessionmaker
@@ -255,6 +255,14 @@ def init_models(engine, models: List[Type] = None) -> OrmSessionManager:
 
 class OrmAPIKey(Base):
     __tablename__ = "api_keys"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_api_keys_name", "name"),
+        Index("ix_api_keys_rotated_from", "rotated_from"),
+        Index("ix_api_keys_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(255), nullable=False)
     key_hash = Column(String(64), nullable=False, index=True)
@@ -279,6 +287,12 @@ class OrmAPIKey(Base):
 
 class JWTToken(Base):
     __tablename__ = "jwt_tokens"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_jwt_tokens_revoked_at", "revoked_at"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     jti = Column(String(36), nullable=False, unique=True, index=True)
     token_type = Column(String(20), nullable=False)  # access, refresh
@@ -293,6 +307,12 @@ class JWTToken(Base):
 
 class OrmRBACRole(Base):
     __tablename__ = "rbac_roles"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_rbac_roles_is_system", "is_system"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
@@ -306,6 +326,12 @@ class OrmRBACRole(Base):
 
 class RBACPermission(Base):
     __tablename__ = "rbac_permissions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_rbac_permissions_resource_action", "resource", "action", unique=True),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
@@ -317,6 +343,13 @@ class RBACPermission(Base):
 
 class RBACRolePermission(Base):
     __tablename__ = "rbac_role_permissions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_rbac_role_permissions_permission_id", "permission_id"),
+        Index("ix_rbac_role_permissions_role_id", "role_id"),
+    )
     role_id = Column(String(36), ForeignKey("rbac_roles.id", ondelete="CASCADE"), primary_key=True)
     permission_id = Column(String(36), ForeignKey("rbac_permissions.id", ondelete="CASCADE"), primary_key=True)
     created_at = Column(DateTime, nullable=False, default=utc_now)
@@ -324,6 +357,12 @@ class RBACRolePermission(Base):
 
 class RBACUser(Base):
     __tablename__ = "rbac_users"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_rbac_users_is_active", "is_active"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     username = Column(String(100), nullable=False, unique=True, index=True)
     email = Column(String(255), nullable=False, unique=True, index=True)
@@ -349,6 +388,13 @@ class RBACUser(Base):
 
 class RBACUserRole(Base):
     __tablename__ = "rbac_user_roles"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_rbac_user_roles_role_id", "role_id"),
+        Index("ix_rbac_user_roles_user_id", "user_id"),
+    )
     user_id = Column(String(36), ForeignKey("rbac_users.id", ondelete="CASCADE"), primary_key=True)
     role_id = Column(String(36), ForeignKey("rbac_roles.id", ondelete="CASCADE"), primary_key=True)
     created_at = Column(DateTime, nullable=False, default=utc_now)
@@ -376,6 +422,15 @@ class AuditLog(Base):
 
 class OrmSpan(Base):
     __tablename__ = "spans"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_metrics_kind", "kind"),
+        Index("ix_spans_kind", "kind"),
+        Index("ix_spans_name", "name"),
+        Index("ix_spans_start_time", "start_time"),
+    )
     span_id = Column(String(36), primary_key=True, default=gen_uuid)
     trace_id = Column(String(36), nullable=False, index=True)
     name = Column(String(255), nullable=False)
@@ -396,6 +451,12 @@ class OrmSpan(Base):
 
 class OrmMetric(Base):
     __tablename__ = "metrics"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_metrics_unit", "unit"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(255), nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
@@ -410,6 +471,13 @@ class OrmMetric(Base):
 
 class OrmAlert(Base):
     __tablename__ = "alerts"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_alerts_severity", "severity"),
+        Index("ix_alerts_state", "state"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     alert_type = Column(String(50), nullable=False, index=True)
     name = Column(String(255), nullable=False)
@@ -430,6 +498,14 @@ class OrmAlert(Base):
 
 class OrmPlugin(Base):
     __tablename__ = "plugins"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_plugins_current_version_id", "current_version_id"),
+        Index("ix_plugins_is_active", "is_active"),
+        Index("ix_plugins_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
@@ -453,6 +529,13 @@ class OrmPlugin(Base):
 
 class PluginVersion(Base):
     __tablename__ = "plugin_versions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_plugin_versions_released_at", "released_at"),
+        Index("ix_plugin_versions_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     plugin_id = Column(String(36), ForeignKey("plugins.id", ondelete="CASCADE"), nullable=False, index=True)
     version = Column(String(50), nullable=False)
@@ -469,6 +552,13 @@ class PluginVersion(Base):
 
 class SandboxExecution(Base):
     __tablename__ = "sandbox_executions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_sandbox_executions_start_time", "start_time"),
+        Index("ix_sandbox_executions_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     plugin_id = Column(String(36), ForeignKey("plugins.id", ondelete="CASCADE"), nullable=False, index=True)
     sandbox_id = Column(String(36), nullable=False, index=True)
@@ -490,6 +580,12 @@ class SandboxExecution(Base):
 
 class OrmSandboxResult(Base):
     __tablename__ = "sandbox_results"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_sandbox_results_success", "success"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     execution_id = Column(String(36), ForeignKey("sandbox_executions.id", ondelete="CASCADE"), nullable=False, index=True)
     success = Column(Boolean, nullable=False)
@@ -502,6 +598,12 @@ class OrmSandboxResult(Base):
 
 class PluginDependency(Base):
     __tablename__ = "plugin_dependencies"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_plugin_dependencies_dependency_name", "dependency_name"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     plugin_id = Column(String(36), ForeignKey("plugins.id", ondelete="CASCADE"), nullable=False, index=True)
     dependency_name = Column(String(100), nullable=False)
@@ -530,6 +632,13 @@ class PluginConflict(Base):
 
 class OrmGoal(Base):
     __tablename__ = "goals"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_goals_priority", "priority"),
+        Index("ix_goals_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     description = Column(Text, nullable=False)
     priority = Column(String(20), nullable=False, default="medium")
@@ -541,6 +650,13 @@ class OrmGoal(Base):
 
 class OrmTask(Base):
     __tablename__ = "tasks"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_tasks_priority", "priority"),
+        Index("ix_tasks_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     goal_id = Column(String(36), ForeignKey("goals.id", ondelete="CASCADE"), nullable=False, index=True)
     description = Column(Text, nullable=False)
@@ -562,6 +678,14 @@ class OrmTask(Base):
 
 class WorkflowExecution(Base):
     __tablename__ = "workflow_executions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_workflow_executions_name", "workflow_name"),
+        Index("ix_workflow_executions_started_at", "started_at"),
+        Index("ix_workflow_executions_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     workflow_name = Column(String(100), nullable=False)
     status = Column(String(20), nullable=False, default="pending")
@@ -597,6 +721,12 @@ class OrmMemoryItem(Base):
 
 class OrmStorageEntry(Base):
     __tablename__ = "storage_entries"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_storage_entries_tags", "tags"),
+    )
     key = Column(String(500), primary_key=True)
     value = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, default=utc_now)
@@ -607,6 +737,12 @@ class OrmStorageEntry(Base):
 
 class DeploymentConfig(Base):
     __tablename__ = "deployment_configs"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_deployment_configs_strategy", "strategy"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
     target = Column(String(50), nullable=False)
@@ -623,6 +759,15 @@ class DeploymentConfig(Base):
 
 class DeploymentRelease(Base):
     __tablename__ = "deployment_releases"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_deployment_releases_config_id", "config_id"),
+        Index("ix_deployment_releases_deployed_at", "deployed_at"),
+        Index("ix_deployment_releases_status", "status"),
+        Index("ix_deployment_releases_version", "version"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     version = Column(String(50), nullable=False)
     commit_hash = Column(String(64), nullable=True)
@@ -636,6 +781,13 @@ class DeploymentRelease(Base):
 
 class AIModel(Base):
     __tablename__ = "ai_models"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_ai_models_is_active", "is_active"),
+        Index("ix_ai_models_provider", "provider"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
     provider = Column(String(50), nullable=False)
@@ -656,6 +808,13 @@ class AIModel(Base):
 
 class CostTracking(Base):
     __tablename__ = "cost_tracking"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_cost_tracking_model_timestamp", "model", "timestamp"),
+        Index("ix_cost_tracking_user_id_timestamp", "user_id", "timestamp"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     user_id = Column(String(36), nullable=False, index=True)
     model = Column(String(100), nullable=False, index=True)
@@ -669,6 +828,13 @@ class CostTracking(Base):
 
 class DeviceAdapter(Base):
     __tablename__ = "device_adapters"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_device_adapters_status", "status"),
+        Index("ix_device_adapters_type", "type"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
     type = Column(String(50), nullable=False)  # filesystem, browser, shell
@@ -682,6 +848,12 @@ class DeviceAdapter(Base):
 
 class ConfigSnapshot(Base):
     __tablename__ = "config_snapshots"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_config_snapshots_name", "name"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False)
     description = Column(Text, nullable=True)
@@ -692,6 +864,12 @@ class ConfigSnapshot(Base):
 
 class Deployment(Base):
     __tablename__ = "deployments"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_deployments_config_snapshot_id", "config_snapshot_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     version = Column(String(50), nullable=False)
     commit_hash = Column(String(64), nullable=True)
@@ -706,6 +884,13 @@ class Deployment(Base):
 
 class OrmBudget(Base):
     __tablename__ = "budgets"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_budgets_is_active", "is_active"),
+        Index("ix_budgets_limit_usd", "limit_usd"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     user_id = Column(String(36), nullable=False, index=True)
     name = Column(String(100), nullable=False)
@@ -723,6 +908,14 @@ class OrmBudget(Base):
 
 class PluginCategory(Base):
     __tablename__ = "plugin_categories"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_plugin_categories_name", "name", unique=True),
+        Index("ix_plugin_categories_parent_id", "parent_id"),
+        Index("ix_plugin_categories_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True)
     description = Column(Text, nullable=True)
@@ -736,6 +929,15 @@ class PluginCategory(Base):
 
 class PluginConfiguration(Base):
     __tablename__ = "plugin_configurations"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_plugin_configurations_category_id", "category_id"),
+        Index("ix_plugin_configurations_config_key", "config_key"),
+        Index("ix_plugin_configurations_config_value", "config_value"),
+        Index("ix_plugin_configurations_plugin_id", "plugin_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     plugin_id = Column(String(36), ForeignKey("plugins.id", ondelete="CASCADE"), nullable=False)
     category_id = Column(String(36), ForeignKey("plugin_categories.id"), nullable=True)
@@ -750,6 +952,14 @@ class PluginConfiguration(Base):
 
 class WorkflowDefinition(Base):
     __tablename__ = "workflow_definitions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_workflow_definitions_is_active", "is_active"),
+        Index("ix_workflow_definitions_name", "name", unique=True),
+        Index("ix_workflow_definitions_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True)
     description = Column(Text, nullable=True)
@@ -764,6 +974,14 @@ class WorkflowDefinition(Base):
 
 class WorkflowExecutionLog(Base):
     __tablename__ = "workflow_execution_logs"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_workflow_execution_logs_started_at", "started_at"),
+        Index("ix_workflow_execution_logs_status", "status"),
+        Index("ix_workflow_execution_logs_workflow_definition_id", "workflow_definition_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     workflow_definition_id = Column(String(36), ForeignKey("workflow_definitions.id"), nullable=False)
     trigger_type = Column(String(50), nullable=False)
@@ -779,6 +997,14 @@ class WorkflowExecutionLog(Base):
 
 class AgentSession(Base):
     __tablename__ = "agent_sessions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_agent_sessions_agent_id", "agent_id"),
+        Index("ix_agent_sessions_session_key", "session_key", unique=True),
+        Index("ix_agent_sessions_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     agent_id = Column(String(36), nullable=False)
     session_key = Column(String(255), nullable=False, unique=True)
@@ -792,6 +1018,15 @@ class AgentSession(Base):
 
 class AgentTaskQueue(Base):
     __tablename__ = "agent_task_queue"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_agent_task_queue_agent_id", "agent_id"),
+        Index("ix_agent_task_queue_priority", "priority"),
+        Index("ix_agent_task_queue_status", "status"),
+        Index("ix_agent_task_queue_task_id", "task_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     agent_id = Column(String(36), nullable=False)
     task_id = Column(String(36), nullable=False)
@@ -807,6 +1042,15 @@ class AgentTaskQueue(Base):
 
 class WorkflowStepExecution(Base):
     __tablename__ = "workflow_step_executions"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_workflow_step_executions_started_at", "started_at"),
+        Index("ix_workflow_step_executions_status", "status"),
+        Index("ix_workflow_step_executions_step_name", "step_name"),
+        Index("ix_workflow_step_executions_workflow_execution_id", "workflow_execution_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     workflow_execution_id = Column(String(36), ForeignKey("workflow_execution_logs.id", ondelete="CASCADE"), nullable=False)
     step_name = Column(String(100), nullable=False)
@@ -821,6 +1065,14 @@ class WorkflowStepExecution(Base):
 
 class AgentCapability(Base):
     __tablename__ = "agent_capabilities"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_agent_capabilities_agent_id", "agent_id"),
+        Index("ix_agent_capabilities_capability_name", "capability_name"),
+        Index("ix_agent_capabilities_is_active", "is_active"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     # No FK to agent_sessions.agent_id: not unique (one agent, many
     # sessions); PostgreSQL rejects it as an FK target. See migration 004.
@@ -835,6 +1087,13 @@ class AgentCapability(Base):
 
 class AgentAuditLog(Base):
     __tablename__ = "agent_audit_log"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_agent_audit_log_agent_id", "agent_id"),
+        Index("ix_agent_audit_log_timestamp", "timestamp"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     agent_id = Column(String(36), nullable=False)
     action = Column(String(100), nullable=False)
@@ -845,6 +1104,14 @@ class AgentAuditLog(Base):
 
 class ResourceConsumption(Base):
     __tablename__ = "resource_consumption"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_resource_consumption_agent_id", "agent_id"),
+        Index("ix_resource_consumption_resource_type", "resource_type"),
+        Index("ix_resource_consumption_timestamp", "timestamp"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     agent_id = Column(String(36), nullable=True)
     resource_type = Column(String(50), nullable=False)
@@ -856,6 +1123,14 @@ class ResourceConsumption(Base):
 
 class StatusTransitionLog(Base):
     __tablename__ = "status_transition_logs"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_status_transition_logs_entity", "entity_type", "entity_id"),
+        Index("ix_status_transition_logs_from_to", "from_status", "to_status"),
+        Index("ix_status_transition_logs_timestamp", "transitioned_at"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     entity_type = Column(String(50), nullable=False)
     entity_id = Column(String(36), nullable=False)
@@ -869,6 +1144,14 @@ class StatusTransitionLog(Base):
 
 class PluginExecutionHistory(Base):
     __tablename__ = "plugin_execution_history"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_plugin_execution_history_plugin_id", "plugin_id"),
+        Index("ix_plugin_execution_history_started_at", "started_at"),
+        Index("ix_plugin_execution_history_status", "status"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     plugin_id = Column(String(36), ForeignKey("plugins.id", ondelete="CASCADE"), nullable=False)
     execution_id = Column(String(36), nullable=False)
@@ -883,6 +1166,14 @@ class PluginExecutionHistory(Base):
 
 class UserPreference(Base):
     __tablename__ = "user_preferences"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_user_preferences_category", "category"),
+        Index("ix_user_preferences_preference_key", "preference_key", unique=True),
+        Index("ix_user_preferences_user_id", "user_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     user_id = Column(String(36), nullable=False, unique=True)
     preference_key = Column(String(100), nullable=False)
@@ -896,6 +1187,13 @@ class UserPreference(Base):
 
 class NotificationSetting(Base):
     __tablename__ = "notification_settings"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_notification_settings_notification_type", "notification_type"),
+        Index("ix_notification_settings_user_id", "user_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     user_id = Column(String(36), nullable=False, unique=True)
     notification_type = Column(String(50), nullable=False)
@@ -908,6 +1206,13 @@ class NotificationSetting(Base):
 
 class SystemConfiguration(Base):
     __tablename__ = "system_configurations"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_system_configurations_config_key", "config_key", unique=True),
+        Index("ix_system_configurations_is_sensitive", "is_sensitive"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     config_key = Column(String(100), nullable=False, unique=True)
     config_value = Column(Text, nullable=False)
@@ -921,6 +1226,14 @@ class SystemConfiguration(Base):
 
 class AuditTrail(Base):
     __tablename__ = "audit_trail"
+    # Indexes created by alembic migrations, declared here so
+    # autogenerate never proposes dropping them (drift gate:
+    # tests/test_h_schema_drift_gate.py).
+    __table_args__ = (
+        Index("ix_audit_trail_action", "action"),
+        Index("ix_audit_trail_changed_at", "changed_at"),
+        Index("ix_audit_trail_entity", "entity_type", "entity_id"),
+    )
     id = Column(String(36), primary_key=True, default=gen_uuid)
     entity_type = Column(String(50), nullable=False)
     entity_id = Column(String(36), nullable=True)
