@@ -223,6 +223,19 @@ SEED = [
      "Following registered scripts migrate or disposition with reason",
      "Census count down or per-file exemption evidence, guards pass",
      "replenish"),
+    # Replenished 2027-01-01 after database-abf407fa497e QG pass:
+    # census 46 registered calls, verify category zero; acceptance
+    # (3 files/7 calls) then ops drill (2 files/14 calls), buffer 2.
+    ("database", "Scripts bare-connect census shrink batch 5", 1, "light",
+     "Acceptance scripts migrate to sole entry or disposition with reason",
+     "Census count down or per-file exemption evidence, guards + "
+     "real-DB regression pass",
+     "replenish"),
+    ("database", "Scripts bare-connect census shrink batch 6", 2, "light",
+     "Ops drill scripts migrate to sole entry or disposition with reason",
+     "Census count down or per-file exemption evidence, guards + "
+     "real-DB regression pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
