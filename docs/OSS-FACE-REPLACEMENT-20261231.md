@@ -779,3 +779,28 @@
   五条件更新：真装✓ 真跑✓ 入口△ 配套✓ CI△（本
   workflow 绿，整仓 CI 终态另计）。不销账待权威裁定+
   前端真入口+QG 独立验收。
+
+## 图像面 InvokeAI/ComfyUI 选一（2027-01-01 夜）
+- 选一：InvokeAI 7.0.1 胜出（invoke-ai/InvokeAI，Apache-2.0
+  应用代码，PyPI 整套官方包，Python 3.12 only，官方手动装法
+  uv venv + uv pip install --torch-backend + invokeai-web
+  --root，UI/API 127.0.0.1:9090）。ComfyUI 落选：GPL-3.0
+  受限，只学设计不拿代码，维持 comfyui_status 状态单出口。
+- 重活预检：torch CPU backend 避 CUDA 多 GB 载荷，新空 root
+  （v7 数据库单向迁移不复用 v6 root），不下模型权重
+  （GB 级、各模型许可证不同：SD OpenRAIL、FLUX.1 schnell
+  Apache-2.0、dev 非商用、PiD 权重非商用排除）；专用
+  image-verify workflow（60 分钟超时）整装真跑
+  scripts/invokeai_poc.py，断言服务起 + /docs 200。真生成
+  须 GPU（SD1.5 最低 4GB VRAM）+ 模型，NOT_VERIFIED。
+  本机 1.5 核不装不跑。
+- 删自研：0 行（如实）。shipped 图像权威仍
+  Pollinations + PIL procedural（src/media/providers.py）；
+  InvokeAI 自带第二图像权威（服务/DB/模型仓），接线须
+  权威裁定，未裁定不进运行期依赖，仅 [invokeai] extra
+  钉版 + 状态单出口 src/common/invokeai_status.py +
+  NOTICE 登记。
+- 五条件：真装△（Actions 整装待终态）真跑△（同左，
+  生成 NOT_VERIFIED）入口△（status 字段，无生产调用方）
+  配套✓ CI△。剩余：image-verify 终态、权威裁定、前端
+  真入口、QG 独立验收。不销账。
