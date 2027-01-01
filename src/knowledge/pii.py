@@ -53,6 +53,8 @@ _ENTITY_TO_TYPE = {
     "IBAN_CODE": PIIType.IBAN,
     "CN_ID_CARD": PIIType.ID_CARD,
     "CN_PASSPORT": PIIType.PASSPORT,
+    "CN_PERSON_LABELLED": PIIType.NAME,
+    "CN_ADDRESS_LABELLED": PIIType.ADDRESS,
     "PERSON": PIIType.NAME,
     "LOCATION": PIIType.ADDRESS,
 }
@@ -146,8 +148,15 @@ class KnowledgePiiPolicy:
             entry.matches.append(text[item["start"]:item["end"]])
             entry.positions.append((item["start"], item["end"]))
         redacted = presidio_anonymize(text)
-        return PIIResult(bool(matches), list(matches), matches,
-                         redacted if redacted is not None else text)
+        if redacted is None:
+            return None
+        # QG P1-1: 就绪路径与 redaction 标注面合流，装增强不回退覆盖。
+        authority = self._detect_authority(text)
+        for pii_type, entry in authority.matches.items():
+            matches.setdefault(pii_type, entry)
+        if authority.redacted_text != text:
+            redacted = authority.redacted_text
+        return PIIResult(bool(matches), list(matches), matches, redacted)
 
     def _detect_authority(self, text: str) -> PIIResult:
         """Presidio 未装：redaction 唯一权威判定，占位符归一。"""

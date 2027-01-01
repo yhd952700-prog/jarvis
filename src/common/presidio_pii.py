@@ -2,7 +2,7 @@
 
 上游：microsoft/presidio，MIT。analyzer + anonymizer 整套：
 AnalyzerEngine（预置 recognizer 全集）+ 官方 PatternRecognizer
-配置中文实体（手机号/身份证/标注姓名/标注地址/护照），
+配置中文实体（手机号/身份证/护照/标注姓名/标注地址），
 AnonymizerEngine replace 算子统一 [REDACTED]。
 
 NLP 引擎：官方 SpacyNlpEngine + en_core_web_sm（NER 人名/地名）。
@@ -29,6 +29,12 @@ _CN_PATTERNS = (
      r"(?<!\d)[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])"
      r"(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)",
      0.95, ["身份证", "id card"]),
+    ("CN_PERSON_LABELLED", "cn_name_labelled",
+     r"(?:姓名|联系人|收件人|申请人|负责人)\s*[:：]\s*[\u4e00-\u9fa5·]{2,6}",
+     0.85, ["姓名", "联系人"]),
+    ("CN_ADDRESS_LABELLED", "cn_address_labelled",
+     r"(?:地址|住址)\s*[:：]\s*[^\n，。；;]{6,80}",
+     0.85, ["地址", "住址"]),
     ("CN_PASSPORT", "cn_passport_labelled",
      r"(?i)(?:护照(?:号码|号)?|passport(?:\s*(?:no\.?|number))?)"
      r"\s*[:：]?\s*[A-Za-z0-9]{5,17}",
