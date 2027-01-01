@@ -876,3 +876,11 @@
   GPU 微调 NOT_VERIFIED）入口△（status 字段，无生产
   调用方）配套✓ CI△。剩余：finetune-verify 终态、权威
   裁定、前端真入口、QG 独立验收。不销账。
+- CI 终态：finetune-verify run 53125139630 success（首轮
+  即绿，36s，uv 整装 llamafactory==0.9.5 --torch-backend=
+  cpu，llamafactory-cli train tiny random Llama CPU LoRA
+  2 步 train_loss 10.3、adapter_model.safetensors 落盘，
+  PASS；真 GPU 微调 NOT_VERIFIED）。五条件更新：真装✓
+  真跑✓（训练环面）入口△ 配套✓ CI△（本 workflow 绿，
+  整仓 CI 终态另计）。不销账待权威裁定 + 前端真入口 +
+  QG 独立验收。
