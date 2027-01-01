@@ -1585,6 +1585,7 @@ from compliance/LICENSE-INVENTORY.json, the sole inventory authority.
 - sacrebleu 2.6.0 (Apache-2.0)
 - secretstorage 3.5.0 (BSD-3-Clause)
 - sentry-sdk 3.1.0 (MIT)
+- sherpa-onnx 2.0.4 (Apache-2.0)
 - sherpa-onnx-core 2.0.4 (Apache-2.0)
 - simpleeval 1.0.8 (MIT)
 - sniffio 1.3.1 (Apache Software License)

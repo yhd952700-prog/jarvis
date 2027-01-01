@@ -32,6 +32,7 @@ def test_sherpa_pin_consistent_across_surfaces():
     req = _read("requirements.txt")
     assert "sherpa-onnx==2.0.4" in req
     assert "sherpa-onnx-core==2.0.4" in req
+    assert "sherpa-onnx 2.0.4" in _read("NOTICE.md")
     assert "sherpa-onnx-core 2.0.4" in _read("NOTICE.md")
     assert "sherpa-onnx" in _read("docs/compliance/sbom-cyclonedx.json")
     registry = _read("oss-registry.yaml")

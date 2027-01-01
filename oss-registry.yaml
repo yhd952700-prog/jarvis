@@ -3854,15 +3854,16 @@ components:
     action: 保持；全双工打断/说完判定真 VAD，模型按需放置。
   - name: sherpa-onnx
     import_name: sherpa_onnx
+    version: 2.0.4
     license: Apache-2.0
     category: model
-    used: "guarded"
+    used: "yes"
     risk: low
     acknowledged: >
       2026-11-15 核实：pip 元数据 License 为 Apache-2.0（k2-fsa/sherpa-onnx，
       2.0.4）；它带的 onnxruntime 是 MIT（pip 元数据）。声纹认人用它提
       说话人特征，不用 torch。
-    action: 保持；语音 extra，声纹认人；模型权重见下条（不随包带走）。
+    action: 保持；运行期依赖，唤醒/VAD/声纹/分离整套官方引擎；模型权重见下条（不随包带走）。
   - name: reportlab
     import_name: reportlab
     license: BSD-3-Clause

@@ -415,7 +415,7 @@
   SpeakerEmbeddingManager add/search/verify + 官方配置类
   真跑（CI runner hash 钉装
   packaging/ci-sherpa-poc-requirements.txt，tools-verify
-  步在 echarts 前）；oss-registry sherpa 过期 2.0.1 三处
+  步在 echarts 前）；oss-registry sherpa 过期 2.0.1 两处
   同升 2.0.4；守卫 tests/test_sherpa_funasr_face11.py。
 - 证据：新守卫 4 + funasr status/无原生导入存量 3 =
   7 passed（--noconftest）；ruff 新文件干净；workflow
@@ -428,3 +428,9 @@
   Hughes 批准自有/授权音频+隔离环境）。
 - 还剩：298 队列赢家63/不重复103/落选110/受限22；
   大自研面余向量余面等逐面换。
+- QG 独立验收：有条件通过不销账，无 P0；P1 CI 终态
+  pending+POC 无模型推理（只证 manager+配置构造，
+  四引擎真跑音频未证）；P2 NOTICE 本体行/registry
+  version-used-action 已修、守卫加查本体行；P3 文档
+  两处/计数口径已改。销账还差 CI 对应 SHA 终态绿+
+  带模型真推理或明确降格口径。
