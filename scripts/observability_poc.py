@@ -101,6 +101,8 @@ def prometheus_face() -> None:
     print(f"exposition on 127.0.0.1:{metrics_port}")
 
     with tempfile.TemporaryDirectory() as tmp:
+        # Container runs as nobody; TemporaryDirectory is 0700.
+        os.chmod(tmp, 0o755)
         Path(tmp, "prometheus.yml").write_text(
             "global:\n  scrape_interval: 1s\n  evaluation_interval: 1s\n"
             "rule_files:\n  - rules.yml\n"
