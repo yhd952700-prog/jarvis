@@ -41,6 +41,10 @@ on:
       - "src/common/qdrant_status.py"
       - "tests/test_qdrant_face12.py"
       - "scripts/mcp_official_sdk_poc.py"
+      - "scripts/presidio_pii_poc.py"
+      - "packaging/ci-presidio-poc-requirements.txt"
+      - "src/common/presidio_pii.py"
+      - "tests/test_presidio_face.py"
       - "packaging/ci-mcp-poc-requirements.txt"
       - "src/mcp_client/reference_server.py"
   workflow_dispatch:
@@ -144,6 +148,12 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-mcp-poc-requirements.txt
           python scripts/mcp_official_sdk_poc.py
+
+      - name: presidio whole-package PII POC (face presidio)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-presidio-poc-requirements.txt
+          python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+          python scripts/presidio_pii_poc.py
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: |

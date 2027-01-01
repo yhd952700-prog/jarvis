@@ -545,8 +545,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         from src.common.redaction import redact_pii_with_report
 
         redacted, counts = redact_pii_with_report(body.text)
+        from src.common.presidio_pii import presidio_status
+
         return {"redacted": redacted, "counts": counts,
-                "original_echoed": False}
+                "original_echoed": False,
+                "presidio": presidio_status()}
 
     @router.post("/assess")
     def assess(body: AssessRequest,

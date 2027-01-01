@@ -1649,3 +1649,5 @@ Danger JS (MIT) and pre-commit (MIT): PR companion rules
 (dangerfile.js, danger@14.2.2 pinned in the rule file header) and
 local hook configuration (.pre-commit-config.yaml) only; neither
 engine is vendored or shipped in the product payload.
+
+Presidio (presidio-analyzer/presidio-anonymizer 2.2.366, MIT, Copyright Microsoft): optional [presidio] extra, PII detection/anonymization single exit src/common/presidio_pii.py.

@@ -2204,6 +2204,12 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(
         r"(姓名|联系人|收件人|申请人)\s*[:：]\s*([一-龥·]{2,6})"),
      NAME_PLACEHOLDER),
+    # 敬称英文名（Presidio 面回落权威补漏：Mr. John Smith 此前漏遮）。
+    (re.compile(
+        r"(Mr\.|Ms\.|Mrs\.|Dr\.)\s+"
+        r"([A-Z][a-z]+(?:-[A-Z][a-z]+)?"
+        r"(?:\s+[A-Z][a-z]+(?:-[A-Z][a-z]+)?)?)"),
+     NAME_PLACEHOLDER),
     # 标注使值确定：校验位笔误的银行卡/身份证仍是证件号（标注 IBAN 同口径）。
     (re.compile(
         r"(?i)(银行卡(?:号码|号)?|银行账号|银行帐号|账号|账户|"
@@ -2740,6 +2746,36 @@ def find_labelled_pii_spans(text: str) -> List[Tuple[int, int]]:
     spans.extend(m.span(0) for m in _BTC_BECH32_RE.finditer(normalized))
     spans.extend(m.span(0) for m in _DMS_PAIR_RE.finditer(normalized))
     return _map_spans(spans, index_map)
+
+
+def find_pii_spans(text: str) -> Dict[str, List[Tuple[int, int]]]:
+    """PII span 出口（复用本模块既有判定，知识面回落共用）。"""
+    body = _text_or_none(text)
+    if not body:
+        return {}
+    normalized, index_map = _normalize_pii_mapped(body)
+    out: Dict[str, List[Tuple[int, int]]] = {}
+    for key, pattern in (("email", _EMAIL_PATTERN), ("phone", _PHONE_RE),
+                         ("id_card", _ID_CARD_RE),
+                         ("bank_card", _BANK_CARD_RE),
+                         ("address", _US_ADDRESS_RE),
+                         ("address", _CN_ADDRESS_STRONG_RE)):
+        spans = [m.span(0) for m in pattern.finditer(normalized)]
+        if spans:
+            out.setdefault(key, []).extend(_map_spans(spans, index_map))
+    for key, pattern in (("passport", _PASSPORT_RE),
+                         ("address", _ADDRESS_LABEL_RE)):
+        spans = [m.span(2) for m in pattern.finditer(normalized)
+                 if m.span(2)[0] >= 0]
+        if spans:
+            out.setdefault(key, []).extend(_map_spans(spans, index_map))
+    labelled = find_labelled_pii_spans(body)
+    if labelled:
+        out["labelled"] = list(labelled)
+    ibans = find_valid_ibans(body)
+    if ibans:
+        out["iban"] = list(ibans)
+    return out
 
 
 def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:

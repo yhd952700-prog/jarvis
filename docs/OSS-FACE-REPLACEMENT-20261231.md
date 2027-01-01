@@ -544,3 +544,15 @@
   整 run failure 仅 echarts face6 已知欠账。五条件：真装✓
   真跑✓ 入口✓ 配套✓ CI△（本面步绿、整 run 红 echarts）。
   仍不销账待 QG + 整绿。
+
+## Presidio 面（2026-12-31 夜）
+- 换：知识面 PII 检测 → Presidio analyzer+anonymizer 2.2.366 整套
+  官方用法（MIT），单出口 src/common/presidio_pii.py，官方
+  PatternRecognizer 配置中文实体，spaCy en_core_web_sm NER。
+- 删：src/knowledge/pii.py 手写正则检测核（442→约200行壳，
+  正则/_collect/_detect_* 全删）；未装 extra 时回落 redaction
+  唯一权威（密钥面 Presidio 不覆盖，不双写）。
+- 配套：[presidio] extra 钉版、哈希 POC 锁、tools-verify 整套
+  真跑步、NOTICE、守卫测试、/redaction/pii 前端状态入口。
+- 五条件：真装/真跑待 Actions 终态；不销账。剩余：CI 对应 SHA
+  绿、SBOM 登记、QG 独立验收、模型分发口径。
