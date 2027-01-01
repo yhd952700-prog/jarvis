@@ -798,11 +798,12 @@ def main() -> int:
                     ok,
                     f"{before[item]} -> {after[item]}",
                 )
-        # 现行契约：两条路线都不带 Key（配置行在、status
-        # missing、须在新机重填），差分表如实记「都不带」。
+        # 现行契约：两条路线都不带 Key 材料、须在新机重填；
+        # 界面 bundle 配置行 status=missing，CLI 整机包带
+        # credential_ref 引用 status=needs_reentry（实测差分）。
         for label, instance, token, expect_status in (
             ("界面导入", ui_machine, ui_root, "missing"),
-            ("CLI 恢复", cli_machine, cli_root, "missing"),
+            ("CLI 恢复", cli_machine, cli_root, "needs_reentry"),
         ):
             status, models = base.request("GET", instance.base + "/api/v2/model-hub/catalog", token=token)
             rows = models.get("models") or []
