@@ -19,9 +19,11 @@ TS 核心；只把 typed facts（存在性布尔、值类型、数值、sender �
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -30,6 +32,11 @@ from src.common.money_amount import decimal_of_int as _decimal_of_int
 logger = logging.getLogger("jarvis.push_ledger")
 
 _MISSING = object()
+
+#: sha256(ledger bytes) -> strict parse verdict; bounded, see
+#: load_push_ledger. Stores verdicts only, never ledger content.
+_STRICT_VERDICTS: dict[bytes, bool] = {}
+_STRICT_VERDICT_LOCK = threading.Lock()
 
 
 def _client(client: Any) -> Any:
@@ -111,7 +118,31 @@ def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
             os.close(fd)
         if len(raw) > 4 * 1024 * 1024:
             raise ValueError("oversized ledger")
-        parse_ok, loaded = strict_json_loads(raw.decode("utf-8"))
+        # Content-addressed strict verdict (I/J v13): one submit
+        # loads the whole ledger three times (gate, claim, final
+        # account) and strict judging re-walked every node each
+        # time -- approval submit p50 ~595ms on the production
+        # ledger (v12 measurement). The strict verdict is a pure
+        # function of the exact bytes, so identical bytes reuse
+        # it; any changed byte re-judges from scratch. The TS
+        # ledger_shape call below still runs on every load, so
+        # core-down fail-closed is unchanged.
+        digest = hashlib.sha256(raw).digest()
+        with _STRICT_VERDICT_LOCK:
+            cached = _STRICT_VERDICTS.get(digest)
+        if cached is None:
+            parse_ok, loaded = strict_json_loads(raw.decode("utf-8"))
+            with _STRICT_VERDICT_LOCK:
+                if len(_STRICT_VERDICTS) >= 8:
+                    _STRICT_VERDICTS.clear()
+                _STRICT_VERDICTS[digest] = parse_ok
+        elif cached:
+            # Same bytes strict already accepted: plain parse of
+            # identical bytes yields the identical structure
+            # (duplicates/NaN were rejected by the first judge).
+            parse_ok, loaded = True, json.loads(raw.decode("utf-8"))
+        else:
+            parse_ok, loaded = False, None
     except Exception:  # noqa: BLE001 - 台账不存在/损坏按空账处理
         parse_ok = False
         loaded = None
@@ -137,8 +168,13 @@ def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
 def save_push_ledger(path: Path, ledger: dict[str, Any]) -> None:
     from src.common.atomic_write import atomic_write_text
 
+    # Compact separators (I/J v13): indent forced the pure-Python
+    # JSON encoder over every node and bloated the file that the
+    # next submit strict-parses three times. Same JSON value,
+    # C encoder, smaller ledger.
     atomic_write_text(
-        path, json.dumps(ledger, ensure_ascii=False, indent=1))
+        path, json.dumps(ledger, ensure_ascii=False,
+                         separators=(",", ":")))
 
 
 def _claim_entry(*, lock, ledger_path, key, load_ledger, save_ledger,

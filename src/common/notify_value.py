@@ -1211,10 +1211,19 @@ def push_ledger_contains(entries: Any, key: str) -> bool:
     for stored in list(entries)[:1000000]:
         if type(stored) is not str or len(stored) > 600:
             continue
-        folded = " ".join(
-            "".join(" " if unicodedata.category(char) == "Zs" else char
-                    for char in unicodedata.normalize("NFKC", stored)
-                    ).split())
+        if stored.isascii():
+            # Exact fast path (I/J v13): NFKC is the identity on
+            # ASCII and the only ASCII Zs char is the space, which
+            # split() already treats as a separator -- so the fold
+            # below reduces to this C-speed spelling. A miss scan
+            # over the whole stock ledger (every new approval)
+            # no longer normalises every key char by char.
+            folded = " ".join(stored.split())
+        else:
+            folded = " ".join(
+                "".join(" " if unicodedata.category(char) == "Zs" else char
+                        for char in unicodedata.normalize("NFKC", stored)
+                        ).split())
         if folded == key and push_ledger_key_or_none(stored) == key:
             return True
     return False
