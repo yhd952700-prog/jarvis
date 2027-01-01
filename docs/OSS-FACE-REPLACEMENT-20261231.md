@@ -1111,8 +1111,13 @@
 - 配套同批：NOTICE/oss-registry（polars 赢家 + rclone
   落选登记）/SBOM/守卫 tests/test_backup_data_face.py/
   面台账。
-- 真跑：backup-data-verify Actions POC 待终态回填；
+- 真跑：backup-data-verify run 53176970742 success
+  首轮绿，RESTIC_POC PASS（官方归档 sha256
+  0ccd9fa7… 与 manifest 钉一致、init/backup/check/
+  restore 往返字节对账）+ POLARS_POC PASS 2.2.0
+  （lazy agg/SQL/parquet 往返精确断言）；
   真远端仓库/真账号、Windows 随包二进制、真用户
   数据集 NOT_VERIFIED。
-- 五条件：真装△ 真跑△（待 run 终态）入口✓ 配套✓
-  CI△。不销账，QG 独立验收欠。
+- 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓ CI△
+  （本 workflow 绿，整仓终态另计）。不销账，
+  QG 独立验收欠。
