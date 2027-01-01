@@ -21,6 +21,19 @@ Honesty boundary still pinned NOT_VERIFIED:
   which is not in the repo. Adding it without the archive would
   turn the workflow red for a stale fixture, not a backup
   defect; removing the pin requires landing that work.
+
+database-9c0298df9aba pinned disposition (2027-01-01): searched
+repo history/tags/GitHub releases/local dist -- no 0.1.0 archive
+and no buildable 0.1.0 source (history starts at the 2.0
+snapshot, dist/ is gitignored and was never committed). Second
+blocker: backup_migration_e2e.seed() now asserts register/login
+404 and login() is loopback local-session, so even with the
+archive the cross-version script cannot seed a real 0.1.0
+gateway until its stage-1 contract is re-aimed. The disposition
+test below pins both blockers, the runbook unlock checklist, and
+the rule that wiring the face into the workflow without trigger
+paths + a CROSS_VERSION_HASH_EVIDENCE line fails this guard --
+no quiet re-attach, no fake green.
 """
 from __future__ import annotations
 
@@ -116,3 +129,50 @@ def test_acceptance_scripts_interpreter_and_kill_portability():
     assert 'if sys.platform == "win32":' in migration
     assert '"taskkill"' in migration
     assert "self.proc.terminate()" in migration
+
+
+ARCHIVE_REL = (
+    "dist/installer/_archive/20261107-mixed-0.1.0-and-0.1.1/"
+    "jarvis-0.1.0.zip")
+
+
+def test_cross_version_pinned_disposition():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    runbook = (ROOT / "docs"
+               / "backup-restore-runbook.md").read_text(
+                   encoding="utf-8")
+    script = (ROOT / "scripts" / "acceptance"
+              / "backup_cross_version_e2e.py").read_text(
+                  encoding="utf-8")
+    # The script's archive path stays the pinned one; silently
+    # repointing it at some other zip is not an unlock.
+    for fragment in ('"dist"', '"installer"', '"_archive"',
+                     '"20261107-mixed-0.1.0-and-0.1.1"',
+                     '"jarvis-0.1.0.zip"'):
+        assert fragment in script, fragment
+    archive_present = (ROOT / ARCHIVE_REL).is_file()
+    wired = ("python scripts/acceptance/"
+             "backup_cross_version_e2e.py") in workflow
+    if archive_present or wired:
+        # Unlock is all-or-nothing: archive landed AND workflow
+        # runs it AND both trigger lists name it AND the run log
+        # carries hash evidence. Partial wiring fails here.
+        assert archive_present and wired, (
+            "cross-version unlock incomplete: archive_present="
+            f"{archive_present} wired={wired}; see runbook "
+            "unlock checklist")
+        assert workflow.count(
+            '"scripts/acceptance/'
+            'backup_cross_version_e2e.py"') == 2
+        assert "CROSS_VERSION_HASH_EVIDENCE" in workflow
+    else:
+        # Pinned disposition: named NOT_VERIFIED in workflow
+        # header and runbook, with both blockers and the unlock
+        # checklist written down -- not silently dropped.
+        assert "NOT covered" in workflow
+        assert "backup_cross_version_e2e.py" in workflow
+        for marker in ("cross-version 处置", "解锁条件",
+                       "sha256", "seed()", "local-session",
+                       "CROSS_VERSION_HASH_EVIDENCE",
+                       "NOT_VERIFIED"):
+            assert marker in runbook, marker

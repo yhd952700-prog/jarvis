@@ -291,6 +291,18 @@ SEED = [
      "restore face with evidence, no fake green",
      "Actions evidence or pinned disposition, QG pass",
      "replenish"),
+    # Replenished 2027-01-01 database-9c0298df9aba pinned
+    # disposition (no 0.1.0 archive/buildable source; seed
+    # contract stale), buffer empty: remaining acceptance
+    # backup faces not in any workflow.
+    ("database", "Backup scale bench + CLI restore e2e Actions face",
+     1, "heavy",
+     "Wire backup_scale_bench.py and cli_backup_restore_e2e.py "
+     "into backup-restore-e2e or disposition each with reason, "
+     "no fake green",
+     "Actions success + hash/scale evidence lines or pinned "
+     "disposition, guard + runbook same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

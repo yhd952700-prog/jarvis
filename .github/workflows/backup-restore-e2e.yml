@@ -23,7 +23,13 @@ name: backup-restore-e2e
 # pinned 404 in-script; model keys do not travel in UI bundle).
 # NOT covered, named honestly (stays NOT_VERIFIED):
 # - backup_cross_version_e2e.py needs the 0.1.0 dist archive
-#   (dist/installer/_archive/.../jarvis-0.1.0.zip), not in repo.
+#   (dist/installer/_archive/.../jarvis-0.1.0.zip), not in repo,
+#   and its stage-1 seed contract predates loopback
+#   local-session. Pinned disposition + unlock checklist:
+#   docs/backup-restore-runbook.md (cross-version section),
+#   guard test_cross_version_pinned_disposition. Wiring it
+#   without archive + trigger paths + CROSS_VERSION_HASH_
+#   EVIDENCE line fails the guard -- no quiet re-attach.
 # No production data, no secrets: every script seeds its own
 # isolated temp dirs and drill passphrases.
 

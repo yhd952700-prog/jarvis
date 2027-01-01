@@ -49,6 +49,40 @@ CLI 整机包差分、目标目录三情形、源机路径残留扫描、附件 
 `ACCEPTANCE_RESTORE_HASH_EVIDENCE` / `ROUTES_DIFF_HASH_EVIDENCE` 行。
 仍为 NOT_VERIFIED：`backup_cross_version_e2e` 需 0.1.0 dist 归档
 （不在仓内），归档入 CI 后再接。
+
+### cross-version 处置（database-9c0298df9aba，2027-01-01 实查）
+`scripts/acceptance/backup_cross_version_e2e.py`（真实 0.1.0 数据
+目录 → 当前代码）pinned disposition，不接 workflow、不假绿：
+- 缺口一（归档不存在）：脚本要
+  `dist/installer/_archive/20261107-mixed-0.1.0-and-0.1.1/jarvis-0.1.0.zip`。
+  2027-01-01 实查：仓内无 `dist/`（`.gitignore:89` 忽略、git 历史
+  从未提交该路径）、本地工作区无 `jarvis-0.1.0*`、GitHub
+  Releases 为空、tags 只有 `pre-zeroaccount-retire-20261217` /
+  `v0.4.6-recovered` / `workbench-visual-baseline-20261219`；
+  本仓历史始于 2.0 snapshot，无可构建的 0.1.0 源码来源。
+  不许拿当前代码现打一个包冒充 0.1.0。
+- 缺口二（脚本契约已过期）：`backup_migration_e2e.seed()` 现行
+  契约断言 register/login 路由 404、`login()` 已是回环
+  local-session 主人入口；真实 0.1.0 网关有 register/login 且
+  无 local-session。即使归档到位，阶段 1 造数也会先死在
+  seed() 断言，须先把 cross-version 阶段 1 重新对准 0.1.0
+  契约（旧 register/login 造数、当前代码阶段保持现行契约），
+  不许复活已删路由迁就脚本。
+- 守卫：`tests/test_backup_restore_e2e_workflow_guard.py`
+  `test_cross_version_pinned_disposition` 钉住——归档路径常量
+  不许悄悄改指、未解锁时 workflow 头与本节必须具名
+  NOT_VERIFIED、部分接回（有归档没接线/接线无证据行）直接红。
+- 解锁条件（全齐才算，缺一不接）：
+  1. 真实 0.1.0 归档落到上述钉住路径，来源与 sha256 写进
+     本节（谁的包、何时打包、哈希值），入仓方式过
+     merge gate（大文件/许可证/NOTICE 同批）；
+  2. cross-version 阶段 1 契约重对准 0.1.0，本地或 Actions
+     真跑通造数→当前代码打开→打标/降级守卫全检查；
+  3. workflow 同批接线：push+PR 两份触发路径都加脚本、
+     步骤真跑、日志含 `CROSS_VERSION_HASH_EVIDENCE` 行
+     （归档 sha256 + 恢复后计数/哈希）；
+  4. 同批删守卫 NOT_VERIFIED pin、更新本节为已验证并记
+     Actions run ID。未齐之前本面保持 NOT_VERIFIED。
 本地手动跑：
 ```bash
 TMPDIR=/tmp python scripts/ops/backup_restore_drill.py --port 18773 --evidence drill.json
