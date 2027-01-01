@@ -144,3 +144,25 @@
   7.1.1 跑 scripts/litellm_guard_poc.py（tools-verify 步），
   实测各 provider 路径是否经注入守卫传输；本地磁盘配额
   Errno122 装不下，POC 终态以 CI run 为准，未绿不销账。
+
+### 面 4：浏览器 DevTools → chrome-devtools-mcp（BSD-3-Clause）2026-12-31
+- 换哪面：Chrome DevTools 检查面（console/network/performance/
+  snapshot）。实查无自研 DevTools 检查器可删——浏览器器官已是
+  Playwright（Apache-2.0）唯一引擎，CDP 形状已归 cdp-use；
+  删自研 0 行如实报，本面是官方整套真装真跑核销，不是替换。
+- 整套官方用法：npx chrome-devtools-mcp@1.17.0 钉版+硬化参数
+  （唯一权威 src/common/chrome_devtools_mcp.py：关统计/CrUX/
+  JS 求值/文件导航、网络头脱敏、隔离 profile），MCP stdio
+  官方协议 initialize+tools/list 真跑：本地 PASS，server
+  chrome_devtools 1.17.0、36 工具（evaluate_script 不在列，
+  硬化生效），未调任何浏览器工具、未连真实 profile。
+  scripts/chrome_devtools_mcp_poc.py 同脚本入 tools-verify CI。
+- 配套同批：预置 chrome-devtools（默认关、启用 Hughes 明示、
+  活浏览器审批门）、text-tools chrome-devtools-check 前端入口、
+  NOTICE 更新、守卫 tests/test_chrome_devtools_face4.py。
+  SBOM 为 Python 面生成，npm 包不在册如实标。
+- 五条件：真装✓（npx 官方包）真跑✓（本地握手 36 工具）
+  入口✓（预置+check 工具，默认关）配套△（SBOM npm 未在册）
+  CI 对应 SHA 待推公开终态。未齐不销账。
+- 还剩：大自研面 8 项（含面3 litellm 未闭）；298 队列
+  赢家63/不重复103/落选110/受限22 逐家装载。

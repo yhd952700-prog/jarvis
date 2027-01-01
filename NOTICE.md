@@ -569,7 +569,12 @@ Chrome DevTools MCP (chrome-devtools-mcp 1.17.0, BSD-3-Clause,
 Copyright 2026 The Chromium Authors): optional MCP preset invoked
 via npx, pinned, with usage statistics and CrUX disabled, network
 headers redacted, JavaScript evaluation and file navigations off,
-isolated profile; not bundled or redistributed.
+isolated profile; not bundled or redistributed. Face 4
+(2026-12-31): official package whole-set true-run MCP
+initialize + tools/list handshake (36 tools, no browser tool
+call) via scripts/chrome_devtools_mcp_poc.py locally and in
+tools-verify CI; preset stays default-disabled, enabling and
+live browser control stay Hughes/approval-gated.
 
 Promptfoo (promptfoo 0.128.0, MIT, Copyright (c) Promptfoo 2025):
 optional dev-time LLM evaluation preset invoked via pinned npx,
