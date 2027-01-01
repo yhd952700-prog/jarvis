@@ -147,6 +147,12 @@ SEED = [
      "Close G-audit NOT_VERIFIED: garak truly runs on Actions runner",
      "Actions run evidence with counts, no local model bloat",
      "replenish"),
+    # Replenished 2026-12-31 database queue empty after PG dual-track
+    # QG pass: H route remaining scope (concurrent write + consistency).
+    ("database", "Concurrent write + data consistency regression drill", 1, "light",
+     "Multi-process writers lose no rows; FK/Space isolation holds under load",
+     "Drill counts + hash/row equality evidence, guards pass",
+     "replenish"),
 ]
 
 
