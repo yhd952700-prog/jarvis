@@ -820,6 +820,22 @@ class BackupCommandManager:
                 source_path_rewrites = self._rewrite_staged_source_paths(
                     staged, target_root, source_data_root
                 )
+            # 全清单预检：stage 随机段与落点文件名拼接偶发
+            # secret-shaped 整单拒绝（routes-diff 实证，单查
+            # stage 名/落点都过）；换 stage 目录名重试，落点侧
+            # 真问题重试后仍由 _commit_restore 如实拒绝。
+            for _attempt in range(64):
+                if judged_commit_pairs(staged) is not None:
+                    break
+                candidate = Path(tempfile.mkdtemp(
+                    prefix=f"jarvis-restore-stage-{os.getpid()}-"))
+                candidate.rmdir()
+                stage_root.rename(candidate)
+                staged = [
+                    (candidate / stage.relative_to(stage_root), final)
+                    for stage, final in staged
+                ]
+                stage_root = candidate
             created_files, created_dirs, existed = self._commit_restore(staged)
         except ValueError:
             shutil.rmtree(stage_root, ignore_errors=True)
