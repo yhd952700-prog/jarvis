@@ -12,10 +12,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from sqlalchemy import create_engine, inspect  # noqa: E402
+from src.common.sqlite_connection import sqlalchemy_sqlite_engine_kwargs  # noqa: E402
 from src.integrations.orm_models import Base  # noqa: E402
 
 DB_URL = os.environ.get("DATABASE_URL", "sqlite:///./jarvis_ai_os.db")
-engine = create_engine(DB_URL)
+# Single connection discipline (database-8eb2e562ad4d): sqlite engines
+# open through src.common.sqlite_connection creator (FK/no-mmap/
+# busy_timeout); PostgreSQL URLs get {} -- no second authority.
+engine = create_engine(DB_URL, **sqlalchemy_sqlite_engine_kwargs(DB_URL))
 insp = inspect(engine)
 
 model_tables = set(Base.metadata.tables.keys())

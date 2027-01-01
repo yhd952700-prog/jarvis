@@ -8,6 +8,14 @@ authority bypassing discipline on the same file (dual-write risk).
 Census at ruling: 88 src files reference sqlite3 (types/Row/errors +
 single entry), bare ``sqlite3.connect`` only in the entry itself,
 its no-mmap core, and the registered chaos-drill exemption.
+
+Scripts registration (database-8eb2e562ad4d): the census also covers
+``scripts/`` -- verify-script engines were the unregistered remainder.
+``verify_orm_vs_db``/``verify_persistence`` migrated into the single
+entry; ``verify_metrics_persist`` carries a reasoned disposition
+(PostgreSQL-only engine, sqlite path already ``connect_sqlite``).
+The registry is an exact set: a new unregistered engine site fails,
+and a stale registry entry (site deleted/migrated away) fails too.
 """
 import pathlib
 import re
@@ -19,25 +27,55 @@ ENGINE_SITES = (
     "src/kernels/memory/backends.py",
     "src/upgrade/startup_migration.py",
     "alembic/env.py",
+    "scripts/verify_orm_vs_db.py",
+    "scripts/verify_persistence.py",
 )
+
+# Reasoned dispositions: engine sites that never open a sqlite file,
+# so they cannot be a second sqlite connection authority. Each entry
+# names markers that must stay in the file -- if the gate that keeps
+# the engine PostgreSQL-only (or the disciplined sqlite path) is
+# removed, the disposition rots and this guard fails.
+DISPOSITION_SITES = {
+    "scripts/verify_metrics_persist.py": {
+        "reason": "PostgreSQL-only engine: main() reaches "
+                  "_run_postgres_verification solely under "
+                  "_is_postgres_url(DATABASE_URL); the sqlite path "
+                  "uses connect_sqlite (single entry).",
+        "markers": ("_is_postgres_url(DATABASE_URL)",
+                    "connect_sqlite"),
+    },
+}
 
 
 def test_every_sqlalchemy_engine_site_uses_single_entry():
     for rel in ENGINE_SITES:
         text = (ROOT / rel).read_text()
         assert "sqlalchemy_sqlite_engine_kwargs" in text, rel
-    # No new create_engine site in src/alembic outside the registry.
+    for rel, disp in DISPOSITION_SITES.items():
+        text = (ROOT / rel).read_text()
+        for marker in disp["markers"]:
+            assert marker in text, (rel, marker, disp["reason"])
+    # Exact-set census over src/alembic/scripts: no engine site
+    # outside the registry, no stale registry entry inside it.
     found = set()
-    for base in ("src", "alembic"):
+    for base in ("src", "alembic", "scripts"):
         for p in (ROOT / base).rglob("*.py"):
             # SQLAlchemy shapes only: bare/_alias/sqlalchemy. receiver.
             # Other receivers (Presidio NlpEngineProvider.create_engine,
             # spaCy NLP engine) are not DB engines -- census false hit
             # 2026-12-31, root-caused in database-93ee37a67ef8 drill.
-            if re.search(r"(?<![\w.])(?:sqlalchemy\.|_)?create_engine\s*\(",
-                         p.read_text(errors="ignore")):
+            # engine_from_config (alembic/env.py) is the same authority
+            # question, so it is censused too.
+            if re.search(
+                    r"(?<![\w.])(?:sqlalchemy\.|_)?"
+                    r"(?:create_engine|engine_from_config)\s*\(",
+                    p.read_text(errors="ignore")):
                 found.add(str(p.relative_to(ROOT)))
-    assert found <= set(ENGINE_SITES), sorted(found - set(ENGINE_SITES))
+    registered = set(ENGINE_SITES) | set(DISPOSITION_SITES)
+    assert found == registered, (
+        f"unregistered={sorted(found - registered)} "
+        f"stale={sorted(registered - found)}")
 
 
 def test_engine_kwargs_dialect_split():

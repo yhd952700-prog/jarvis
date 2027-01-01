@@ -111,6 +111,13 @@ def _run_postgres_verification(database_url: str) -> list[dict[str, object]]:
         "success_rate": 0.99,
     }
 
+    # Disposition (database-8eb2e562ad4d, registered in
+    # tests/test_h_sqlite_sqlalchemy_choose_one.py): this engine is
+    # PostgreSQL-only -- main() reaches here solely when
+    # _is_postgres_url(DATABASE_URL), and the sqlite path goes through
+    # connect_sqlite (single connection discipline). It never opens a
+    # sqlite file, so it is not a second sqlite connection authority;
+    # PostgreSQL keeps SQLAlchemy's own driver path by ruling.
     engine = create_engine(_normalize_postgres_url(database_url))
     with engine.begin() as connection:
         connection.execute(

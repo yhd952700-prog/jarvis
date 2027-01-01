@@ -14,12 +14,18 @@ if str(ROOT) not in sys.path:
 
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session as _S  # noqa: E402
+from src.common.sqlite_connection import sqlalchemy_sqlite_engine_kwargs  # noqa: E402
 from src.integrations.orm_models import OrmAPIKey, OrmMemoryItem  # noqa: E402
 
 DB_URL = os.environ.get("DATABASE_URL", "sqlite:///./jarvis_ai_os.db")
+# Single connection discipline (database-8eb2e562ad4d): sqlite engines
+# open through src.common.sqlite_connection creator (FK/no-mmap/
+# busy_timeout, check_same_thread=False inside); PostgreSQL URLs get
+# {} and keep SQLAlchemy's own driver path -- no second authority.
+ENGINE_KWARGS = sqlalchemy_sqlite_engine_kwargs(DB_URL)
 
 # --- Session 1: write ---
-e1 = create_engine(DB_URL, connect_args={"check_same_thread": False})
+e1 = create_engine(DB_URL, **ENGINE_KWARGS)
 s1 = e1.connect()
 sess1 = _S(bind=s1)
 k = OrmAPIKey(name="persist-probe", key_hash="probe-hash", encrypted_key="x", scopes='["read"]', status="active")
@@ -33,7 +39,7 @@ s1.close()
 e1.dispose()  # fully release connection -> simulates app restart
 
 # --- Session 2: read from a fresh engine (new connection) ---
-e2 = create_engine(DB_URL, connect_args={"check_same_thread": False})
+e2 = create_engine(DB_URL, **ENGINE_KWARGS)
 s2 = e2.connect()
 sess2 = _S(bind=s2)
 k2 = sess2.get(OrmAPIKey, kid)
