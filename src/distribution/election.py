@@ -187,6 +187,12 @@ class LeaderElection:
                         error_label(exc))
                     valid = False
                 if true_flag(valid):
+                    # I/J v75: already-leader must also heal a
+                    # renewal thread that failed to start (or
+                    # died), never report leader with no renewal.
+                    task = self._renewal_task
+                    if task is None or not task_is_alive(task):
+                        self._start_renewal()
                     return True
                 demoted = leader
                 self._is_leader = False
@@ -414,6 +420,12 @@ class LeaderElection:
                         error_label(exc))
                     valid = False
                 if true_flag(valid):
+                    # I/J v75: already-leader must also heal a
+                    # renewal thread that failed to start (or
+                    # died), never report leader with no renewal.
+                    task = self._renewal_task
+                    if task is None or not task_is_alive(task):
+                        self._start_renewal()
                     return True
         # 退位必须**在锁外**做：_demote() 会停续租线程，而那个线程可能正等着
         # 这把锁——在锁内 join 会自锁。Token-scoped: a newer term
@@ -498,10 +510,24 @@ class LeaderElection:
                                  error_label(exc))
                     break
 
-        self._renewal_task = threading.Thread(
+        task = threading.Thread(
             target=renewal_loop, name="leader-lease-renewal", daemon=True
         )
-        self._renewal_task.start()
+        try:
+            task.start()
+        except Exception as exc:  # noqa: BLE001 - spawn refusal
+            # I/J v75: a failed start left _renewal_task pointing
+            # at a dead thread and raised through _become_leader
+            # after the leader flag was set (no notify, no
+            # renewal).  Clear it and log; the lease itself is
+            # still truly held, and the already-leader path
+            # retries the spawn.
+            self._renewal_task = None
+            logger.error(
+                "Lease renewal thread failed to start: %s",
+                error_label(exc))
+            return
+        self._renewal_task = task
 
     def _stop_renewal(self, join: bool = True) -> None:
         """真的停掉续租线程。旧实现是 ``pass``（线程泄漏）。"""

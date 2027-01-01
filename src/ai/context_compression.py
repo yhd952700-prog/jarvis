@@ -375,7 +375,6 @@ def prewarm() -> None:
     with _prewarm_lock:
         if _prewarmed:
             return
-        _prewarmed = True
     if importlib.util.find_spec("headroom") is None:
         return
 
@@ -385,8 +384,19 @@ def prewarm() -> None:
         except Exception:  # noqa: BLE001 - 预热失败不影响主路径
             pass
 
-    threading.Thread(target=_run, name="headroom-prewarm",
-                     daemon=True).start()
+    # I/J v75: mark prewarmed only after the thread actually
+    # starts.  The old order set the flag first, so a failed
+    # start (or a not-yet-installed headroom) permanently
+    # disabled prewarm and raised into the caller.
+    with _prewarm_lock:
+        if _prewarmed:
+            return
+        try:
+            threading.Thread(target=_run, name="headroom-prewarm",
+                             daemon=True).start()
+        except Exception:  # noqa: BLE001 - 预热失败不影响主路径
+            return
+        _prewarmed = True
 
 
 # ------------------------------------------------------- Space 隔离原文存储

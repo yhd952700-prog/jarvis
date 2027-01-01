@@ -169,8 +169,15 @@ class ExportPool:
                     f"export pool queue full ({self._tasks.qsize()}/"
                     f"{self._max_queue}); retry later"
                 )
+            # Spawn before enqueue (I/J v75): if no worker can
+            # start, refuse cleanly with nothing queued -- the
+            # old order raised after enqueue, so a task the
+            # caller was told failed later ran anyway.
+            if self._ensure_workers_locked() == 0:
+                raise RuntimeError(
+                    "export pool cannot start a worker thread; "
+                    "retry later")
             self._tasks.put((fn, args, kwargs, future))
-            self._ensure_workers_locked()
         return future
 
     def run(
@@ -207,7 +214,7 @@ class ExportPool:
                 getattr(self, "_workers", None)) if t.is_alive()}
             return len(self._workers)
 
-    def _ensure_workers_locked(self) -> None:
+    def _ensure_workers_locked(self) -> int:
         self._workers = {t for t in _hv.thread_rows(
             getattr(self, "_workers", None)) if t.is_alive()}
         self._shutdown = _hv.halted_flag(
@@ -221,6 +228,17 @@ class ExportPool:
             thread = threading.Thread(
                 target=self._worker_loop, name=name, daemon=True
             )
+            try:
+                thread.start()
+            except Exception as exc:  # noqa: BLE001 - spawn refusal
+                # I/J v75: a failed start must not leave a dead
+                # thread counted as a worker (or in history);
+                # stop spawning and report the live count so
+                # submit can refuse cleanly / ride a live worker.
+                logger.error(
+                    "export worker %s failed to start: %s",
+                    name, type(exc).__name__)
+                break
             self._workers.add(thread)
             # Bounded diagnostics (pool-check-c): history grew
             # one entry per retired worker forever.
@@ -228,7 +246,7 @@ class ExportPool:
                 getattr(self, "worker_history", None))
             self.worker_history.append(name)
             del self.worker_history[:-256]
-            thread.start()
+        return len(self._workers)
 
     def _worker_loop(self) -> None:
         done = 0
