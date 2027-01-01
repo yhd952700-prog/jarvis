@@ -85,6 +85,8 @@ class WorkflowScheduler:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._subscribed: set[str] = set()
+        self._lifecycle_lock = threading.Lock()
+        self._stopping = False
         self._subscribe_lock = threading.Lock()
         self._tick_lock = threading.Lock()
         if clean_flag(autostart) and env_flag(SCHEDULER_ENV_VAR, True):
@@ -93,39 +95,78 @@ class WorkflowScheduler:
     # ── 生命周期 ────────────────────────────────────────────
 
     def start(self) -> None:
-        thread = self.__dict__.get("_thread")
-        if type(thread) is threading.Thread and thread.is_alive():
-            return
-        stop = self.__dict__.get("_stop")
-        if type(stop) is not threading.Event:
+        # Single-instance lifecycle: a tick can outlive stop()'s join
+        # timeout.  Clearing a shared stop event then revived the old
+        # loop alongside the new one (probe: two scheduler threads
+        # ticking).  Each generation owns its stop event, and start
+        # refuses loudly while the previous generation is stopping.
+        lock = self.__dict__.get("_lifecycle_lock")
+        if type(lock) is not type(threading.Lock()):
+            lock = threading.Lock()
+            self._lifecycle_lock = lock
+        with lock:
+            thread = self.__dict__.get("_thread")
+            if type(thread) is threading.Thread and thread.is_alive():
+                if self.__dict__.get("_stopping"):
+                    raise RuntimeError(
+                        "workflow scheduler is still stopping; "
+                        "retry after the previous loop exits")
+                return
             stop = threading.Event()
             self._stop = stop
-        stop.clear()
-        self._thread = threading.Thread(
-            target=self._loop, name="workflow-scheduler", daemon=True
-        )
-        self._thread.start()
+            self._stopping = False
+            thread = threading.Thread(
+                target=self._loop, args=(stop,),
+                name="workflow-scheduler", daemon=True,
+            )
+            self._thread = thread
+            try:
+                thread.start()
+            except BaseException:
+                self._thread = None
+                stop.set()
+                raise
 
     def stop(self) -> None:
-        stop = self.__dict__.get("_stop")
-        if type(stop) is threading.Event:
-            stop.set()
-        thread = self.__dict__.get("_thread")
-        self._thread = None
-        if type(thread) is threading.Thread and thread.is_alive() \
-                and thread is not threading.current_thread():
-            thread.join(timeout=2.0)
-
-    def _loop(self) -> None:
-        # 首拍稍等，避免和网关启动抢 IO。
-        if self._stop.wait(1.0):
+        lock = self.__dict__.get("_lifecycle_lock")
+        if type(lock) is not type(threading.Lock()):
+            lock = threading.Lock()
+            self._lifecycle_lock = lock
+        with lock:
+            stop = self.__dict__.get("_stop")
+            if type(stop) is threading.Event:
+                stop.set()
+            thread = self.__dict__.get("_thread")
+            if type(thread) is threading.Thread and thread.is_alive():
+                self._stopping = True
+            else:
+                self._thread = None
+                self._stopping = False
+                return
+        if thread is threading.current_thread():
             return
-        while not self._stop.is_set():
+        thread.join(timeout=2.0)
+        with lock:
+            if not thread.is_alive() and self.__dict__.get("_thread") is thread:
+                self._thread = None
+                self._stopping = False
+            # Still alive: retain the handle marked stopping so start()
+            # cannot spawn a second loop beside it.
+
+    def _loop(self, stop: threading.Event | None = None) -> None:
+        if type(stop) is not threading.Event:
+            stop = self.__dict__.get("_stop")
+            if type(stop) is not threading.Event:
+                stop = threading.Event()
+        # 首拍稍等，避免和网关启动抢 IO。
+        if stop.wait(1.0):
+            return
+        while not stop.is_set():
             try:
                 self.tick()
             except Exception:  # noqa: BLE001 - 调度线程不能死
                 logger.exception("workflow scheduler tick failed")
-            if self._stop.wait(self.interval_seconds):
+            if stop.wait(self.interval_seconds):
                 return
 
     # ── 单拍 ────────────────────────────────────────────────
@@ -332,4 +373,10 @@ def reset_workflow_scheduler() -> None:
     with _scheduler_lock:
         if _scheduler is not None:
             _scheduler.stop()
+            thread = _scheduler.__dict__.get("_thread")
+            if type(thread) is threading.Thread and thread.is_alive():
+                # Previous loop still stopping: dropping the global
+                # would let get_...() build a second scheduler beside
+                # it.  Retain until it truly exits.
+                return
         _scheduler = None
