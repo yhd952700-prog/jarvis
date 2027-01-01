@@ -192,7 +192,7 @@ def verify_expected_tables(
                     path,
                     busy_timeout_ms=judged_busy_timeout_ms(busy_timeout_ms))
                 try:
-                                conn.execute(f"SELECT 1 FROM {quoted} LIMIT 1")
+                    conn.execute(f"SELECT 1 FROM {quoted} LIMIT 1")
                 finally:
                     conn.close()
             except sqlite3.Error as exc:

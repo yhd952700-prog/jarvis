@@ -86,10 +86,12 @@ async def _run_channel_blocking(fn, *args):
     future.add_done_callback(_release)
     return await asyncio.wrap_future(future)
 
+
 # webhook 同步整链（验签/开关/归一化/投递/回执，内含判定 IPC、
 # 落盘与网络发送）必须在工作线程跑：async 端点直调会冻结网关
 # 事件循环（CA）。下列同步 helper 保持旧求值序与审计序，端点
 # 只做 body 读取与 HTTP 状态映射。
+
 def _telegram_precheck(headers: Dict[str, Any]) -> Optional[str]:
     """返回拒绝码（bad_secret/not_enabled）或 None（放行）。"""
     from src.ai.channels import is_enabled, verify_telegram_webhook

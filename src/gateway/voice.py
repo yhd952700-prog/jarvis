@@ -122,7 +122,6 @@ async def _run_voice_blocking(fn, *args):
     return await asyncio.wrap_future(future)
 
 
-
 def _enroll_sync(principal: str, uploads: list) -> Dict[str, Any]:
     """decode + enroll 同步批处理（工作线程用，CA）。
 

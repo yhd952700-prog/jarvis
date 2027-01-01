@@ -17,6 +17,7 @@ from src.common.policy_value import CONTROL_FORMAT_SURROGATE_PRIVATE_UNASSIGNED_
 from src.common.policy_value import SHADOW_IL_VARIANTS
 from src.common.policy_value import USER_ASSISTANT_ROLES
 
+
 def _re_labelled_stem(text: str) -> bool:
     """Labelled-PII stem present (pin/bank/passport/...), as
     opposed to a pure split-secret token phrase."""

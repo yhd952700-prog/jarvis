@@ -654,6 +654,7 @@ async def tus_patch(
     # gateway loop: a contended lock or slow disk stalled every
     # request (probe heartbeat gap 1.26s). Busy fails fast 503
     # retryable before writing; the client resumes by offset.
+
     def _precheck():
         with _upload_lock(upload_id):
             record, _ = _owned_record(context, upload_id)

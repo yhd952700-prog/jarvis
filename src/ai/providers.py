@@ -4423,7 +4423,8 @@ class GoogleProvider(BaseProvider):
         """Generate response via Google Gemini API (``google-genai`` SDK)."""
         try:
             from google.genai import types as _types
-            _types_probe = _types
+
+            del _types
         except ImportError as exc:  # pragma: no cover - environment guard
             raise RuntimeError(
                 "GoogleProvider requires the 'google-genai' package "

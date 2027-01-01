@@ -40,7 +40,6 @@ from src.kernels._crosscutting import kernel_action
 from src.kernels.memory.graph import (
     GRAPH_DB_ENV,
     GraphBackendUnavailableError,
-    GraphBusyError,
     TemporalFact,
     TemporalFactGraph,
 )

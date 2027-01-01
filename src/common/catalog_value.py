@@ -177,8 +177,8 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
 
 
 def _label_or_none_uncached(value: Any, high: int = MAX_LABEL, *,
-                  allow_secret: bool = False,
-                  allow_reserved: bool = False) -> Optional[str]:
+                            allow_secret: bool = False,
+                            allow_reserved: bool = False) -> Optional[str]:
     """Single-line bounded label; containers/control read None.
 
     Exact str only (a subclass strip() fabricated "admin"),

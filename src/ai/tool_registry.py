@@ -262,6 +262,7 @@ def _constraint_errors(spec, value, key):
     import re as _re
 
     errors = []
+
     def _num(name):
         raw = spec.get(name)
         if raw is None:
@@ -271,6 +272,7 @@ def _constraint_errors(spec, value, key):
             errors.append(f"工具参数定义不合法：{key} {name}")
             return None
         return float(raw)
+
     def _count(name):
         raw = spec.get(name)
         if raw is None:

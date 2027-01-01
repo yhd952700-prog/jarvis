@@ -38,8 +38,10 @@ def _briefing_max_in_flight() -> int:
         value = 4
     return max(1, min(64, value))
 
+
 # Per-codepoint classes for the TS core; the briefing text
 # itself never crosses IPC, kept indices map back locally.
+
 _CLASS_OF = {
     "\n": 2, "[": 3, "]": 4, "(": 5, ")": 6, "#": 7, ">": 8,
     "*": 9, "`": 10, "_": 11, "~": 12, "-": 13, "•": 14, "·": 15,

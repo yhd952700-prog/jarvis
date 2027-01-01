@@ -1140,6 +1140,7 @@ async def import_skill(
         )
     if not raw:
         raise HTTPException(status_code=400, detail="技能文件是空的。")
+
     def _import_sync():
         _reject_share_package_via_plain_path(raw)
 
@@ -2171,6 +2172,7 @@ async def upgrade_skill(
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail=f"「{filename}」超过安装上限，已拒绝。")
+
     def _upgrade_sync():
         _reject_share_package_via_plain_path(raw)
         try:

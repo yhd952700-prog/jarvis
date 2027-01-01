@@ -690,6 +690,7 @@ def _policy_fact_keeps(folded: str, value: Any) -> bool:
         # the decisive rule was unreadable. Accept exactly the
         # producer shapes (plus the bare-id legacy spelling);
         # prose/garbage under these keys still masks.
+
         def _rule_id(row: Any) -> bool:
             return type(row) is str and 0 < len(row) <= 64 \
                 and row[0].islower() \

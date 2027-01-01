@@ -66,6 +66,7 @@ def _max_previews() -> int:
 def _max_preview_requests() -> int:
     return _env_cap(_MAX_REQUESTS_ENV, DEFAULT_MAX_PREVIEW_REQUESTS)
 
+
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _MAX_CHECK_BYTES = 4 * 1024 * 1024
 

@@ -718,11 +718,11 @@ def build_router(
                     if space_id is not None:
                         # 保险库审批绑员工实际 Space；自报不等直接
                         # 拒绝，避免建一张永远消费不了的单反复暂停。
-                        from src.gateway.vault import agent_space_id
+                        from src.gateway.vault import agent_space_id as _agent_space_id
 
                         actual_space = await _blocking_write(
                             owner, "agent_space",
-                            lambda: agent_space_id(agent_id))
+                            lambda: _agent_space_id(agent_id))
                         if str(space_id or "") != actual_space:
                             raise HTTPException(status_code=403, detail={
                                 "code": "vault_space_mismatch",
@@ -731,11 +731,11 @@ def build_router(
                                            "请省略 space_id 或传实际值。",
                                 "status": "forbidden"})
                     else:
-                        from src.gateway.vault import agent_space_id
+                        from src.gateway.vault import agent_space_id as _agent_space_id2
 
                         space_id = await _blocking_write(
                             owner, "agent_space",
-                            lambda: agent_space_id(agent_id))
+                            lambda: _agent_space_id2(agent_id))
                     vault_pause = await _blocking_write(
                         owner, "vault_preflight",
                         lambda: preflight_vault_execution(
@@ -908,11 +908,11 @@ def build_router(
 
             if has_vault_ref and bound_space is not None \
                     and vault_runtime_enabled():
-                from src.gateway.vault import agent_space_id
+                from src.gateway.vault import agent_space_id as _agent_space_id3
 
                 if await _blocking_write(
                         owner, "agent_space",
-                        lambda: agent_space_id(agent_id)) \
+                        lambda: _agent_space_id3(agent_id)) \
                         != str(bound_space):
                     _audit("mcp.external_call_vault_paused",
                            principal_id=owner, outcome="deny",
@@ -1010,9 +1010,9 @@ def build_router(
                     approval_flow.execute_write_call_async(
                         payload.approval_id, executor=_exec,
                         actor=owner,
-                    # 队列满 busy、排队期间撤销与保险库暂停同口径：
-                    # 工具确定未执行，释放 claim，同一写单稍后可
-                    # 重试不烧单。
+                        # 队列满 busy、排队期间撤销与保险库暂停同口径：
+                        # 工具确定未执行，释放 claim，同一写单稍后可
+                        # 重试不烧单。
                         pause_exceptions=(MCPVaultError,
                                           MCPServerBusyError,
                                           MCPRevokedError)),

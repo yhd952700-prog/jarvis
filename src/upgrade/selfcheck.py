@@ -249,7 +249,7 @@ def run_self_check(
         report.databases_checked += 1
         try:
             conn = connect_sqlite_readonly(
-                    path, busy_timeout_ms=config.busy_timeout_ms)
+                path, busy_timeout_ms=config.busy_timeout_ms)
             try:
                 # ``SELECT 1`` is a constant expression: some SQLite builds
                 # never touch the file while preparing it, so a corrupt

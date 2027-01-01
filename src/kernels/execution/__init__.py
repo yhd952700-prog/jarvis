@@ -152,8 +152,10 @@ def _try_acquire_action_slot():
 
     return _release
 
+
 #: 执行器接线错误（resolver 返回了非 callable，如员工名字符串）时，任务结果里
 #: 只给人能照着做的提示；Python 异常原文只写日志，不写进用户可见的任务结果。
+
 EXECUTOR_NOT_WIRED_MESSAGE = (
     "执行器没有接上，请联系管理员（执行器配置错误，详细异常已写入日志）"
 )

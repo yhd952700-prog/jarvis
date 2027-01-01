@@ -506,7 +506,6 @@ class SmartRouter(ModelDictMixin):
                 continue
         return overrides
 
-
     # ------------------------------------------------------------------
     # Qualification claim (check-then-act 合一，I/J v24)
     # ------------------------------------------------------------------

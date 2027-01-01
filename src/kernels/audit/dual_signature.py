@@ -34,7 +34,6 @@ import base64
 import hashlib
 import json
 import os
-import sqlite3
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
