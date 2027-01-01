@@ -26,6 +26,9 @@ on:
       - "frontend/package.json"
       - "frontend/package-lock.json"
       - "tests/test_echarts_face6.py"
+      - "scripts/scrapling_crawl_poc.py"
+      - "src/common/scrapling_status.py"
+      - "tests/test_scrapling_face7.py"
   workflow_dispatch:
 
 permissions:
@@ -105,3 +108,8 @@ jobs:
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: python scripts/echarts_chart_poc.py
+
+      - name: scrapling whole-package crawl POC (face 7)
+        run: |
+          python -m pip install 'scrapling[fetchers]==0.5.4'
+          python scripts/scrapling_crawl_poc.py

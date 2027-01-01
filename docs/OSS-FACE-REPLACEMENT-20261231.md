@@ -250,3 +250,29 @@
   打包包含未验。P3：chart.js 落选仓内无日志、CI POC 绕
   lock integrity、触发路径缺 lock（已补）。销账还差 CI
   终态绿+SBOM npm+打包包含验证。
+
+### 面 7：浏览器爬取 → Scrapling 0.5.4（BSD-3-Clause）选一 crawl4ai 落选 2026-12-31
+- 选一证据：crawl4ai 0.9.7（Apache-2.0）54 依赖含
+  unclecode-litellm+自带 Playwright 栈，接为爬取核心即第二
+  浏览器权威绕过审批/出口守卫，Markdown 与 Trafilatura/
+  MarkItDown 重复；Scrapling 官方 Fetcher+adaptive Selector
+  重定位整套正对自研重定位判定，BSD-3-Clause，HTTP fetcher
+  不需另下浏览器。crawl4ai 维持 status-only 预置不装第二权威。
+- 删自研：browser_value.judged_element_relocation+
+  relocated_element_may_use 整块删 62 行（零生产调用方，
+  仅审计守卫引用，守卫同步换面7口径不降标准）。
+- 整套官方用法：scripts/scrapling_crawl_poc.py 本地
+  127.0.0.1 双版 fixture，Fetcher.get+css(auto_save=True)
+  后改版 css(adaptive=True) 重定位；无外站、无 stealth/
+  anti-bot fetcher、无凭据。本地真装被 /tmp 512M+配额挡
+  （Errno28），整套真跑走 tools-verify CI runner（face5
+  先例），本地未绿不冒充。
+- 配套同批：scrapling_status 钉版单出口+text-tools
+  scrapling-check 前端入口+NOTICE+oss-registry+POC+
+  tools-verify 步/paths+守卫测。SBOM Python 面未含
+  scrapling（未打包 shipped:false）如实标 △。
+- 五条件：真装△（CI runner 装）真跑△（CI POC 终态待验）
+  入口✓（scrapling-check，status 先例）配套△（SBOM）
+  CI 对应 SHA 待推公开终态。未齐不销账。
+- 还剩：298 队列赢家63/不重复103/落选110/受限22；
+  大自研面余持久化/向量余面/语音余面/可观测/安全扫描等。

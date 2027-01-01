@@ -5917,6 +5917,13 @@ non_python_components:
     shipped: false
     source: https://github.com/unclecode/crawl4ai
     evidence: PyPI crawl4ai 0.9.7 wheel 512334 bytes 54 declared deps incl unclecode-litellm and Playwright stack, LICENSE Apache-2.0 read from wheel, no telemetry code in shipped Python sources; pinned dev preset single exit src/common/crawl4ai_status.py, status entry crawl4ai-check only, never imports crawl4ai, not bundled, crawl runs need Hughes approval own/authorised targets.
+  - name: scrapling
+    version: 0.5.4
+    license: BSD-3-Clause
+    category: web-crawl
+    shipped: false
+    source: https://github.com/D4Vinci/Scrapling
+    evidence: OSS face 7 winner over crawl4ai (54 deps, own Playwright second browser authority, markdown duplicate); official Fetcher + adaptive Selector relocation replaces deleted self-built judged_element_relocation (zero production callers); pinned preset single exit src/common/scrapling_status.py, status entry scrapling-check, POC scripts/scrapling_crawl_poc.py local fixture in tools-verify, not bundled, crawls need Hughes approval own/authorised targets, stealth fetchers off.
   - name: paddleocr
     version: 3.8.0
     license: Apache-2.0

@@ -22,9 +22,6 @@ HUGE = 10 ** 400
 
 
 def test_threshold_and_epoch_faces_read_garbage_form():
-    assert browser_value.judged_element_relocation(
-        [{"selector": "a", "similarity": 0.9}], HUGE, 0.1) is None
-    assert browser_value.relocated_element_may_use([], 0.5, HUGE) is False
     assert confirm_value.expiry_ok(HUGE, 2000000000, 1700000000, 100) is False
     assert confirm_value.expiry_ok(1, HUGE, 2, 100) is False
     assert confirm_value.expiry_ok(1, 2000000000, HUGE, 100) is False

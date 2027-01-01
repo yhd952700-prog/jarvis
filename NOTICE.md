@@ -596,6 +596,12 @@ dev-time LLM evaluation preset, pinned, telemetry hard-off
 or redistributed, running an evaluation needs Hughes approval
 and own/authorised targets only.
 
+Scrapling (scrapling 0.5.4, BSD-3-Clause, Copyright (c) 2024
+Karim Shoair): optional dev-time web crawl preset, pinned,
+status entry only; not bundled or redistributed, running a
+crawl needs Hughes approval and own/authorised targets
+only, stealth fetchers off.
+
 Crawl4AI (crawl4ai 0.9.7, Apache-2.0, unclecode): optional
 dev-time web crawl preset, pinned, status entry only; not
 bundled or redistributed, running a crawl needs Hughes
