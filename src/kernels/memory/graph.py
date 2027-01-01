@@ -74,6 +74,57 @@ class GraphBackendUnavailableError(RuntimeError):
     """图谱后端不可用（缺包/打开失败）。如实抛，不静默降级到手写图。"""
 
 
+class GraphBusyError(GraphBackendUnavailableError):
+    """在途图谱操作已满（含已超时未返回的）：快速失败，可重试。
+
+    与缺包/打开失败同属 unavailable 口径（调用方既有 except 不漏），
+    但 ``retryable``/``code`` 明说这是并发满、稍后重试即可，不是
+    后端坏了。本次操作未触碰后端，事实未保存/未读取。
+    """
+
+    retryable = True
+    code = "graph_busy"
+
+
+# Bounded in-flight admission (I/J v57): _run's caller timeout only
+# abandons the wait -- the coroutine keeps running on the dedicated
+# loop, so repeated timeouts against a hung backend accumulated
+# in-flight operations without limit (probe: 6 timed-out calls = 6
+# coroutines still running, each later writing/recalling against the
+# driver concurrently).  A slot is taken before submit and released
+# only when the future truly ends, so a timed-out operation keeps
+# occupying its slot until it actually returns; full admission fails
+# fast retryable instead of queueing another operation.
+_graph_inflight_count = 0
+_GRAPH_INFLIGHT_LOCK = threading.Lock()
+_GRAPH_MAX_IN_FLIGHT_DEFAULT = 16
+
+
+def _graph_max_in_flight() -> int:
+    raw = os.environ.get("JARVIS_GRAPH_MAX_IN_FLIGHT", "")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _GRAPH_MAX_IN_FLIGHT_DEFAULT
+    return max(1, min(1024, value))
+
+
+def _acquire_graph_slot() -> bool:
+    global _graph_inflight_count
+    cap = _graph_max_in_flight()
+    with _GRAPH_INFLIGHT_LOCK:
+        if _graph_inflight_count >= cap:
+            return False
+        _graph_inflight_count += 1
+        return True
+
+
+def _release_graph_slot(_future: Any = None) -> None:
+    global _graph_inflight_count
+    with _GRAPH_INFLIGHT_LOCK:
+        _graph_inflight_count = max(0, _graph_inflight_count - 1)
+
+
 def group_id_for_space(resolved_space: str) -> str:
     """已解析 Space -> Graphiti group_id（legacy 桶与真实 Space 不碰撞）。"""
     space = str(resolved_space or "").strip()
@@ -149,6 +200,13 @@ class TemporalFactGraph:
         self._driver: Any = None
         self._opened = False
         self._open_error: Optional[str] = None
+        # In-flight operation tasks, so close() can cancel them
+        # instead of stopping the loop under them (which left their
+        # slots held forever and the driver closing mid-operation).
+        # Tasks, not the concurrent futures: cancelling a running
+        # concurrent future is a no-op, it never reaches the task.
+        self._inflight_tasks: set = set()
+        self._futures_lock = threading.Lock()
 
     # ---------------------------- 状态 ----------------------------
     @property
@@ -183,8 +241,37 @@ class TemporalFactGraph:
             return loop
 
     def _run(self, coro: Any) -> Any:
-        loop = self._ensure_loop()
-        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        if not _acquire_graph_slot():
+            # Full admission (incl. timed-out operations still
+            # running): fail fast without touching the backend --
+            # queueing another coroutine is exactly the
+            # accumulation being capped.  Close the never-started
+            # coroutine so it does not warn as never awaited.
+            coro.close()
+            raise GraphBusyError(
+                "时序图谱在途操作已满（含已超时未返回的），"
+                "本次未执行，请稍后重试。")
+
+        async def _tracked() -> Any:
+            task = asyncio.current_task()
+            with self._futures_lock:
+                self._inflight_tasks.add(task)
+            try:
+                return await coro
+            finally:
+                with self._futures_lock:
+                    self._inflight_tasks.discard(task)
+
+        try:
+            loop = self._ensure_loop()
+            future = asyncio.run_coroutine_threadsafe(_tracked(), loop)
+        except BaseException:
+            _release_graph_slot()
+            coro.close()
+            raise
+        # Slot frees only when the operation truly ends: a caller
+        # timeout abandons the wait, not the operation.
+        future.add_done_callback(_release_graph_slot)
         return future.result(timeout=_OP_TIMEOUT_SECONDS)
 
     async def _open_driver(self) -> Any:
@@ -233,6 +320,26 @@ class TemporalFactGraph:
             self._loop, self._thread = None, None
         if loop is None:
             return
+        # Cancel in-flight operations before closing the driver /
+        # stopping the loop: stopping under them abandoned their
+        # coroutines mid-await, held their admission slots forever,
+        # and raced the driver close.  Bounded wait for the
+        # cancellations to truly end; a coroutine that ignores
+        # cancellation keeps its slot honestly.
+        with self._futures_lock:
+            pending = [t for t in self._inflight_tasks
+                       if not t.done()]
+        for pending_task in pending:
+            loop.call_soon_threadsafe(pending_task.cancel)
+        if pending:
+            import time as _time
+
+            deadline = _time.monotonic() + 5.0
+            while _time.monotonic() < deadline:
+                with self._futures_lock:
+                    if not self._inflight_tasks:
+                        break
+                _time.sleep(0.01)
         if self._driver is not None:
             try:
                 future = asyncio.run_coroutine_threadsafe(
