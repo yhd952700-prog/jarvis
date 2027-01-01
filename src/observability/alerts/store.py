@@ -15,7 +15,8 @@ import os
 import threading
 import time
 from typing import Dict, List, Optional, Any
-from src.common.atomic_write import atomic_write_text, load_json_file
+from src.common.atomic_write import (
+    atomic_write_text, exclusive_file_lock, load_json_file)
 from src.common.data_paths import resolve_store_path
 from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
 from .models import Alert, AlertRule, AlertThreshold, AlertSeverity, AlertState, AlertType
@@ -86,7 +87,56 @@ class AlertStore:
         self._rules: Dict[str, AlertRule] = {}
         self._hash_chain: Optional[List[str]] = None
         self._hash_alg: str = DEFAULT_HASH_ALG
+        self._file_stamp = None
         self._load()
+        self._file_stamp = self._stamp()
+
+    def _stamp(self):
+        try:
+            st = self.storage_path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _reload_if_changed(self, force: bool = False) -> None:
+        """另一进程写过同一文件时重载合并，防整份覆盖丢告警。
+
+        2026-12-31 v20 实测：4 进程各 emit 25 条只剩 25 条——每进程
+        持启动时快照整份覆盖。写事务在跨进程文件锁内先重载再改；
+        读路径按 mtime/size 变更检测重载（evaluate_all 靠
+        list_firing 去重， stale 读会跨进程重复派发）。
+        文件损坏/消失时保留内存快照，不整库清零。
+        """
+        stamp = self._stamp()
+        if not force and stamp == self._file_stamp:
+            return
+        if stamp is None:
+            return
+        try:
+            data = load_json_file(self.storage_path)
+            if not isinstance(data, dict):
+                return
+        except Exception:  # noqa: BLE001 - keep memory snapshot
+            return
+        self._load()
+        self._file_stamp = self._stamp()
+
+    def _write_txn(self):
+        """跨进程写事务：实例锁 + OS 文件锁 + 写前重载合并。"""
+        from contextlib import contextmanager
+
+        @contextmanager
+        def txn():
+            # 60s:首写含判定核心冷启动(实测6s+),15s默认会在
+            # 多进程同时首写时误超时丢告警。
+            with self._lock, exclusive_file_lock(
+                    str(self.storage_path) + ".lock",
+                    timeout=60.0,
+                    description="告警库"):
+                self._reload_if_changed(force=True)
+                yield
+
+        return txn()
 
     def _load(self) -> None:
         """Load existing alerts and rules from storage."""
@@ -218,6 +268,7 @@ class AlertStore:
             # 也统一翻译成中文可行动提示。
             with _SAVE_LOCK:
                 atomic_write_text(str(self.storage_path), payload)
+            self._file_stamp = self._stamp()
 
     # ==================== Alert Operations ====================
 
@@ -246,7 +297,7 @@ class AlertStore:
         alert.validate()
         eid = alert_id_or_none(alert.id)
         alert.id = eid
-        with self._lock:
+        with self._write_txn():
             self._alerts[eid] = alert
             self._save()
         # Real delivery: dispatch to the configured sink(s). File persistence
@@ -262,7 +313,9 @@ class AlertStore:
     def get_alert(self, alert_id: str) -> Optional[Alert]:
         """Get a single alert by ID."""
         clean = alert_id_or_none(alert_id)
-        return self._alerts.get(clean) if clean else None
+        with self._lock:
+            self._reload_if_changed()
+            return self._alerts.get(clean) if clean else None
 
     def list_alerts(self, filters: Optional[Dict[str, Any]] = None) -> List[Alert]:
         """
@@ -299,6 +352,7 @@ class AlertStore:
     def _alerts_snapshot(self) -> List[Alert]:
         """锁内取快照：读路径不在活字典上迭代（并发 emit 会改字典）。"""
         with self._lock:
+            self._reload_if_changed()
             return [a for a in self._alerts.values()
                     if isinstance(a, Alert)]
 
@@ -323,7 +377,7 @@ class AlertStore:
         alert_id = alert_id_or_none(alert_id)
         if not alert_id:
             return False
-        with self._lock:
+        with self._write_txn():
             if alert_id in self._alerts:
                 self._alerts[alert_id].state = AlertState.RESOLVED
                 self._alerts[alert_id].resolved_at = time.time()
@@ -344,7 +398,7 @@ class AlertStore:
         rule.validate()
         eid = alert_id_or_none(rule.id)
         rule.id = eid
-        with self._lock:
+        with self._write_txn():
             existing = self._rules.get(eid)
             if existing is not None and _rule_content_hash(existing) == _rule_content_hash(rule):
                 return eid
@@ -368,7 +422,7 @@ class AlertStore:
         if len({rule.id for rule in rules}) != len(rules):
             raise ValueError("duplicate rule id in bulk add")
         changed = 0
-        with self._lock:
+        with self._write_txn():
             for rule in rules:
                 existing = self._rules.get(rule.id)
                 if existing is not None and _rule_content_hash(existing) == _rule_content_hash(rule):
@@ -382,11 +436,14 @@ class AlertStore:
     def get_rule(self, rule_id: str) -> Optional[AlertRule]:
         """Get a rule by ID."""
         clean = alert_id_or_none(rule_id)
-        return self._rules.get(clean) if clean else None
+        with self._lock:
+            self._reload_if_changed()
+            return self._rules.get(clean) if clean else None
 
     def list_rules(self) -> List[AlertRule]:
         """List all alert rules."""
         with self._lock:
+            self._reload_if_changed()
             return list(self._rules.values())
 
     def remove_rule(self, rule_id: str) -> bool:
@@ -394,7 +451,7 @@ class AlertStore:
         rule_id = alert_id_or_none(rule_id)
         if not rule_id:
             return False
-        with self._lock:
+        with self._write_txn():
             if rule_id in self._rules:
                 del self._rules[rule_id]
                 self._save()
