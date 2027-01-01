@@ -648,8 +648,13 @@ def main() -> int:
 
         b_root_key_path = Path(data_path_env(b.data_dir)["JARVIS_MODEL_CONFIG_KEY_FILE"])
         a_root_key_path = Path(data_path_env(a.data_dir)["JARVIS_MODEL_CONFIG_KEY_FILE"])
-        check("新机模型主密钥与源机不同（未随包）",
-              b_root_key_path.read_bytes() != a_root_key_path.read_bytes())
+        # Key 不随包：新机要么尚未生成主密钥（懒生成，无 Key 可
+        # 加密），要么是与源机不同的新密钥；绝不能是源机那把。
+        check("新机模型主密钥未随包（不存在或与源机不同）",
+              a_root_key_path.is_file()
+              and (not b_root_key_path.is_file()
+                   or b_root_key_path.read_bytes()
+                   != a_root_key_path.read_bytes()))
         root_row = next(
             (row for row in root_model_rows if row.get("name") == "root-migration-key"), {}
         )
