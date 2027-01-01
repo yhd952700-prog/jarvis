@@ -43,6 +43,7 @@ EXPECTED = {
     "opensandbox": ("1.3.2", "optional"),
     "securesystemslib": ("1.6.0", "optional"),
     "pi-coding-agent": ("1.11.0", "excluded"),
+    "lark-cli": ("1.0.102", "excluded"),
 }
 
 

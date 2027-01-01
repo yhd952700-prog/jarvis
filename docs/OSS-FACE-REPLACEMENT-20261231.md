@@ -926,3 +926,30 @@
   Earendil Inc.、SBOM 仅顶层登记（121 传递依赖未枚举，
   excluded 未打包）、status PATH 探针不验版本。剩余：
   权威裁定、前端真入口、live key prompt/工具执行验证。
+
+## 飞书官方 CLI 面（2027-01-01 夜）
+- 选一：larksuite/cli 官方整套胜出（MIT，npm
+  @larksuite/cli 钉版 1.0.102，Node >=16，postinstall 拉
+  官方 Go 二进制；200+ 命令覆盖消息/文档/多维表格/日历/
+  邮件/任务/会议 + 原始 Open Platform api + 官方 Agent
+  Skills）。无第二飞书工具权威；自研飞书适配代码不存在。
+- 现状实查：shipped 面仅 chat_adapters 登记条目（feishu，
+  Lark OpenAPI SDK 标签 + JARVIS_FEISHU_APP_SECRET），无生产
+  调用方、无真账号。注意 lark 1.3.1 是 EBNF 语法库，与飞书
+  无关，不混淆。
+- 重活预检：npm 包本体约 151KB 但 postinstall 下载官方
+  二进制，本机 1.5 核不装不跑；专用 feishu-cli-verify
+  workflow（Node 24.24.0 钉版，15 分钟超时）整装真跑
+  scripts/feishu_cli_poc.py：--version 钉版 + --help 命令面
+  + 无账号 auth status 必须 fail-closed（隔离 HOME、清
+  FEISHU/LARK 环境）。无真账号：真发真读 NOT_VERIFIED，
+  不假绿。
+- 删自研：0 行（如实）。上游自警 CLI 以授权用户身份行事、
+  有提示注入/数据泄漏风险；接线须 Hughes 亲连账号 +
+  Jarvis 审批门 + Space 隔离，未连不进运行期，仅状态单
+  出口 src/common/feishu_cli_status.py + NOTICE/
+  oss-registry/SBOM 登记。
+- 五条件：真装△（Actions 整装待终态）真跑△（同左，真
+  账号 NOT_VERIFIED）入口△（status 字段，无生产调用方）
+  配套✓ CI△。剩余：feishu-cli-verify 终态、Hughes 连
+  账号裁定、前端真入口、QG 独立验收。不销账。

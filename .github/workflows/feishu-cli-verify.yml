@@ -1,0 +1,56 @@
+name: feishu-cli-verify
+
+on:
+  push:
+    branches: ["recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/feishu-cli-verify.yml"
+      - "scripts/feishu_cli_poc.py"
+      - "src/common/feishu_cli_status.py"
+      - "tests/test_feishu_cli_face.py"
+  pull_request:
+    paths:
+      - ".github/workflows/feishu-cli-verify.yml"
+      - "scripts/feishu_cli_poc.py"
+      - "src/common/feishu_cli_status.py"
+      - "tests/test_feishu_cli_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  feishu-cli:
+    name: feishu-cli
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Heavy precheck (disk, node, memory)
+        run: |
+          df -h .
+          node --version
+          npm --version
+          free -h
+
+      - name: Install lark-cli whole official set (npm pin)
+        run: |
+          npm install -g @larksuite/cli@1.0.102
+          lark-cli --version
+
+      - name: Account-free POC (no real account, fail closed)
+        run: python3 scripts/feishu_cli_poc.py "$(npm prefix -g)/bin/lark-cli"

@@ -688,6 +688,13 @@ OSS_FACE_COMPONENTS = (
      "not bundled",
      "https://github.com/earendil-works/pi",
      "agent-harness", "excluded"),
+    ("lark-cli", "1.0.102", "MIT",
+     "pkg:npm/%40larksuite/cli@1.0.102",
+     "OSS Feishu official CLI face whole official npm set "
+     "(feishu-cli-verify Actions account-free POC, status "
+     "single exit); not bundled, no real account",
+     "https://github.com/larksuite/cli",
+     "chat-channel", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

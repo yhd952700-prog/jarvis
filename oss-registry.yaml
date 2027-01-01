@@ -6262,3 +6262,19 @@ non_python_components:
       scripts/pi_harness_poc.py; no permission popups upstream,
       approval/Space authority ruling owed before wiring, model
       prompt NOT_VERIFIED.
+  - name: lark-cli
+    version: 1.0.102
+    license: MIT
+    category: chat-channel
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/larksuite/cli
+    action: >-
+      Feishu official CLI face winner (larksuite/cli whole
+      official npm set @larksuite/cli exact pin): status single
+      exit src/common/feishu_cli_status.py, Actions
+      account-free POC scripts/feishu_cli_poc.py; no real
+      account connected, acts-under-user-identity risk keeps
+      wiring behind approval + Space gates, real-account
+      send/read NOT_VERIFIED.
