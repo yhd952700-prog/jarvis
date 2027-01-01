@@ -283,14 +283,21 @@ class MemoryWatchdog(StoppableThreadMixin):
 
     # -- 线程 ---------------------------------------------------------- #
 
-    def start(self) -> None:
-        """起后台采样线程（daemon；失败不抛）。"""
+    def start(self) -> bool:
+        """起后台采样线程（daemon；失败不抛）。
+
+        返回 True 表示本实例拥有采样线程（已起或 pending 重起）；
+        False 表示同类单例已在跑、本实例没起线程——调用方不得把
+        本实例登记成 owner，否则 shutdown 停的是空实例，真线程
+        成孤儿继续采样（CI 53208301051 shard31 孤儿看门狗在
+        pytest RSS>1200MB 后 SIGTERM 整片，exit 241 无 FAILED）。
+        """
         if not self._start_probe(
             name="memory-watchdog",
             failure_message="memory watchdog iteration failed",
             log=logger,
         ):
-            return
+            return False
         self.interval_s = judged_interval_s(self.interval_s, DEFAULT_INTERVAL_S)
         logger.info(
             "Memory watchdog started (warn >%.0fMB, flush >%.0fMB, "
@@ -304,6 +311,7 @@ class MemoryWatchdog(StoppableThreadMixin):
             / 1024 / 1024,
             self.interval_s,
         )
+        return True
 
     def status(self) -> dict:
         """当前状态（诊断用；不含任何敏感信息）。"""

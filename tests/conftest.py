@@ -25,6 +25,15 @@ os.environ.setdefault("JARVIS_HTTP_DOCS", "1")
 # test_load_shed 直构 LoadShedder 传显式阈值，不受此默认影响。
 os.environ.setdefault("JARVIS_SHED_MAX_RSS_MB", "0")
 
+# 内存看门狗同理必须在测试进程里关掉：lifespan 一起就起采样线程，
+# pytest RSS 越过 RESTART 1200MB 连续两次采样即向自己发 SIGTERM，
+# 整片无 FAILED 横死（CI 53208301051 shard 31 exit 241 = -15，
+# 死在 61% 的 test_ledger_cross_process_lock，日志无一红行）。
+# 重叠 lifespan 还会把 app.state 覆盖成没起线程的新实例，旧线程
+# 成孤儿、shutdown 停不掉，关停后照样采样杀进程。测试进程的 RSS
+# 不是网关的 RSS；看门狗单测直构 MemoryWatchdog，不受此默认影响。
+os.environ.setdefault("JARVIS_MEMORY_WATCHDOG", "0")
+
 # Add src to Python path for test imports
 SRC_PATH = Path(__file__).parent.parent / "src"
 if str(SRC_PATH) not in sys.path:

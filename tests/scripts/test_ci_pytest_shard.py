@@ -95,3 +95,20 @@ def test_ci_workflow_shards_match_script_contract():
     assert "scripts/ci_pytest_shard.py" in ci
     # 串行全量直跑不得回归（那正是 30min 超时 cancelled 的根因）
     assert "python -m pytest tests/ -v --tb=short" not in ci
+
+
+def test_shard_signal_death_named_not_opaque_241(monkeypatch, capsys):
+    """CI 53208301051 shard31：pytest 被 SIGTERM，subprocess 报 -15，
+    脚本原样返回使 shell 见 exit 241、无 FAILED 行可查。信号死亡
+    必须点名并按 128+signal 退出（SIGTERM=143）。"""
+    import subprocess as _sp
+
+    monkeypatch.setattr(
+        shard_mod, "collect_nodeids",
+        lambda target: ["tests/test_a.py::test_one"])
+    monkeypatch.setattr(
+        shard_mod.subprocess, "run",
+        lambda *a, **k: _sp.CompletedProcess(a[0], -15))
+    rc = shard_mod.main(["--shard", "0", "--shards", "1", "tests/"])
+    assert rc == 143
+    assert "SIGTERM" in capsys.readouterr().err

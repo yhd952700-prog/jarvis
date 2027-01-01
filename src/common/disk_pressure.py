@@ -482,14 +482,20 @@ class DiskPressureMonitor(StoppableThreadMixin):
 
     # -- 线程 ---------------------------------------------------------- #
 
-    def start(self) -> None:
-        """起后台探针线程（daemon；失败不抛）。"""
+    def start(self) -> bool:
+        """起后台探针线程（daemon；失败不抛）。
+
+        返回 True 表示本实例拥有探针线程（已起或 pending 重起）；
+        False 表示同类单例已在跑、本实例没起线程——调用方不得把
+        本实例登记成 owner，否则 shutdown 停空实例、真线程成孤儿
+        （与 memory_watchdog 同口径，CI 53208301051 shard31）。
+        """
         if not self._start_probe(
             name="disk-pressure-probe",
             failure_message="disk pressure probe iteration failed",
             log=logger,
         ):
-            return
+            return False
         self.interval_s = judged_interval_s(self.interval_s, DEFAULT_INTERVAL_S)
         self.min_free_bytes = judged_min_free(self.min_free_bytes)
         logger.info(
@@ -501,6 +507,7 @@ class DiskPressureMonitor(StoppableThreadMixin):
             judged_confirm(self.confirm_failures, CONFIRM_FAILURES),
             judged_confirm(self.confirm_successes, CONFIRM_SUCCESSES),
         )
+        return True
 
     def status(self) -> dict:
         """当前状态（诊断/健康接口用；不含任何敏感信息）。"""

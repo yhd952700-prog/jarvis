@@ -3413,8 +3413,12 @@ async def lifespan(app: FastAPI):
 
             if watchdog_enabled():
                 _mem_watchdog = MemoryWatchdog()
-                _mem_watchdog.start()
-                app.state.memory_watchdog = _mem_watchdog
+                # 重叠 lifespan 时新实例起不了线程（单例已在跑）：
+                # 不覆盖 app.state 的真 owner，否则 shutdown 停空
+                # 实例、真线程成孤儿继续采样杀进程（CI
+                # 53208301051 shard31 exit 241）。
+                if _mem_watchdog.start():
+                    app.state.memory_watchdog = _mem_watchdog
             else:
                 logger.info("Memory watchdog disabled (JARVIS_MEMORY_WATCHDOG=0)")
         except Exception:  # noqa: BLE001 - 看门狗失败不能阻断网关
@@ -3482,17 +3486,21 @@ async def lifespan(app: FastAPI):
                     on_degraded=_on_disk_degraded,
                     on_recovered=_on_disk_recovered,
                 )
-                _disk_monitor.start()
-                # 登记为进程单例：/v1/ready 的 disk 检查读的就是它，否则
-                # 读到的是一个从未探针过的空单例、永远报健康。
-                set_disk_monitor(_disk_monitor)
-                app.state.disk_pressure_monitor = _disk_monitor
-                # 同步首探：启动期即确认一次，不等后台首个间隔才发现磁盘
-                # 已满；按 confirm_failures 连探至确认降级或一次成功为止。
-                for _ in range(_disk_monitor.confirm_failures):
-                    _action = _disk_monitor.check_once()
-                    if _action in ("ok", "degraded"):
-                        break
+                # 重叠 lifespan 时新实例起不了线程（单例已在跑）：
+                # 不覆盖单例/app.state 的真 owner，否则 shutdown
+                # 停空实例、真线程成孤儿（与 memory watchdog 同型）。
+                if _disk_monitor.start():
+                    # 登记为进程单例：/v1/ready 的 disk 检查读的就是它，
+                    # 否则读到的是一个从未探针过的空单例、永远报健康。
+                    set_disk_monitor(_disk_monitor)
+                    app.state.disk_pressure_monitor = _disk_monitor
+                    # 同步首探：启动期即确认一次，不等后台首个间隔才
+                    # 发现磁盘已满；按 confirm_failures 连探至确认
+                    # 降级或一次成功为止。
+                    for _ in range(_disk_monitor.confirm_failures):
+                        _action = _disk_monitor.check_once()
+                        if _action in ("ok", "degraded"):
+                            break
             else:
                 logger.info(
                     "Disk pressure monitor disabled "

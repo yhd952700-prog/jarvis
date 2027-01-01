@@ -1188,3 +1188,43 @@
 - 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
   CI△（本 workflow 绿，整仓终态另计）。不销账，
   QG 独立验收欠。
+
+## 可观测面（2027-01-01，SBOM赢家批次6，不销账）
+- 许可证先行裁定：prometheus-client 0.26.0
+  （Apache-2.0 AND BSD-2-Clause）指标存储/暴露
+  唯一权威，单出口 src/observability/metrics.py
+  （reliability 外壳委托，手写第二套 exposition
+  早批已删）；Prometheus server Apache-2.0，
+  官方镜像 prom/prometheus:v2.53.3 digest 钉版
+  仅作 Actions 临时 fixture，不随包、不作生产
+  第二存储/告警权威。langfuse Python SDK 5.4.0
+  （MIT，Copyright (c) 2022 Finto Technologies）
+  整套官方用法直接用，单出口
+  src/common/langfuse_status.py；服务端核心 MIT
+  但 ee/、web/src/ee/、worker/src/ee/、
+  packages/shared/src/server/ee/ 企业许可证
+  受限永不拿、不随包、不作 CI fixture（官方
+  服务端镜像含 ee 代码），只学设计。OTel 仍
+  唯一追踪权威，不造第二追踪权威。
+- 删自研 0 行（如实）：本批无自研指标/tracing
+  客户端可删（手写 exposition 早批已删）；
+  metrics_value/observability_value 判定层保留。
+- 入口：GET /v1/metrics/prometheus（Prometheus
+  exposition）+ text-tools langfuse-check
+  Hughes 点得到（只查状态不发数据不回显密钥）。
+- 配套同批：NOTICE/oss-registry（ee 裁定入册）/
+  SBOM（两包 purl 在册，无新 shipped 依赖不
+  regen）/守卫 tests/test_observability_face.py/
+  面台账/哈希闭包 packaging/ci-observability-
+  poc-requirements.txt（uv universal 29 包，
+  共享依赖钉 shipped 版本）。
+- 真跑：observability-verify Actions POC 已备
+  （prometheus_client 四型指标+exposition+
+  promtool check+server 抓取/PromQL/targets/
+  rules；langfuse SDK span/generation/score 经
+  OTLP protobuf+scores REST 本地捕获字节断言）；
+  终态待回填。真 Langfuse host+密钥/真用户
+  trace、生产 Prometheus 抓取/告警接线
+  NOT_VERIFIED。
+- 五条件：真装✓ 真跑△（POC 终态待）入口✓
+  配套✓ CI△。不销账，QG 独立验收欠。

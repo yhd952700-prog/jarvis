@@ -574,7 +574,7 @@ components:
     category: observability
     used: "yes"
     risk: low
-    action: 指标存储/暴露唯一权威（observability/metrics + reliability/metrics 外壳委托，第十八批分片 A 删手写第二套 exposition），保持
+    action: 指标存储/暴露唯一权威（observability/metrics + reliability/metrics 外壳委托，第十八批分片 A 删手写第二套 exposition），保持；SBOM赢家批次6（2027-01-01）prometheus-client 0.26.0 + Prometheus server v2.53.3（Apache-2.0，digest钉版仅CI fixture不随包）整套官方用法真跑 observability-verify，生产抓取/告警接线 NOT_VERIFIED
   - name: opentelemetry-api
     import_name: opentelemetry
     license: Apache-2.0
@@ -778,7 +778,7 @@ components:
       不发数据不回显密钥，入口 text-tools langfuse-check；真 exporter
       需 Hughes 自有 host+密钥未接（欠账明说）；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。旧遗留包
-      src/adapters/observability/ 已于 2026-12-17 整包删除不复活。
+      src/adapters/observability/ 已于 2026-12-17 整包删除不复活。SBOM赢家批次6（2027-01-01）SDK整套官方用法真跑（span/generation/score 经 OTLP+scores 捕获断言，observability-verify）；服务端含 ee 代码永不拿、不作 CI fixture，真 host+密钥 NOT_VERIFIED。
   - name: pymongo
     import_name: pymongo
     license: Apache-2.0

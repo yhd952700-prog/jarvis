@@ -54,7 +54,10 @@ Usage:
     python scripts/ci_pytest_shard.py --shard 3 --shards 32 --collect-only tests/
 
 Exit codes: pytest's exit code for the run; 2 for shard/collection
-accounting errors (never a silent green).
+accounting errors (never a silent green); 128+signal when pytest was
+killed by a signal (subprocess reports -N; returning it verbatim made
+SIGTERM surface as opaque exit 241 with no FAILED line -- CI
+53208301051 shard 31, orphan memory watchdog SIGTERMing pytest).
 """
 
 from __future__ import annotations
@@ -213,6 +216,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::ci_pytest_shard: shard timed out after {SHARD_RUN_TIMEOUT_S}s",
               file=sys.stderr)
         return 124
+    if proc.returncode < 0:
+        # pytest died by signal (OOM SIGKILL / watchdog SIGTERM / ...):
+        # name it and use the shell 128+signal convention instead of
+        # leaking -15 as exit 241 with zero FAILED lines to grep.
+        import signal as _signal
+
+        signum = -proc.returncode
+        try:
+            signame = _signal.Signals(signum).name
+        except ValueError:
+            signame = f"signal {signum}"
+        print(f"::error::ci_pytest_shard: pytest killed by {signame} "
+              f"({signum}); shard did not finish, last test in log "
+              f"above is where it died", file=sys.stderr)
+        return 128 + signum
     return proc.returncode
 
 

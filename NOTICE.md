@@ -1285,6 +1285,9 @@ langfuse (MIT, Copyright (c) 2022 Finto Technologies, Python SDK
 5.4.0): LLM observability status for `src/common/langfuse_status.py`,
 used unmodified as a library; server and ee/ enterprise code not
 taken; declared in pyproject.toml.
+SBOM winner batch 6 (2027-01-01) exercises the SDK whole official
+usage in CI only; Prometheus server (Apache-2.0, v2.53.3 digest
+pin) is likewise a CI fixture only, not bundled or shipped.
 pywhispercpp (MIT, Copyright (c) 2023 Abdeladim Sadiki, 1.5.3):
 whisper.cpp/ggml binding declared in the voice extra as the STT
 fallback behind faster-whisper, status probe in

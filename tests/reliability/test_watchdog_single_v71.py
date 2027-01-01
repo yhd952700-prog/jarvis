@@ -177,3 +177,28 @@ def test_tray_hung_stop_start_single():
         assert peak.peak == 1
     finally:
         poller.stop()
+
+
+def test_overlapping_start_reports_non_owner_no_orphan():
+    """CI 53208301051 shard31 exit 241 根因回归：重叠 lifespan 第二
+    个 MemoryWatchdog 起不了线程（单例已在跑），旧代码 main.py 无条件
+    把它覆盖进 app.state，两次 shutdown 都停空实例，真线程成孤儿
+    继续采样，pytest RSS>1200MB 后 SIGTERM 整片（无 FAILED 行）。
+    start() 必须如实报 owner 与否，调用方只登记真 owner。"""
+    peak = _Peak()
+    owner = _memory(peak)
+    assert owner.start() is True
+    try:
+        assert _wait(lambda: peak.calls >= 1)
+        overlap = _memory(peak)
+        assert overlap.start() is False
+        # 非 owner 的 stop 不得误停真线程（旧孤儿路径的另一半）
+        overlap.stop()
+        calls = peak.calls
+        assert _wait(lambda: peak.calls > calls)
+    finally:
+        owner.stop()
+    assert not owner._thread.is_alive()
+    calls = peak.calls
+    time.sleep(0.35)
+    assert peak.calls == calls, "watchdog thread orphaned after owner stop"
