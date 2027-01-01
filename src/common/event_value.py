@@ -60,8 +60,33 @@ __all__ = [
 ]
 
 
+_EVENT_LABEL_CACHE: dict = {}
+_ATTRIBUTION_CACHE: dict = {}
+
+
 def event_label(raw: Any, max_len: int = MAX_LABEL,
                 descriptive: bool = False) -> Optional[str]:
+    # Success-only memo (ci40266): pure judgement, hot paths
+    # re-judge the same labels thousands of times (audit
+    # attribution per append). Only passed labels are retained
+    # (never refused/secret-shaped text), bounded exact-str keys.
+    if type(raw) is str and len(raw) <= 256 \
+            and type(max_len) is int and descriptive in (True, False):
+        key = (raw, max_len, descriptive)
+        hit = _EVENT_LABEL_CACHE.get(key)
+        if hit is not None:
+            return hit
+        result = _event_label_uncached(raw, max_len, descriptive)
+        if result is not None:
+            if len(_EVENT_LABEL_CACHE) >= 8192:
+                _EVENT_LABEL_CACHE.clear()
+            _EVENT_LABEL_CACHE[key] = result
+        return result
+    return _event_label_uncached(raw, max_len, descriptive)
+
+
+def _event_label_uncached(raw: Any, max_len: int = MAX_LABEL,
+                          descriptive: bool = False) -> Optional[str]:
     """Canonical event label, delegating usage identity judgement.
 
     event-check-e: fullwidth/NBSP spellings were second event/
@@ -100,6 +125,20 @@ def event_label(raw: Any, max_len: int = MAX_LABEL,
 
 def attribution_id(raw: Any) -> Optional[str]:
     """归属 ID：真文本/真 int 有界，容器/bool 读无归属。"""
+    if type(raw) is str and len(raw) <= 256:
+        hit = _ATTRIBUTION_CACHE.get(raw)
+        if hit is not None:
+            return hit
+        result = _attribution_id_uncached(raw)
+        if result is not None:
+            if len(_ATTRIBUTION_CACHE) >= 8192:
+                _ATTRIBUTION_CACHE.clear()
+            _ATTRIBUTION_CACHE[raw] = result
+        return result
+    return _attribution_id_uncached(raw)
+
+
+def _attribution_id_uncached(raw: Any) -> Optional[str]:
     if type(raw) is int:
         if abs(raw) > 10 ** 18:
             return None

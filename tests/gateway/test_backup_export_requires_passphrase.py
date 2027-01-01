@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_account_backup_endpoint_stream_r1 import PASSWORD
+from test_account_backup_endpoint_stream_r1 import PASSWORD, _env  # noqa: F401  (fixture)
 from test_account_backup_exportfix_r1 import PASSPHRASE, _seed_full
 from tests.auth_fixture import login_response
 

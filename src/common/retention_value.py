@@ -482,6 +482,15 @@ def hash_text_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or not value or len(value) > MAX_HASH:
         return None
+    # Exact digest shape (ci40266): a sha256/md5/sha1 hex digest is
+    # the legitimate hash form itself, yet the joined-secret scan
+    # refused ~1% of random digests (leet-folded label shapes),
+    # which read a healthy audit chain's tail hash as a corrupt
+    # external anchor. Hex digests carry no label/secret spelling
+    # to judge; non-hex tokens keep the full scan below.
+    if len(value) in (32, 40, 64, 128) and all(
+            ch in "0123456789abcdef" for ch in value):
+        return value
     text = unicodedata.normalize("NFKC", value)
     # Secret/variant/homoglyph hash (retention-check-f): a
     # secret-shaped token rode the anchor witness and variant/

@@ -1831,15 +1831,25 @@ _JUDGE_LOCAL = threading.local()
 
 def memoised_judgement(kind, text, judge):
     """Run ``judge(text)`` memoised within one judgement tree."""
-    if type(kind) is not str or type(text) is not str \
-            or len(text) > 8192:
+    if type(kind) is not str or type(text) is not str:
         return judge(text)
     memo = getattr(_JUDGE_LOCAL, "memo", None)
     if memo is None:
         memo = _JUDGE_LOCAL.memo = {}
     if len(memo) >= 8192:
         return judge(text)
-    key = (kind, text)
+    # Long text (ci40266): keying by the text itself was refused
+    # over 8192 chars, so one 99KB audit blob re-ran the whole
+    # judgement ring dozens of times (27s; disk-full test timed
+    # out at 300s under retry). Key long text by digest instead:
+    # the memo still clears at the outermost call/scope, so no
+    # judged text (or digest of it) is retained across calls.
+    if len(text) > 8192:
+        key = (kind, len(text),
+               hashlib.sha256(text.encode("utf-8", "surrogatepass"))
+               .digest())
+    else:
+        key = (kind, text)
     if key in memo:
         return memo[key]
     outermost = not memo and not getattr(
@@ -1907,7 +1917,14 @@ def _leak_violations_scan(text: str) -> List[str]:
     if not text:
         return []
     found: List[str] = []
+    ascii_only = text.isascii()
     for label, pattern in _LEAK_FEATURES:
+        # Exact gate (ci40266): the Chinese-label pattern (every
+        # alternative contains CJK) cannot match ASCII-only text,
+        # yet its ~2000-alternative scan cost ~1.5s per 99KB blob
+        # on every ring pass. Identified by its literal head.
+        if ascii_only and pattern.pattern.startswith("(?:密码|"):
+            continue
         if pattern.search(text) and label not in found:
             found.append(label)
     return found

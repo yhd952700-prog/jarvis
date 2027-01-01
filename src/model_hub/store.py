@@ -25,6 +25,7 @@ DB 路径：env ``JARVIS_MODEL_HUB_DB`` 优先，否则经
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -229,6 +230,11 @@ _LABEL_FIELDS = {
 }
 _NULLABLE_LABELS = {"account_id", "space_id", "company_id", "agent_id",
                     "default_model_pk", "fallback_model_pk"}
+_UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_CREDENTIAL_REF_RE = re.compile(
+    r"model_hub:account:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
+    r"-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 def _judge_field(key, value):
@@ -245,6 +251,19 @@ def _judge_field(key, value):
     if key in _LABEL_FIELDS:
         if value is None and key in _NULLABLE_LABELS:
             return None
+        # System-generated exact shapes (ci40266): provider/account
+        # ids are uuid4 strings and credential_ref embeds one
+        # (``model_hub:account:<uuid>``). The generic label secret
+        # scan refused ~1-2% of random uuids (leet-folded label
+        # shapes in the hex), so account creation randomly failed
+        # with "credential_ref shape is invalid". These exact forms
+        # are identifiers, not secret values; every other label
+        # keeps the full judgement below.
+        if type(value) is str and (
+                _UUID_RE.fullmatch(value)
+                or (key == "credential_ref"
+                    and _CREDENTIAL_REF_RE.fullmatch(value))):
+            return value
         judged = label_or_none(value, 512 if key.endswith("_at") else 200)
         if judged is None:
             raise ValueError(f"{key} shape is invalid")

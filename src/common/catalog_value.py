@@ -146,7 +146,37 @@ def _leet_reserved_refused(text: str) -> bool:
         text.replace("1", "i")) in reserved
 
 
+_LABEL_CACHE: dict = {}
+
+
 def label_or_none(value: Any, high: int = MAX_LABEL, *,
+                  allow_secret=False, allow_reserved=False):
+    # Success-only memo (ci40266): pure judgement re-run on the
+    # same labels on hot paths (store writes, audit attribution).
+    # Only passed labels retained, bounded exact-str keys; refused
+    # or secret-shaped text is never cached.
+    if type(value) is str and len(value) <= 256 \
+            and type(high) is int \
+            and allow_secret in (True, False) \
+            and allow_reserved in (True, False):
+        key = (value, high, allow_secret, allow_reserved)
+        hit = _LABEL_CACHE.get(key)
+        if hit is not None:
+            return hit
+        result = _label_or_none_uncached(
+            value, high, allow_secret=allow_secret,
+            allow_reserved=allow_reserved)
+        if result is not None:
+            if len(_LABEL_CACHE) >= 8192:
+                _LABEL_CACHE.clear()
+            _LABEL_CACHE[key] = result
+        return result
+    return _label_or_none_uncached(
+        value, high, allow_secret=allow_secret,
+        allow_reserved=allow_reserved)
+
+
+def _label_or_none_uncached(value: Any, high: int = MAX_LABEL, *,
                   allow_secret: bool = False,
                   allow_reserved: bool = False) -> Optional[str]:
     """Single-line bounded label; containers/control read None.

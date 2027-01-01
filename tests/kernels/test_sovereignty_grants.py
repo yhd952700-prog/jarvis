@@ -313,9 +313,12 @@ class TestAdjudicationRechecksGrantAuthority:
 
     def test_expired_grant_is_denied_at_adjudication(self, humans):
         _mgr, human = humans
-        grant = sov.issue_grant(human.id, ["capability.retire"], ttl_seconds=0.05, target=_TARGET)
+        grant = sov.issue_grant(human.id, ["capability.retire"], ttl_seconds=2.0, target=_TARGET)
         window = sov.grant_window(grant, target=_TARGET)
-        time.sleep(0.1)
+        # ttl margin (ci40266): 0.05s expired during issue_grant's
+        # audit write under CI load, before the window could open;
+        # intent is expiry between window-open and adjudication.
+        time.sleep(2.1)
         assert grant.is_expired() is True
 
         with window:
