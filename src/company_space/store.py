@@ -1387,28 +1387,44 @@ def _default_db_path():
         return str(Path(__file__).resolve().parents[2] / "data" / "company_space.db")
 
 
-def get_company_space_store():
+def _singleton_for(p: str, *, create: bool):
+    """按当前解析路径取单例（调用方持 ``_store_lock``）。
+
+    单例必须与 ``_default_db_path()`` 同步：数据目录/环境变量切换
+    （备份导入切实例、测试隔离）后，旧路径单例是另一个实例的库，
+    继续返回会把归属校验打到错库（真实 Space 判不存在）。路径
+    变了或连接已关就关旧开新；``create=False`` 且新路径无库文件
+    时返回 None 且不保留旧单例（绝不为解析副作用建库）。
+    """
     global _store
+    if _store is not None:
+        same = os.path.abspath(str(getattr(_store, "db_path", ""))) \
+            == os.path.abspath(p)
+        if same and getattr(_store, "_conn", None) is not None:
+            return _store
+        try:
+            _store.close()
+        except Exception:
+            pass
+        _store = None
+    if not create and not os.path.exists(p):
+        return None
+    if create:
+        Path(p).parent.mkdir(parents=True, exist_ok=True)
+    _store = CompanySpaceStore(p)
+    return _store
+
+
+def get_company_space_store():
     with _store_lock:
-        if _store is None:
-            p = _default_db_path()
-            Path(p).parent.mkdir(parents=True, exist_ok=True)
-            _store = CompanySpaceStore(p)
-        return _store
+        return _singleton_for(_default_db_path(), create=True)
 
 
 def _store_if_exists():
     """已有单例或 DB 文件已存在才打开；绝不为一次解析副作用建库
     （任务台账/会话库在无公司数据的部署里不应凭空多一个库文件）。"""
-    global _store
     with _store_lock:
-        if _store is not None:
-            return _store
-        p = _default_db_path()
-        if not os.path.exists(p):
-            return None
-        _store = CompanySpaceStore(p)
-        return _store
+        return _singleton_for(_default_db_path(), create=False)
 
 
 def company_space_store_if_exists():

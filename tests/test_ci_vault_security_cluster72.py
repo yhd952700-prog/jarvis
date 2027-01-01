@@ -13,12 +13,14 @@ zendesk/text/supervisor/salesforce, clickup/gitlab/governance/
 locale, packaging/pagerduty/relay/remote, cert/crm/data/device,
 document/engine/env/handoff and image/index/invite/journal
 judgement authorities, but the next four judgement authorities in
-``src/common`` (3-compile tier, alphabetical) were still outside
+``src/common`` (3-compile tier, alphabetical;
+ledger_value since gained the registered generated-tail mask
+compile, 2027-01-01, taking it to 4) were still outside
 every census -- ``ledger_value.py`` (ledger shape judgement),
 ``license_value.py`` (licence family judgement),
 ``manifest_value.py`` (manifest shape judgement) and
 ``money_time.py`` (money/time shape judgement).  None of it was
-registered anywhere; exact-text comparison shows zero of their 12
+registered anywhere; exact-text comparison shows zero of their 13
 literal compile patterns shared with the
 redaction/leak_scan/scan_value mirrors -- divergent copies:
 redaction gaining a shape never reaches these authorities, and
@@ -35,7 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    "src/common/ledger_value.py": (3, 3, 0, 4),
+    "src/common/ledger_value.py": (4, 4, 0, 4),
     "src/common/license_value.py": (3, 3, 0, 4),
     "src/common/manifest_value.py": (3, 3, 0, 1),
     "src/common/money_time.py": (3, 3, 0, 1),
@@ -157,7 +159,7 @@ def test_duplicates_and_mirror_overlap():
     texts = []
     for rel in TARGETS:
         texts += _literals(_tree(ROOT / rel))
-    assert len(texts) == 12
+    assert len(texts) == 13
     duplicates = {t for t, n in collections.Counter(texts).items()
                   if n > 1}
     assert duplicates == REGISTERED_DUPLICATES

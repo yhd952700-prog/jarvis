@@ -80,11 +80,38 @@ def _is_manifest(path):
     return False
 
 
-def _required_companions(repo, changed):
+def _pyproject_deps(repo, ref):
+    """Dependency tables of pyproject at ref, or None."""
+    import tomllib
+    r = _git(repo, "show", f"{ref}:pyproject.toml")
+    if r.returncode != 0:
+        return None
+    try:
+        data = tomllib.loads(r.stdout)
+    except Exception:
+        return None
+    project = data.get("project", {})
+    return (project.get("dependencies"),
+            project.get("optional-dependencies"),
+            data.get("build-system", {}).get("requires"),
+            data.get("tool", {}).get("uv", {}).get(
+                "override-dependencies"))
+
+
+def _required_companions(repo, changed, base=None, head=None):
     required = set()
     for path in changed:
         if not _is_manifest(path):
             continue
+        if path == "pyproject.toml" and base:
+            # Comment/marker/tool-config-only edits cannot
+            # change the dependency set; companions regen
+            # would be a zero diff, demanding changed files
+            # forces fake edits (CI 53191591048 merge gate).
+            before = _pyproject_deps(repo, base)
+            after = _pyproject_deps(repo, head or "")
+            if before is not None and before == after:
+                continue
         required.update(REGISTRY_COMPANIONS)
         if path in MANIFESTS:
             required.update(COMPANIONS)
@@ -163,7 +190,7 @@ def check_diff(repo, base, head):
     if error:
         return error
     changed, deleted = parsed
-    return _check(repo, changed, deleted, head)
+    return _check(repo, changed, deleted, head, base)
 
 
 def check_staged(repo):
@@ -174,10 +201,10 @@ def check_staged(repo):
         return [f"git: diff --cached failed rc={r.returncode}: "
                 f"{(r.stderr or '').strip()}"]
     changed, deleted = _parse_name_status(r.stdout)
-    return _check(repo, changed, deleted, None)
+    return _check(repo, changed, deleted, None, "HEAD")
 
 
-def _check(repo, changed, deleted, head):
+def _check(repo, changed, deleted, head, base=None):
     changed_set = set(changed)
     fails = []
 
@@ -228,7 +255,7 @@ def _check(repo, changed, deleted, head):
                          f"on {targets}: " + " | ".join(tail))
 
     # 2. dependency companions same diff (all ecosystems)
-    required = _required_companions(repo, changed)
+    required = _required_companions(repo, changed, base, head)
     if required:
         missing = [c for c in required if c not in changed_set]
         if missing:

@@ -7353,8 +7353,13 @@ def _sqlite_no_mmap_ts_core(monkeypatch):
         return
     import src.dual_engine.sqlite_no_mmap_judgement as contract
 
-    client = contract.resident_test_client()
-    monkeypatch.setattr(contract, "default_client", lambda: client)
+    contract.resident_test_client()
+    # Re-resolve per call: forked workers must not inherit
+    # the parent's resident driver client (CI concurrent
+    # writers 6/6 driver-exited).
+    monkeypatch.setattr(
+        contract, "default_client",
+        lambda: contract.resident_test_client())
     yield
 
 

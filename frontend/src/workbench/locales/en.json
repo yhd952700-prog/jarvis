@@ -8910,5 +8910,7 @@
  "（会联网）": "(uses the network)",
  "（空的开不起来）": "(empty, cannot start)",
  "，请重试。": ", please retry.",
- "，退出码": ", exit code"
+ "，退出码": ", exit code",
+ "关闭（Esc）": "Close (Esc)",
+ "搜索（Ctrl/⌘ + K）": "Search (Ctrl/⌘ + K)"
 }

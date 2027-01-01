@@ -311,6 +311,33 @@ def _count_pytest_outcomes(text: str) -> Dict[str, int]:
     }
 
 
+def _pytest_failure_excerpt(text: str, max_lines: int = 80) -> str:
+    """Name the failing tests from captured pytest output.
+
+    CI run 53191591048 went red here with ``1 failed`` and nothing else:
+    the captured subprocess output was counted and then discarded, so the
+    log could not say *which* test failed armed (flake vs. a real armed
+    reachability) and the red was undiagnosable from CI alone. Surface the
+    short-summary FAILED/ERROR lines plus a bounded tail (traceback) so a
+    red guard always names its offender.
+    """
+    lines = text.splitlines()
+    named = [
+        line.strip()
+        for line in lines
+        if line.startswith(("FAILED ", "ERROR "))
+    ]
+    tail = [line.rstrip() for line in lines[-max_lines:] if line.strip()]
+    parts: List[str] = []
+    if named:
+        parts.append("failing tests (pytest short summary):")
+        parts.extend("  " + line for line in named)
+    if tail:
+        parts.append("pytest output tail (last %d non-empty lines):" % max_lines)
+        parts.extend("  " + line for line in tail)
+    return "\n".join(parts)
+
+
 def run_full_spec_subset(spec: str, failures: List[str]) -> Dict[str, int]:
     """Run the app-level suite with the FULL spec armed.
 
@@ -320,7 +347,10 @@ def run_full_spec_subset(spec: str, failures: List[str]) -> Dict[str, int]:
     env = dict(os.environ)
     env["JARVIS_KERNEL_POLICY_ENFORCE"] = spec
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", *APP_LEVEL_TESTS, "-q", "-p", "no:cacheprovider"],
+        [
+            sys.executable, "-m", "pytest", *APP_LEVEL_TESTS,
+            "-q", "-rf", "--tb=short", "-p", "no:cacheprovider",
+        ],
         cwd=str(REPO_ROOT),
         env=env,
         capture_output=True,
@@ -329,6 +359,9 @@ def run_full_spec_subset(spec: str, failures: List[str]) -> Dict[str, int]:
         errors="replace",
      timeout=900,)
     counts = _count_pytest_outcomes(proc.stdout + proc.stderr)
+    if counts["failed"] or counts["errors"] or counts["total"] == 0:
+        # Never report a bare count: name the failing test(s) in the log.
+        print(_pytest_failure_excerpt(proc.stdout + proc.stderr))
     if counts["failed"] or counts["errors"]:
         failures.append(
             "app-level suite is NOT inert with the full spec armed: "

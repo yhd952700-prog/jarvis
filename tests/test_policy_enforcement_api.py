@@ -525,3 +525,47 @@ class TestProductionArmingDecision:
             encoding="utf-8"
         )
         assert "is_enforced(action, effective_risk)" in text
+
+
+class TestInertGuardFailureDiagnostics:
+    """CI 53191591048: the C-6 guard reported a bare ``1 failed``.
+
+    The captured app-suite output was counted and discarded, so the CI log
+    could not name the failing test (flake vs. real armed reachability).
+    The guard must surface the pytest short-summary offender lines.
+    """
+
+    def _guard(self):
+        path = REPO_ROOT / "scripts" / "verify_armed_actions_are_inert.py"
+        spec = importlib.util.spec_from_file_location("inert_guard", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_excerpt_names_failed_and_error_tests(self):
+        guard = self._guard()
+        out = (
+            "....F...E [100%]\n"
+            "FAILED tests/security/test_x.py::test_armed - PolicyDeferredError\n"
+            "ERROR tests/test_y.py::test_z - RuntimeError: boom\n"
+            "1 failed, 1 error, 4 passed\n"
+        )
+        excerpt = guard._pytest_failure_excerpt(out)
+        assert "FAILED tests/security/test_x.py::test_armed" in excerpt
+        assert "ERROR tests/test_y.py::test_z" in excerpt
+
+    def test_excerpt_tail_is_bounded(self):
+        guard = self._guard()
+        out = "\n".join("line %d" % i for i in range(500))
+        excerpt = guard._pytest_failure_excerpt(out, max_lines=10)
+        assert "line 499" in excerpt
+        assert "line 0\n" not in excerpt + "\n"
+
+    def test_suite_run_asks_pytest_for_short_summary(self):
+        guard = self._guard()
+        text = (
+            REPO_ROOT / "scripts" / "verify_armed_actions_are_inert.py"
+        ).read_text(encoding="utf-8")
+        assert '"-rf"' in text
+        assert "_pytest_failure_excerpt(proc.stdout + proc.stderr)" in text
+        assert guard.APP_LEVEL_TESTS  # suite definition unchanged, non-empty

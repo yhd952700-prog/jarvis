@@ -449,6 +449,10 @@ class ModelConfigStore:
         # B23 凭证列删除门：凭证材料唯一存 vault（secret_store），
         # 表内只留 credential_ref；旧 api_key_enc 列迁移验证后真删。
         self._vault = vault
+        # 自建 vault 绑定创建时的数据目录；目录切换后须重解析，
+        # 否则凭据读写落到旧实例的保险库。注入的 vault 不动。
+        self._vault_owned = vault is None
+        self._vault_env_sig: Optional[tuple] = None
 
     # ------------------------------------------------------------------ #
     # 连接与加密
@@ -666,7 +670,21 @@ class ModelConfigStore:
         return f"model/{model_id}"
 
     def _vault_store(self) -> Any:
-        if self._vault is None:
+        if getattr(self, "_vault_owned", False):
+            sig = (
+                os.environ.get("JARVIS_SECRET_STORE_DIR", ""),
+                os.environ.get("JARVIS_DATA_DIR", ""),
+            )
+            if self._vault is not None \
+                    and getattr(self, "_vault_env_sig", None) != sig:
+                self._vault = None
+            if self._vault is None:
+                from src.security.secret_store import (
+                    LocalEncryptedSecretStore, resolve_secret_store_dir)
+                self._vault = LocalEncryptedSecretStore(
+                    resolve_secret_store_dir())
+                self._vault_env_sig = sig
+        elif self._vault is None:
             from src.security.secret_store import (
                 LocalEncryptedSecretStore, resolve_secret_store_dir)
             self._vault = LocalEncryptedSecretStore(
@@ -2149,8 +2167,42 @@ _store_singleton: LazySingleton[ModelConfigStore] = LazySingleton(
     lambda: ModelConfigStore())
 
 
+def _expected_store_paths() -> tuple[str, str]:
+    """当前环境解析出的 (db_path, key_path)，与 ``ModelConfigStore()``
+    无参构造同口径（不建库、不迁移）。"""
+    explicit = os.environ.get(MODEL_CONFIG_DB_ENV, "").strip() or None
+    if explicit:
+        db_path = str(explicit)
+    else:
+        from src.model_hub.store import default_db_path
+
+        db_path = str(default_db_path())
+    key_path = str(
+        resolve_store_path(
+            "model_config.key",
+            DEFAULT_KEY_PATH,
+            env_var=MODEL_CONFIG_KEY_FILE_ENV,
+        )
+    )
+    return db_path, key_path
+
+
 def get_model_config_store() -> ModelConfigStore:
-    """进程级存储单例（只持有连接，不持有 provider）。"""
+    """进程级存储单例（只持有连接，不持有 provider）。
+
+    单例按当前解析路径键控：数据目录/环境切换（备份导入切实例、
+    测试隔离）后旧单例绑定的是另一个实例的库与密钥文件，继续
+    返回会读写错库（凭据在错 vault 里查不到/串号）。路径变了
+    就丢弃旧单例重建，与 company_space 单例同口径。
+    """
+    existing = _store_singleton.peek()
+    if existing is not None:
+        db_path, key_path = _expected_store_paths()
+        if os.path.abspath(str(getattr(existing, "_db_path", ""))) \
+                != os.path.abspath(db_path) \
+                or os.path.abspath(str(getattr(existing, "_key_path", ""))) \
+                != os.path.abspath(key_path):
+            _store_singleton.reset()
     return _store_singleton.get()
 
 

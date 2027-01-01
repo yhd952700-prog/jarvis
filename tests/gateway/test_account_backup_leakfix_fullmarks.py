@@ -298,24 +298,56 @@ def _peak_rss_mb(fn):
     return after - before
 
 
+def _warm_export_paths(_env, tmp_path, *, snapshot: bool) -> None:
+    """在独立小实例上先跑一遍同款导出，预热懒导入与代码路径。
+
+    ``ru_maxrss`` 增量含一次性懒导入成本（导出栈首次触达约
+    15MB tracemalloc 峰值：fastapi/pydantic 与各段 value 模块），
+    是否计入取决于 shard 内用例顺序（nodeid 字母序下
+    create_snapshot 是本文件首个用例）——那是导入成本、不是
+    数据物化。本组断言测的是峰值随数据量有界，故先在独立
+    实例预热，测量窗口只剩数据路径；夹具、阈值、断言不变。
+    预热实例与 source 完全隔离，不污染其 diff 基准状态。
+    """
+    _seed_member(_env, "warmup", mem_count=1, turns=1)
+    if snapshot:
+        from src.gateway import cloud_backup
+
+        warm_dir = tmp_path / "warmup-snapshots"
+        warm_dir.mkdir()
+        os.environ["JARVIS_CLOUD_BACKUP_DIR"] = str(warm_dir)
+        cloud_backup.create_snapshot(
+            actor="member1", scope="self", passphrase=PASSPHRASE,
+            is_root=False,
+        )
+    else:
+        _export(stream_to=str(tmp_path / "warmup-resp.json"))
+
+
 def test_stream_export_peak_bounded(_env, tmp_path):
     """20k 会话轮次的大夹具：stream 导出峰值增量 <15MB。"""
+    _warm_export_paths(_env, tmp_path, snapshot=False)
     _seed_member(_env, "source", mem_count=200, turns=0)
     from src.ai.conversation_store import get_conversation_store
 
     store = get_conversation_store()
-    # ci732626: seed the identical 20,000 turns / 40,000 rows
-    # through the production append_turn path (one transaction
-    # + one audit per user/assistant pair) instead of two
-    # append() calls per turn. The old seeding spent the whole
-    # 300s pytest-timeout budget in per-append conversation +
-    # audit commits before the export peak was ever measured;
-    # fixture contents, row count and assertions are unchanged.
-    for i in range(20000):
-        store.append_turn(
-            "jarvis-member1-sess", 1,
-            f"长问题 {i} " + "x" * 120,
-            f"长回答 {i} " + "y" * 120)
+    # Seed the identical 20,000 turns / 40,000 rows through the
+    # production append_bulk path (one transaction + one audit
+    # for the batch). Per-turn append_turn still spent the whole
+    # 300s pytest-timeout budget in per-turn FULL-sync commits
+    # (body + FTS + audit) before the export peak was ever
+    # measured (CI 53191591048 shard 19, both peak tests timed
+    # out in seeding); fixture contents, row count and
+    # assertions are unchanged.
+    store.append_bulk([
+        row
+        for i in range(20000)
+        for row in (
+            ("jarvis-member1-sess", 1, "user", f"长问题 {i} " + "x" * 120),
+            ("jarvis-member1-sess", 1, "assistant",
+             f"长回答 {i} " + "y" * 120),
+        )
+    ])
     out_path = str(tmp_path / "resp.json")
 
     def _run():
@@ -329,12 +361,17 @@ def test_stream_export_peak_bounded(_env, tmp_path):
 
 def test_create_snapshot_peak_bounded(_env, tmp_path):
     """create_snapshot 不再整份 json.dumps：峰值增量 <20MB。"""
+    _warm_export_paths(_env, tmp_path, snapshot=True)
     _seed_member(_env, "source", mem_count=200, turns=0)
     from src.ai.conversation_store import get_conversation_store
 
     store = get_conversation_store()
-    for i in range(20000):
-        store.append("jarvis-member1-sess", 1, "user", f"长问题 {i} " + "x" * 120)
+    # Same bulk seeding as the stream peak test (identical rows;
+    # per-row append timed out at 300s in CI 53191591048).
+    store.append_bulk([
+        ("jarvis-member1-sess", 1, "user", f"长问题 {i} " + "x" * 120)
+        for i in range(20000)
+    ])
     from src.gateway import cloud_backup
 
     snap_dir = tmp_path / "snapshots"

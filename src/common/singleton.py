@@ -59,6 +59,12 @@ class LazySingleton(Generic[T]):
                 self._instance = self._factory()
             return self._instance
 
+    def peek(self) -> Optional[T]:
+        """当前实例（未建为 None），不触发工厂。供路径键控单例
+        在取用前核对实例是否仍绑定当前解析路径。"""
+        with self._lock:
+            return self._instance
+
     def reset(self) -> None:
         with self._lock:
             instance, self._instance = self._instance, None

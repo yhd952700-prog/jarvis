@@ -221,7 +221,7 @@ OWNER_DB_LITERALS: dict[str, tuple[str, ...]] = {
     'src/computer/lease.py': ('computer_leases.db',),
     'src/distribution/coordination.py': ('leases.db',),
     'src/evaluation/llm_eval.py': (),
-    'src/gateway/account_backup.py': ('account_backup.sqlite3', 'account_backup_export_state.sqlite3', 'account_memory.sqlite3', 'conversation_store.db', 'memory_store.db', 'personal_context.db', 'seen.sqlite3', 'snapshot.db', 'snapshot.sqlite3'),
+    'src/gateway/account_backup.py': ('account_backup.sqlite3', 'account_backup_export_state.sqlite3', 'account_memory.sqlite3', 'conversation_store.db', 'jarvis_tasks.db', 'memory_store.db', 'personal_context.db', 'seen.sqlite3', 'snapshot.db', 'snapshot.sqlite3'),
     'src/gateway/account_memory.py': ('account_memory.sqlite3', 'workbench.db'),
     'src/gateway/account_usage.py': ('account_usage.sqlite3',),
     'src/gateway/auth.py': ('login_throttle.sqlite3',),

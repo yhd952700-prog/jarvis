@@ -115,3 +115,10 @@ def test_claim_lint_pass_allows_markdown(tmp_path):
     repo = _repo(tmp_path, dict(BASE))
     _commit(repo, {"docs/guide.md": "honest docs\n"})
     assert check_diff(repo, "HEAD~1", "HEAD") == []
+
+def test_pyproject_non_dep_change_passes(tmp_path):
+    repo = _repo(tmp_path, dict(BASE))
+    _commit(repo, {"pyproject.toml":
+                   "[project]\ndependencies=[]\n"
+                   "[tool.pytest.ini_options]\nmarkers=['x']\n"})
+    assert check_diff(repo, "HEAD~1", "HEAD") == []

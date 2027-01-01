@@ -22,7 +22,10 @@ def _esc_windows(src):
         i = src.find('"Escape"', i)
         if i < 0:
             return out
-        out.append(src[max(0, i - 420):i + 120])
+        # aria-keyshortcuts="Escape" declares the shortcut for AT;
+        # it is not a key handler and cannot fire on composing.
+        if not src[max(0, i - 20):i].endswith("aria-keyshortcuts="):
+            out.append(src[max(0, i - 420):i + 120])
         i += 1
 
 

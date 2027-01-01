@@ -1693,6 +1693,66 @@ class ConversationStore:
                 [(seqs[0], user_content), (seqs[1], assistant_content)]
             )
 
+    @observe("conversation.append_bulk")
+    @audited("p5.conversation.append", module="src.ai.conversation_store")
+    def append_bulk(
+        self,
+        messages: Sequence[Tuple[str, int, str, str]],
+        owner_principal: str = "",
+    ) -> int:
+        """批量追加多条消息：单事务、一条审计、一次 FTS 索引提交。
+
+        逐条 :meth:`append`/:meth:`append_turn` 每轮都有多次
+        ``FULL`` 同步提交（正文 + FTS + 审计），20k 轮播种/导入
+        在 CI 上超过 300s（run 53191591048 两项 peak 用例超时
+        在播种段，导出本身未测到）。批量导入/恢复本就是原子
+        语义：全部行先逐行判定（任一行不合规整批拒绝、零落库），
+        再单事务写入，行内容与逐条 append 逐字一致。返回行数。
+        """
+        judged = [
+            _judged_message(principal_id, turn, role, content, "completed")
+            for principal_id, turn, role, content in messages
+        ]
+        if not judged:
+            return 0
+        owner = normalize_principal(owner_principal)
+        with self._lock:
+            def _write():
+                seqs = []
+                sessions = set()
+                for principal_id, turn, role, content, status in judged:
+                    cursor = self._conn.execute(
+                        "INSERT INTO conversation_turns "
+                        "(principal_id, turn, role, content, owner_principal,"
+                        " status, attachments) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            principal_id,
+                            turn,
+                            role,
+                            content,
+                            owner,
+                            status,
+                            _attachments_json(None),
+                        ),
+                    )
+                    seqs.append(int(cursor.lastrowid))
+                    sessions.add(principal_id)
+                for principal_id in sessions:
+                    self._upsert_chat_session_conn(principal_id, owner)
+                self._conn.commit()
+                return seqs
+
+            try:
+                seqs = self._retry_on_busy(_write)
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)) from exc
+            self._index_rows(
+                [(seq, row[3]) for seq, row in zip(seqs, judged)]
+            )
+            return len(seqs)
+
     # ------------------------------------------------------------------ #
     # Wave 3 P1(b)：发送时即时保存
     # ------------------------------------------------------------------ #

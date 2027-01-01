@@ -32,6 +32,14 @@ except ImportError:
     IS_UNIX = False
     _unix_resource = None
 
+# Evaluated once at import. Tests must patch this flag, never ``os.name``:
+# ``os`` is a shared module, so faking ``os.name = 'nt'`` on Linux turns
+# every later ``pathlib.Path()`` (including lazy imports inside execute(),
+# e.g. validate_backend_execute -> sandbox_policy -> dual_engine.security)
+# into a WindowsPath and raises NotImplementedError -- order-dependent on
+# whether those modules happened to be imported already (CI 53191591048).
+_IS_WINDOWS = os.name == 'nt'
+
 
 class SubprocessBackend(SandboxBackendBase):
     """
@@ -93,7 +101,7 @@ class SubprocessBackend(SandboxBackendBase):
         # the wall-clock `timeout` (enforced via proc.communicate) is active.
         # Surface this honestly instead of letting callers believe isolation
         # is in effect. The Linux/unix path is intentionally left untouched.
-        if os.name == 'nt':
+        if _IS_WINDOWS:
             unenforced = [
                 name
                 for name, val in (
@@ -159,7 +167,7 @@ class SubprocessBackend(SandboxBackendBase):
                 text=True, encoding="utf-8", errors="replace",
                 cwd=working_directory,
                 env=env,
-                preexec_fn=_set_limits if os.name != 'nt' else None,
+                preexec_fn=None if _IS_WINDOWS else _set_limits,
             )
 
             self._executions[execution_id] = proc

@@ -113,18 +113,31 @@ def current_chain() -> Tuple[str, ...]:
 
 
 def _register_verdict(facts: dict[str, Any]) -> dict[str, Any]:
-    """问 TS 核要准入判定；核心不可用 fail-closed 拒绝派活。"""
-    try:
-        from src.dual_engine.delegation_registry import (
-            GLOBAL_SPACE,
-            default_client,
-        )
+    """问 TS 核要准入判定；核心不可用 fail-closed 拒绝派活。
 
-        verdict = default_client().call("register", GLOBAL_SPACE, facts)
-    except Exception as exc:  # noqa: BLE001 - 核心不可用绝不编造放行
+    判定是纯函数（facts 快照、无状态），transport 瞬时失败
+    （one-shot Node 冷启逼近 10s 超时、CI shard 负载下
+    dispatcher_cycle 红同族：环判定没拿到、只剩核心不可用）
+    重试一次再 fail-closed；重试不产生第二判定权威，
+    两次都失败仍绝不编造放行。"""
+    verdict = None
+    last_exc: Exception | None = None
+    for _attempt in range(2):
+        try:
+            from src.dual_engine.delegation_registry import (
+                GLOBAL_SPACE,
+                default_client,
+            )
+
+            verdict = default_client().call("register", GLOBAL_SPACE, facts)
+            last_exc = None
+            break
+        except Exception as exc:  # noqa: BLE001 - 核心不可用绝不编造放行
+            last_exc = exc
+    if last_exc is not None:
         raise DelegationRejected(
             "委派登记判定核心不可用，拒绝派活（fail-closed），活的继续。"
-        ) from exc
+        ) from last_exc
     judged = delegate_verdict_or_none(verdict, facts)
     if judged is None:
         # 篡改 verdict（假 accept 绕暂停/环/跨 Space、额外 secret

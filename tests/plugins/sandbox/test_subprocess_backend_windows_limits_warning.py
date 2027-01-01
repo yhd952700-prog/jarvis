@@ -3,8 +3,12 @@
 On non-Unix (``os.name == 'nt'``) SubprocessBackend cannot apply
 ``setrlimit`` / ``preexec_fn`` resource limits, so it must *honestly warn*
 instead of silently pretending isolation is active. The warning branch is
-forced via ``monkeypatch`` on ``os.name`` so this test is platform
-independent (passes on both Windows and Linux CI).
+forced via ``monkeypatch`` on the module-level ``_IS_WINDOWS`` flag so
+this test is platform independent (passes on both Windows and Linux CI).
+Patching ``os.name`` instead would pollute the shared ``os`` module and
+break lazy imports inside execute() (pathlib becomes WindowsPath on
+Linux -> NotImplementedError), order-dependent on prior imports
+(CI 53191591048 shard 1).
 """
 import logging
 import sys
@@ -20,7 +24,7 @@ _LOG = "src.plugins.sandbox.backends.subprocess_backend"
 
 
 def test_windows_limits_not_enforced_emits_warning(monkeypatch, caplog):
-    monkeypatch.setattr(subprocess_backend.os, "name", "nt")
+    monkeypatch.setattr(subprocess_backend, "_IS_WINDOWS", True)
     backend = SubprocessBackend()
     limits = SandboxBackendResourceLimits(
         memory_limit=1024 * 1024,
@@ -40,7 +44,7 @@ def test_windows_limits_not_enforced_emits_warning(monkeypatch, caplog):
 
 
 def test_windows_no_limits_requested_no_warning(monkeypatch, caplog):
-    monkeypatch.setattr(subprocess_backend.os, "name", "nt")
+    monkeypatch.setattr(subprocess_backend, "_IS_WINDOWS", True)
     backend = SubprocessBackend()
     with caplog.at_level(logging.WARNING, logger=_LOG):
         backend.execute(
