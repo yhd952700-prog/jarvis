@@ -33,6 +33,9 @@ on:
       - "packaging/ci-dbos-poc-requirements.txt"
       - "src/workflow/durable.py"
       - "tests/test_dbos_face8.py"
+      - "scripts/sherpa_voice_poc.py"
+      - "packaging/ci-sherpa-poc-requirements.txt"
+      - "tests/test_sherpa_funasr_face11.py"
   workflow_dispatch:
 
 permissions:
@@ -119,6 +122,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-dbos-poc-requirements.txt
           python scripts/dbos_durable_poc.py
+
+      - name: sherpa-onnx whole-package voice POC (face 11)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-sherpa-poc-requirements.txt
+          python scripts/sherpa_voice_poc.py
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: |

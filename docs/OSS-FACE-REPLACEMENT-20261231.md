@@ -397,3 +397,34 @@
   非本面引入。销账还差对应 SHA CI 终态绿（含 trivy
   步；恢复分支 push 不自触发 ci.yml，待 ci-watch
   dispatch 终态）。
+
+
+## 面11 语音 sherpa-onnx 整套官方 + FunASR 预置（2026-12-31）
+- 实查：sherpa-onnx 2.0.4（Apache-2.0）已是运行期依赖整套
+  官方用法——唤醒 KeywordSpotter、VAD VoiceActivityDetector
+  (Silero)、声纹 SpeakerEmbeddingExtractor、分离
+  OfflineSpeakerDiarization，pyproject/requirements hash/
+  uv.lock/NOTICE/SBOM 在册。FunASR 1.5.0（MIT）76 依赖与
+  锁集冲突、装入即第二 STT 权威，保持钉版 dev 预置
+  status-only（funasr-check 入口、绝不 import），
+  faster-whisper 唯一 shipped STT。删自研 0 行如实报：
+  RMS VAD 是明确标注的无模型回落、cosine 是 numpy 单一
+  权威，均非第二引擎实现；本面是整套真装真跑核销+配套
+  补齐，不是新替换。
+- 本批：scripts/sherpa_voice_poc.py 官方
+  SpeakerEmbeddingManager add/search/verify + 官方配置类
+  真跑（CI runner hash 钉装
+  packaging/ci-sherpa-poc-requirements.txt，tools-verify
+  步在 echarts 前）；oss-registry sherpa 过期 2.0.1 三处
+  同升 2.0.4；守卫 tests/test_sherpa_funasr_face11.py。
+- 证据：新守卫 4 + funasr status/无原生导入存量 3 =
+  7 passed（--noconftest）；ruff 新文件干净；workflow
+  yaml 解析 ok。本机未装 sherpa（配额），POC 真跑以
+  tools-verify CI 终态为准不冒充。
+- 五条件：真装✓（锁/hash/SBOM/NOTICE 齐）真跑△
+  （CI POC 终态待验）入口✓（funasr-check/sherpa status
+  +语音设置面）配套✓ CI 对应 SHA 待推公开终态。
+  未齐不销账。FunASR 真 ASR 仍 NOT_VERIFIED（需
+  Hughes 批准自有/授权音频+隔离环境）。
+- 还剩：298 队列赢家63/不重复103/落选110/受限22；
+  大自研面余向量余面等逐面换。

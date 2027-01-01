@@ -3860,7 +3860,7 @@ components:
     risk: low
     acknowledged: >
       2026-11-15 核实：pip 元数据 License 为 Apache-2.0（k2-fsa/sherpa-onnx，
-      2.0.1）；它带的 onnxruntime 是 MIT（pip 元数据）。声纹认人用它提
+      2.0.4）；它带的 onnxruntime 是 MIT（pip 元数据）。声纹认人用它提
       说话人特征，不用 torch。
     action: 保持；语音 extra，声纹认人；模型权重见下条（不随包带走）。
   - name: reportlab
@@ -5612,7 +5612,7 @@ non_python_components:
     category: voice
     used: "yes"
     risk: low
-    action: "sherpa-onnx 引擎本体（锁 2.0.1，含 onnxruntime MIT）；src 经 sherpa_onnx import，本轮补登记。"
+    action: "sherpa-onnx 引擎本体（锁 2.0.4，含 onnxruntime MIT）；src 经 sherpa_onnx import，本轮补登记。"
   - name: gitleaks
     version: 8.30.1
     license: MIT
