@@ -315,6 +315,14 @@ _CATALOG = [
      "钉版与只读开关，只查状态不启动 Docker、不连 GitHub、"
      "不读令牌）",
      "github-mcp-server", "MIT"),
+    ("keycloak-check", "Keycloak 身份状态（Apache-2.0 官方镜像 "
+     "钉版与选一结论，只查状态不启动 Docker、不连 realm、"
+     "不读账号）",
+     "keycloak", "Apache-2.0"),
+    ("infisical-check", "Infisical 密钥状态（MIT 官方镜像钉版"
+     "与 ee 关闭结论，只查状态不启动 Docker、不连账号、"
+     "不读密钥）",
+     "infisical", "MIT"),
     ("hyperframes-check", "视频合成校验（粘贴 HyperFrames 合成 "
      "HTML，用上游校验器查 composition-id/时长/stage 齐不齐；"
      "填 status 查钉版，只校验不渲染不启动浏览器）",
@@ -907,6 +915,8 @@ _EXAMPLES: Dict[str, Any] = {
     "cua-check": ("输入 status 查 Cua 钉版与遥测硬关开关", "status", {}),
     "chrome-devtools-check": ("输入 status 查 Chrome 调试钉版与硬化开关", "status", {}),
     "github-mcp-check": ("输入 status 查 GitHub MCP 钉版与只读开关", "status", {}),
+    "keycloak-check": ("输入 status 查 Keycloak 钉版与选一结论", "status", {}),
+    "infisical-check": ("输入 status 查 Infisical 钉版与 ee 关闭结论", "status", {}),
     "hyperframes-check": (
         "粘贴 HyperFrames 合成 HTML，或填 status 查钉版",
         '<html data-composition-id="main" '
@@ -3468,6 +3478,30 @@ def _run_github_mcp_check(text: str,
     return github_mcp_status()
 
 
+def _run_keycloak_check(text: str,
+                          options: Dict[str, Any]
+                          ) -> Dict[str, Any]:
+    from src.common.keycloak_status import keycloak_status
+
+    if options:
+        raise _bad("keycloak-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("keycloak-check text must be: status")
+    return keycloak_status()
+
+
+def _run_infisical_check(text: str,
+                           options: Dict[str, Any]
+                           ) -> Dict[str, Any]:
+    from src.common.infisical_status import infisical_status
+
+    if options:
+        raise _bad("infisical-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("infisical-check text must be: status")
+    return infisical_status()
+
+
 def _run_hyperframes_check(text: str,
                            options: Dict[str, Any]
                            ) -> Dict[str, Any]:
@@ -5267,6 +5301,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cua-check": _run_cua_check,
     "chrome-devtools-check": _run_chrome_devtools_check,
     "github-mcp-check": _run_github_mcp_check,
+    "keycloak-check": _run_keycloak_check,
+    "infisical-check": _run_infisical_check,
     "hyperframes-check": _run_hyperframes_check,
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,

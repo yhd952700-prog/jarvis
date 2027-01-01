@@ -1059,3 +1059,26 @@
 - 五条件：真装✓（Actions 镜像）真跑✓（列举面）入口✓
   配套✓ CI△（本 workflow 绿，整仓终态另计）。
   不销账，QG 独立验收欠。
+
+## 身份/密钥面（2027-01-01，SBOM赢家批次2，不销账）
+- 身份选一：Keycloak 26.8.4（Apache-2.0 整仓、CNCF、无
+  enterprise 目录/付费版）胜 authentik 2026.11.1（MIT core
+  但 authentik/enterprise/ 独立许可证、server+worker+PG、
+  worker 挂 Docker socket），落选不装只学设计。整套官方
+  镜像 quay.io/keycloak/keycloak 精确 tag 钉版，Actions
+  start-dev + OIDC discovery POC；生产 start+PG+TLS 待
+  Hughes 宿主/权威裁定（Jarvis 无登录墙，第二身份权威）。
+- 密钥面：Infisical v0.167.32（MIT Expat，ee/ 企业许可
+  永不启用、无 LICENSE_KEY）整套官方镜像 + PostgreSQL +
+  Redis（官方 compose 形态），Actions 栈 POC；shipped
+  密钥权威仍本地 vault（出站同步必问），接线待裁定。
+- 删自研 0 行（如实）：无自研 IdP/密钥服务器可删；
+  auth_value/secret_value 判定层保留。
+- 入口：text-tools keycloak-check/infisical-check 状态
+  入口 Hughes 点得到（只查状态不启动不读账号密钥）。
+- 配套同批：NOTICE/oss-registry/SBOM/守卫
+  tests/test_identity_secrets_face.py/面台账。
+- 真跑：identity-secrets-verify Actions POC 待终态；
+  真 realm 登录、真账号密钥注入 NOT_VERIFIED。
+- 五条件：真装△ 真跑△ 入口✓ 配套✓ CI△。不销账，
+  QG 独立验收欠；镜像 digest 钉版待 POC 证据回填。

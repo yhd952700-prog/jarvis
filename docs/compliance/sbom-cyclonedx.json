@@ -11906,6 +11906,34 @@
       "version": "4.3.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:docker/infisical/infisical@v0.167.32",
+      "name": "infisical",
+      "version": "v0.167.32",
+      "description": "OSS secrets winner whole official Docker image exact tag pin + PostgreSQL + Redis, ee/ off (identity-secrets-verify Actions POC, status single exit); not bundled, no account or secret",
+      "scope": "excluded",
+      "purl": "pkg:docker/infisical/infisical@v0.167.32",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Infisical/infisical"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L2478",
       "description": "requirements line 2478: inflect==7.6.0",
       "externalReferences": [
@@ -13271,6 +13299,34 @@
       "purl": "pkg:pypi/kafka-python@3.0.13",
       "type": "library",
       "version": "3.0.13"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:docker/keycloak/keycloak@26.8.4",
+      "name": "keycloak",
+      "version": "26.8.4",
+      "description": "OSS identity winner whole official Docker image exact tag pin (identity-secrets-verify Actions OIDC POC, status single exit); not bundled, no realm",
+      "scope": "excluded",
+      "purl": "pkg:docker/keycloak/keycloak@26.8.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/keycloak/keycloak"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L2810",

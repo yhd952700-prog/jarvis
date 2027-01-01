@@ -734,6 +734,21 @@ OSS_FACE_COMPONENTS = (
      "bundled, no token connected",
      "https://github.com/github/github-mcp-server",
      "mcp", "excluded"),
+    ("keycloak", "26.8.4", "Apache-2.0",
+     "pkg:docker/keycloak/keycloak@26.8.4",
+     "OSS identity winner whole official Docker image "
+     "exact tag pin (identity-secrets-verify Actions OIDC "
+     "POC, status single exit); not bundled, no realm",
+     "https://github.com/keycloak/keycloak",
+     "identity", "excluded"),
+    ("infisical", "v0.167.32", "MIT",
+     "pkg:docker/infisical/infisical@v0.167.32",
+     "OSS secrets winner whole official Docker image "
+     "exact tag pin + PostgreSQL + Redis, ee/ off "
+     "(identity-secrets-verify Actions POC, status single "
+     "exit); not bundled, no account or secret",
+     "https://github.com/Infisical/infisical",
+     "secrets", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

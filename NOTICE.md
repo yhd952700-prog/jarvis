@@ -566,6 +566,22 @@ read-only by default, on the user's own machine; status single
 exit src/common/github_mcp_status.py; not bundled or
 redistributed, GitHub terms apply on use.
 
+Keycloak (keycloak/keycloak 26.8.4, Apache License 2.0, CNCF
+incubating): identity face winner over authentik (MIT core,
+enterprise/ separate licence, loser not installed); optional
+official Docker image quay.io/keycloak/keycloak exact tag
+pin on the user's own machine; status single exit
+src/common/keycloak_status.py; not bundled or redistributed,
+no realm connected.
+
+Infisical (Infisical/infisical v0.167.32, MIT Expat outside
+ee/; ee/ enterprise licence never enabled, no LICENSE_KEY):
+secrets face winner; optional official Docker image
+infisical/infisical exact tag pin + PostgreSQL + Redis on
+the user's own machine; status single exit
+src/common/infisical_status.py; not bundled or
+redistributed, no account or secret connected.
+
 Cua computer-use interface (cua-computer 0.5.19, MIT, TryCua;
 transitive cua-core MIT, mslex Apache-2.0, websocket-client
 Apache-2.0): optional extra, status entry only, telemetry

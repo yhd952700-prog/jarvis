@@ -49,6 +49,8 @@ EXPECTED = {
     "aiogram": ("3.34.0", "optional"),
     "otel-collector-contrib": ("0.167.0", "excluded"),
     "github-mcp-server": ("2.4.2", "excluded"),
+    "keycloak": ("26.8.4", "excluded"),
+    "infisical": ("v0.167.32", "excluded"),
 }
 
 

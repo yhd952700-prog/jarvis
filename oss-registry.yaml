@@ -6296,6 +6296,35 @@ non_python_components:
       src/common/github_mcp_status.py, Actions token-free
       POC scripts/github_mcp_poc.py; token vault-only,
       real-token reads/writes NOT_VERIFIED.
+  - name: keycloak
+    version: 26.8.4
+    license: Apache-2.0
+    category: identity
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/keycloak/keycloak
+    action: >-
+      identity winner over authentik (enterprise directory
+      loser, not installed) whole official Docker image
+      exact tag pin, status single exit
+      src/common/keycloak_status.py, Actions start-dev OIDC
+      POC scripts/keycloak_poc.py; no realm connected,
+      real login NOT_VERIFIED.
+  - name: infisical
+    version: v0.167.32
+    license: MIT
+    category: secrets
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/Infisical/infisical
+    action: >-
+      secrets winner whole official Docker image exact tag
+      pin + PostgreSQL + Redis, ee/ never enabled, status
+      single exit src/common/infisical_status.py, Actions
+      stack POC scripts/infisical_poc.py; no account or
+      secret connected, real injection NOT_VERIFIED.
   - name: discord.py
     version: 2.7.1
     license: MIT
