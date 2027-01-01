@@ -28,9 +28,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import json
 import logging
 import os
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import (
@@ -128,6 +131,54 @@ def _upload_read_limit(suffix: str) -> int:
         return package_limits()["max_total_bytes"] + 4 * 1024 * 1024
     except SkillPackageCoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+# Async upload endpoints must not run package parsing / signature
+# verification / install (file + DB + TS-core subprocess) on the
+# gateway loop: one slow package stalled every other request.
+# Bounded admission on a dedicated pool; full fails fast 503
+# retryable before touching disk/DB, and the slot is released
+# only when the worker thread truly ends (timeout/cancel of the
+# awaiting request cannot free it early or double-install).
+_SKILL_BLOCKING_LOCK = threading.Lock()
+_SKILL_BLOCKING_INFLIGHT = 0
+_SKILL_BLOCKING_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+
+
+def _max_skill_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_SKILL_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
+async def _run_skill_blocking(fn):
+    global _SKILL_BLOCKING_INFLIGHT, _SKILL_BLOCKING_POOL
+    with _SKILL_BLOCKING_LOCK:
+        if _max_skill_blocking_in_flight() <= _SKILL_BLOCKING_INFLIGHT:
+            raise HTTPException(status_code=503, detail={
+                "code": "skill_import_busy", "retryable": True,
+                "message": "技能包处理繁忙，稍后再试。"})
+        if _SKILL_BLOCKING_POOL is None:
+            _SKILL_BLOCKING_POOL = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=64,
+                    thread_name_prefix="jarvis-skill-blocking")
+        _SKILL_BLOCKING_INFLIGHT += 1
+        pool = _SKILL_BLOCKING_POOL
+
+    def _release(_future):
+        global _SKILL_BLOCKING_INFLIGHT
+        with _SKILL_BLOCKING_LOCK:
+            _SKILL_BLOCKING_INFLIGHT = max(
+                0, _SKILL_BLOCKING_INFLIGHT - 1)
+
+    future = pool.submit(fn)
+    future.add_done_callback(_release)
+    return await asyncio.wrap_future(future)
 
 
 #: 风险等级排序。``unknown`` 最高：无法核对时按最保守处理。
@@ -942,16 +993,20 @@ async def inspect_skill(
                 f"（收到「{filename or '未命名文件'}」）。"
             ),
         )
-    limit = _upload_read_limit(suffix)
+    limit = await _run_skill_blocking(lambda: _upload_read_limit(suffix))
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail=f"「{filename}」超过预览上限，已拒绝。")
     if not raw:
         raise HTTPException(status_code=400, detail="技能文件是空的。")
-    try:
-        return _inspect_skill_upload(filename, raw)
-    except SkillPackageError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _inspect_sync():
+        try:
+            return _inspect_skill_upload(filename, raw)
+        except SkillPackageError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return await _run_skill_blocking(_inspect_sync)
 
 
 def _share_signer():
@@ -982,64 +1037,69 @@ async def import_share_package(
     装后仍为「未启用」，脚本首跑仍需 Boss 单独授权（审批不绕过）；
     跨 Space、篡改、未受信签名者一律拒绝整包。
     """
-    require_visible_space_actor(context, space_id)
+    await _run_skill_blocking(
+        lambda: require_visible_space_actor(context, space_id))
     filename = (file.filename or "").strip()
     if not filename.lower().endswith(".zip"):
         raise HTTPException(status_code=415, detail="技能分享包只接受 .zip。")
-    limit = _upload_read_limit("zip")
+    limit = await _run_skill_blocking(lambda: _upload_read_limit("zip"))
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail="分享包超过安装上限，已拒绝。")
-    trusted = {signer_fingerprint(_share_signer().public_key())}
-    if trusted_fingerprint.strip():
-        trusted.add(trusted_fingerprint.strip().lower())
-    try:
-        verified = verify_share_package(
-            raw,
-            expected_space_id=space_id,
-            trusted_fingerprints=trusted,
-            max_total_bytes=package_limits(space_id)["max_total_bytes"],
-        )
-    except SkillShareError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except SkillPackageCoreError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    try:
-        with stage_upload(filename, verified.inner_zip, space_id) as staged:
-            spec = parse_upload(staged.manifest_name, staged.read_text())
-            signed_perms = list(
-                (verified.manifest.get("permission_manifest") or {}).get(
-                    "permissions") or [])
-            if sorted(spec.permissions) != sorted(signed_perms):
-                raise HTTPException(
-                    status_code=400,
-                    detail="分享包内技能声明的权限与签名清单不一致，拒绝导入。",
-                )
-            result = _install_parsed(
-                spec,
-                staged,
-                principal=principal,
-                origin=f"share:{filename}",
-                overwrite=False,
-                confirm_permissions=confirm_permissions,
+
+    def _import_share_sync():
+        trusted = {signer_fingerprint(_share_signer().public_key())}
+        if trusted_fingerprint.strip():
+            trusted.add(trusted_fingerprint.strip().lower())
+        try:
+            verified = verify_share_package(
+                raw,
+                expected_space_id=space_id,
+                trusted_fingerprints=trusted,
+                max_total_bytes=package_limits(space_id)["max_total_bytes"],
             )
-    except McpConfigDetected as exc:
-        raise HTTPException(status_code=415, detail=str(exc)) from exc
-    except SkillImportError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except SkillInstallError as exc:
-        raise HTTPException(
-            status_code=int(getattr(exc, "status", 400) or 400),
-            detail=str(exc),
-        ) from exc
-    result["share"] = {
-        "space_id": space_id,
-        "version": verified.manifest.get("version"),
-        "package_digest": verified.manifest.get("package_digest"),
-        "signer_fingerprint": verified.manifest["signer"]["fingerprint"],
-        "permission_manifest": verified.manifest.get("permission_manifest") or {},
-    }
-    return result
+        except SkillShareError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except SkillPackageCoreError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        try:
+            with stage_upload(filename, verified.inner_zip, space_id) as staged:
+                spec = parse_upload(staged.manifest_name, staged.read_text())
+                signed_perms = list(
+                    (verified.manifest.get("permission_manifest") or {}).get(
+                        "permissions") or [])
+                if sorted(spec.permissions) != sorted(signed_perms):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="分享包内技能声明的权限与签名清单不一致，拒绝导入。",
+                    )
+                result = _install_parsed(
+                    spec,
+                    staged,
+                    principal=principal,
+                    origin=f"share:{filename}",
+                    overwrite=False,
+                    confirm_permissions=confirm_permissions,
+                )
+        except McpConfigDetected as exc:
+            raise HTTPException(status_code=415, detail=str(exc)) from exc
+        except SkillImportError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except SkillInstallError as exc:
+            raise HTTPException(
+                status_code=int(getattr(exc, "status", 400) or 400),
+                detail=str(exc),
+            ) from exc
+        result["share"] = {
+            "space_id": space_id,
+            "version": verified.manifest.get("version"),
+            "package_digest": verified.manifest.get("package_digest"),
+            "signer_fingerprint": verified.manifest["signer"]["fingerprint"],
+            "permission_manifest": verified.manifest.get("permission_manifest") or {},
+        }
+        return result
+
+    return await _run_skill_blocking(_import_share_sync)
 
 
 @router.post("/import", status_code=201)
@@ -1068,7 +1128,7 @@ async def import_skill(
             ),
         )
 
-    limit = _upload_read_limit(suffix)
+    limit = await _run_skill_blocking(lambda: _upload_read_limit(suffix))
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(
@@ -1080,33 +1140,36 @@ async def import_skill(
         )
     if not raw:
         raise HTTPException(status_code=400, detail="技能文件是空的。")
-    _reject_share_package_via_plain_path(raw)
+    def _import_sync():
+        _reject_share_package_via_plain_path(raw)
 
-    try:
-        with stage_upload(filename, raw) as staged:
-            text = staged.read_text()
-            if suffix != "zip" and not text.strip():
-                raise HTTPException(status_code=400, detail="技能文件是空的。")
-            try:
-                spec = parse_upload(staged.manifest_name, text)
-            except McpConfigDetected as exc:
-                raise HTTPException(status_code=415, detail=str(exc)) from exc
-            except SkillImportError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            materialize = suffix == "zip" or bool((spec.runtime or {}).get("entrypoints"))
-            return _install_parsed(
-                spec,
-                staged if materialize else None,
-                principal=principal,
-                origin=filename,
-                overwrite=False,
-                confirm_permissions=confirm_permissions,
-            )
-    except SkillInstallError as exc:
-        raise HTTPException(
-            status_code=int(getattr(exc, "status", 400) or 400),
-            detail=str(exc),
-        ) from exc
+        try:
+            with stage_upload(filename, raw) as staged:
+                text = staged.read_text()
+                if suffix != "zip" and not text.strip():
+                    raise HTTPException(status_code=400, detail="技能文件是空的。")
+                try:
+                    spec = parse_upload(staged.manifest_name, text)
+                except McpConfigDetected as exc:
+                    raise HTTPException(status_code=415, detail=str(exc)) from exc
+                except SkillImportError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                materialize = suffix == "zip" or bool((spec.runtime or {}).get("entrypoints"))
+                return _install_parsed(
+                    spec,
+                    staged if materialize else None,
+                    principal=principal,
+                    origin=filename,
+                    overwrite=False,
+                    confirm_permissions=confirm_permissions,
+                )
+        except SkillInstallError as exc:
+            raise HTTPException(
+                status_code=int(getattr(exc, "status", 400) or 400),
+                detail=str(exc),
+            ) from exc
+
+    return await _run_skill_blocking(_import_sync)
 
 
 def _install_parsed(
@@ -2096,7 +2159,7 @@ async def upgrade_skill(
     失败时回滚到升级前的包目录 —— 不会留下"半新半旧"的技能。升级后包的哈希
     会变，之前"记住的授权"自动失效，第一次运行需要重新确认。
     """
-    record = _get_or_404(skill_id)
+    record = await _run_skill_blocking(lambda: _get_or_404(skill_id))
     filename = (file.filename or "").strip()
     suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if suffix not in ("zip", "md", "json"):
@@ -2104,101 +2167,104 @@ async def upgrade_skill(
             status_code=415,
             detail=f"升级只接受 .zip / .md / .json（收到「{filename or '未命名文件'}」）。",
         )
-    limit = _upload_read_limit(suffix)
+    limit = await _run_skill_blocking(lambda: _upload_read_limit(suffix))
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail=f"「{filename}」超过安装上限，已拒绝。")
-    _reject_share_package_via_plain_path(raw)
-    try:
-        with stage_upload(filename, raw) as staged:
-            try:
-                # V7 修复：原先传上传文件名（pkg.zip），parse_upload 按后缀
-                # 分派会把 zip 包误判为不支持格式——zip 升级此前实际不可用。
-                # 与 import 一致，传暂存区的清单名。
-                spec = parse_upload(staged.manifest_name, staged.read_text())
-            except McpConfigDetected as exc:
-                raise HTTPException(status_code=415, detail=str(exc)) from exc
-            except SkillImportError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            # V7：升级同样先核对新版依赖，并校验包名与技能一致（换错包不许装）。
-            if str(spec.name or "").casefold() != str(
-                record.get("name") or ""
-            ).casefold():
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        f"升级包的名字是「{spec.name}」，与技能「{record.get('name')}」"
-                        "不一致；升级只能换同一个技能的新版本。"
-                    ),
+    def _upgrade_sync():
+        _reject_share_package_via_plain_path(raw)
+        try:
+            with stage_upload(filename, raw) as staged:
+                try:
+                    # V7 修复：原先传上传文件名（pkg.zip），parse_upload 按后缀
+                    # 分派会把 zip 包误判为不支持格式——zip 升级此前实际不可用。
+                    # 与 import 一致，传暂存区的清单名。
+                    spec = parse_upload(staged.manifest_name, staged.read_text())
+                except McpConfigDetected as exc:
+                    raise HTTPException(status_code=415, detail=str(exc)) from exc
+                except SkillImportError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                # V7：升级同样先核对新版依赖，并校验包名与技能一致（换错包不许装）。
+                if str(spec.name or "").casefold() != str(
+                    record.get("name") or ""
+                ).casefold():
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"升级包的名字是「{spec.name}」，与技能「{record.get('name')}」"
+                            "不一致；升级只能换同一个技能的新版本。"
+                        ),
+                    )
+                dep_problems = dependency_problems(
+                    spec.dependencies, _store(), exclude_skill_id=skill_id
                 )
-            dep_problems = dependency_problems(
-                spec.dependencies, _store(), exclude_skill_id=skill_id
-            )
-            if dep_problems:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        "新版依赖未满足，已拒绝升级（旧版保持不变）："
-                        + "；".join(dep_problems)
-                    ),
-                )
-            perm_problems = approval_problems(
-                spec.permission_manifest, confirmed=confirm_permissions)
-            if perm_problems:
-                raise HTTPException(
-                    status_code=400,
-                    detail="；".join(perm_problems) + "（旧版保持不变）",
-                )
-            try:
-                enforce_skill_guard(
-                    spec, staged, confirm_permissions=confirm_permissions)
-            except SkillPackageError as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=str(exc) + "（旧版保持不变）",
-                ) from exc
-            entrypoints = list((spec.runtime or {}).get("entrypoints") or [])
-            staged.finalize(entrypoints)
-            install_dir = staged.commit(skill_id, overwrite=True)
-            SkillRuntime().save_package(
-                skill_id,
-                {
-                    "skill_id": skill_id,
-                    "install_dir": install_dir,
-                    "origin": filename,
-                    "format": spec.format,
-                    "package_hash": staged.package_hash,
-                    "files": staged.hashes,
-                    "runtime": {
-                        "limits": dict((spec.runtime or {}).get("limits") or {}),
-                        "entrypoints": entrypoints,
+                if dep_problems:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "新版依赖未满足，已拒绝升级（旧版保持不变）："
+                            + "；".join(dep_problems)
+                        ),
+                    )
+                perm_problems = approval_problems(
+                    spec.permission_manifest, confirmed=confirm_permissions)
+                if perm_problems:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="；".join(perm_problems) + "（旧版保持不变）",
+                    )
+                try:
+                    enforce_skill_guard(
+                        spec, staged, confirm_permissions=confirm_permissions)
+                except SkillPackageError as exc:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=str(exc) + "（旧版保持不变）",
+                    ) from exc
+                entrypoints = list((spec.runtime or {}).get("entrypoints") or [])
+                staged.finalize(entrypoints)
+                install_dir = staged.commit(skill_id, overwrite=True)
+                SkillRuntime().save_package(
+                    skill_id,
+                    {
+                        "skill_id": skill_id,
+                        "install_dir": install_dir,
+                        "origin": filename,
+                        "format": spec.format,
+                        "package_hash": staged.package_hash,
+                        "files": staged.hashes,
+                        "runtime": {
+                            "limits": dict((spec.runtime or {}).get("limits") or {}),
+                            "entrypoints": entrypoints,
+                        },
+                        "installed_at": record.get("updated_at") or record.get("created_at"),
                     },
-                    "installed_at": record.get("updated_at") or record.get("created_at"),
-                },
-            )
-            # V7：注册表里的版本/作者/依赖跟着新包走，否则列表显示旧版本。
-            _store().update_package_fields(
-                skill_id,
-                version=spec.version,
-                author=spec.author,
-                dependencies=spec.dependencies,
-                description=spec.description,
-                source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
-                category=spec.category,
-                declared_permissions=list(spec.permissions),
-                permission_manifest=dict(spec.permission_manifest or {}),
-            )
-    except SkillInstallError as exc:
-        raise HTTPException(
-            status_code=int(getattr(exc, "status", 400) or 400),
-            detail=str(exc),
-        ) from exc
-    logger.info("skills: upgraded %s from %s by %s", skill_id, filename, principal)
-    payload = _evaluate_current(_get_or_404(skill_id), principal)
-    payload["upgrade_note"] = (
-        "升级完成，包哈希已变化：之前记住的运行授权自动失效，下次运行需要重新确认。"
-    )
-    return payload
+                )
+                # V7：注册表里的版本/作者/依赖跟着新包走，否则列表显示旧版本。
+                _store().update_package_fields(
+                    skill_id,
+                    version=spec.version,
+                    author=spec.author,
+                    dependencies=spec.dependencies,
+                    description=spec.description,
+                    source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
+                    category=spec.category,
+                    declared_permissions=list(spec.permissions),
+                    permission_manifest=dict(spec.permission_manifest or {}),
+                )
+        except SkillInstallError as exc:
+            raise HTTPException(
+                status_code=int(getattr(exc, "status", 400) or 400),
+                detail=str(exc),
+            ) from exc
+        logger.info("skills: upgraded %s from %s by %s", skill_id, filename, principal)
+        payload = _evaluate_current(_get_or_404(skill_id), principal)
+        payload["upgrade_note"] = (
+            "升级完成，包哈希已变化：之前记住的运行授权自动失效，下次运行需要重新确认。"
+        )
+        return payload
+
+    return await _run_skill_blocking(_upgrade_sync)
 
 
 @router.post("/{skill_id}/run")
