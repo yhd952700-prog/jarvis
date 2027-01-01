@@ -536,3 +536,8 @@
 - 配套：pyproject mcp>=2,<3 + fastmcp-slim[client,server]==4.1.2
   已声明、oss-registry/NOTICE 已登记、前端入口 gateway
   /v1/mcp/* 已在。五条件：真装✓ 真跑△(待CI) 入口✓ 配套✓ CI△。
+- CI 终态：tools-verify run 53103300168 MCP 步 success
+  （官方 SDK initialize/tools-list 3 工具/calculate=14 PASS）；
+  整 run failure 仅 echarts face6 已知欠账。五条件：真装✓
+  真跑✓ 入口✓ 配套✓ CI△（本面步绿、整 run 红 echarts）。
+  仍不销账待 QG + 整绿。
