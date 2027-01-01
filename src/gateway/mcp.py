@@ -939,12 +939,33 @@ def build_router(
                     "result": outcome["result"]}
         from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
+        # 秘钥解析隔离（I/J v34，v33 discover 同类）：保险库
+        # 阻塞读此前在本 async 端点 loop 内同步执行，慢秘钥
+        # 堵住全部请求且挂死无界。走有界线程池+时限（配置
+        # timeout 钳 60s），满员 503 retryable 不碰外部
+        # server，超时/解析失败 403 fail-closed。
+        from src.common.mcp_value import mcp_timeout_or_none
+        from src.mcp_client.bridge import MCPServerBusyError, resolve_server_secrets_async
+
+        secret_budget = min(
+            mcp_timeout_or_none(cfg.get("timeout")) or 30.0, 60.0)
         try:
-            cfg = store.resolve_server_secrets(
-                cfg, space_id=payload.space_id)
+            cfg = await resolve_server_secrets_async(
+                cfg, space_id=payload.space_id,
+                timeout_s=secret_budget)
+        except MCPServerBusyError as exc:
+            _audit("mcp.external_call_busy", principal_id=owner,
+                   outcome="deny",
+                   details={"server": name, "tool": tool_name,
+                            "error": str(exc)},
+                   correlation_id="")
+            raise HTTPException(status_code=503, detail={
+                "code": "mcp_server_busy", "retryable": True,
+                "message": str(exc)}) from exc
         except Exception as exc:  # noqa: BLE001 - fail-closed 人话
             raise HTTPException(status_code=403, detail={
-                "code": "mcp_secret_unavailable", "message": str(exc)}) from exc
+                "code": "mcp_secret_unavailable",
+                "message": str(exc) or "秘钥解析超时"}) from exc
         adapter = MCPAdapter({name: MCPServerConfig.from_store_cfg(cfg)})
         from src.adapters.mcp.mcp_adapter import MCPVaultError
 

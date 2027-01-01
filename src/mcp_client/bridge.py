@@ -742,20 +742,34 @@ def _discover_release(name: str) -> None:
         _DISCOVER_INFLIGHT.pop(name, None)
 
 
-# discover 秘钥解析隔离（I/J v33）：resolve_server_secrets
-# 读保险库是阻塞同步调用，此前在 gateway loop 线程内直接
-# 执行——探针慢秘钥 1.2s 让整个 loop 心跳停摆 1.31s，
-# 全部请求陪堵，且秘钥阶段在 v31 总时限之外，0.2s 时限
-# 下仍 1.29s 成功返回、挂死保险库即无界等待。移专用有界
-# 线程池（同 v29 口径）：在途满员 fail-fast busy 不碰外部
-# server，槽位只在线程真正结束时释放，调用方超时/取消不
-# 提前放槽、挂死线程不无界堆积。
+# 秘钥解析隔离（I/J v33 discover，v34 网关直调读路径同类）：
+# resolve_server_secrets 读保险库是阻塞同步调用，此前在
+# gateway loop 线程内直接执行——探针慢秘钥 1.2s 让整个
+# loop 心跳停摆 1.31s（v34 直调路径复测 1.21s），全部请求
+# 陪堵，且秘钥阶段在总时限之外、挂死保险库即无界等待。
+# 移专用有界线程池（同 v29 口径）：在途满员 fail-fast busy
+# 不碰外部 server，槽位只在线程真正结束时释放，调用方
+# 超时/取消不提前放槽、挂死线程不无界堆积。async 入口
+# 一律走本函数，禁止在 loop 内同步调 store 解析。
 _DISCOVER_SECRET_POOL: concurrent.futures.ThreadPoolExecutor | None = None
 _DISCOVER_SECRET_INFLIGHT = 0
 
 
-async def _resolve_discover_secrets(
-        server_cfg: dict[str, Any]) -> dict[str, Any]:
+async def resolve_server_secrets_async(
+        server_cfg: dict[str, Any], *,
+        space_id: str | None = None,
+        timeout_s: float | None = None) -> dict[str, Any]:
+    """有界线程池内解析秘钥；timeout_s 给定时限内等待。
+
+    超时抛 TimeoutError（线程未结束槽位不释放），外层真
+    取消以 CancelledError 传播不折成超时，解析错误原样
+    上抛 fail-closed，满员 MCPServerBusyError 不碰外部。
+    """
+    judged = None
+    if timeout_s is not None:
+        judged = mcp_timeout_or_none(timeout_s)
+        if judged is None:
+            raise ValueError("MCP 秘钥解析 timeout 必须是有限正秒数。")
     global _DISCOVER_SECRET_POOL, _DISCOVER_SECRET_INFLIGHT
     from .store import resolve_server_secrets
 
@@ -783,9 +797,12 @@ async def _resolve_discover_secrets(
     # 放弃等待，线程未结束槽位不释放（挂 asyncio 包装
     # future 会在取消瞬间误放槽）。
     concurrent_future = pool.submit(
-        resolve_server_secrets, server_cfg)
+        resolve_server_secrets, server_cfg, space_id=space_id)
     concurrent_future.add_done_callback(_release)
-    return await asyncio.wrap_future(concurrent_future)
+    wrapped = asyncio.wrap_future(concurrent_future)
+    if judged is None:
+        return await wrapped
+    return await asyncio.wait_for(wrapped, timeout=judged)
 
 
 async def discover_server(server_cfg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -815,8 +832,8 @@ async def _discover_admitted(server_cfg: dict[str, Any],
     loop = asyncio.get_running_loop()
     deadline = loop.time() + budget
     try:
-        cfg = await asyncio.wait_for(
-            _resolve_discover_secrets(server_cfg), timeout=budget)
+        cfg = await resolve_server_secrets_async(
+            server_cfg, timeout_s=budget)
     except TimeoutError as exc:
         raise RuntimeError(
             f"MCP server「{name}」工具发现超时"
