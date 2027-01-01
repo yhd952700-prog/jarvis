@@ -30,8 +30,12 @@ def test_every_sqlalchemy_engine_site_uses_single_entry():
     found = set()
     for base in ("src", "alembic"):
         for p in (ROOT / base).rglob("*.py"):
-            if re.search(r"\bcreate_engine\s*\(", p.read_text(
-                    errors="ignore")):
+            # SQLAlchemy shapes only: bare/_alias/sqlalchemy. receiver.
+            # Other receivers (Presidio NlpEngineProvider.create_engine,
+            # spaCy NLP engine) are not DB engines -- census false hit
+            # 2026-12-31, root-caused in database-93ee37a67ef8 drill.
+            if re.search(r"(?<![\w.])(?:sqlalchemy\.|_)?create_engine\s*\(",
+                         p.read_text(errors="ignore")):
                 found.add(str(p.relative_to(ROOT)))
     assert found <= set(ENGINE_SITES), sorted(found - set(ENGINE_SITES))
 
