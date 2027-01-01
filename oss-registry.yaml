@@ -3420,7 +3420,10 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 7.47.0，传递依赖。
+    action: >-
+      保持传递-only（2027-01-01 矛盾雷裁定）：锁内 7.91.0，仅
+      cua-core/graphiti-core/mem0ai 传递依赖，src 零 import、
+      从不作权威；删须先删父包。
 
   - name: py-key-value-aio
     import_name: py_key_value_aio

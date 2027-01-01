@@ -4,21 +4,21 @@
 逐面换开源队列以本表为准：1类先装，2类逐家核许可证+真用得上+真跑后装，3类不装，4类找替代/学设计。
 装=五条件全过才销账（真装/真跑/前端入口/配套同批/推恢复分支CI绿），本表只是队列不是已装数。
 
-## 1 赢家优先装（含二选一候选，真跑定一后落选转第3类）：63家
+## 1 赢家优先装（含二选一候选，真跑定一后落选转第3类）：64家
 
-altair, authentik, biome, cdp-use, chartjs, chrome-devtools-mcp, codegraph, context7, crawl4ai, deepeval, docling, duckdb, ecc, echarts, esbuild, faststream, funasr, github-mcp, gitleaks, google-workspace-cli, graphify, graphiti, gstack, hindsight, infisical, kafka-python, keycloak, langfuse, langgraph, litellm, livekit-agents, llama.cpp, markitdown, mattpocock-skills, mem0, minio, nats-py, netbird, ollama, oxc, pika, pipecat, playwright-mcp, polars, ponytail, prometheus, promptfoo, qdrant, r3f, rclone, restic, rolldown, ruff, scrapling, sherpa-onnx, tauri, temporal, threejs, trivy, ty, uv, vite, whisper-cpp
+altair, authentik, biome, cdp-use, chartjs, chrome-devtools-mcp, codegraph, context7, crawl4ai, deepeval, docling, duckdb, ecc, echarts, esbuild, faststream, funasr, github-mcp, gitleaks, google-workspace-cli, graphify, graphiti, gstack, hindsight, infisical, kafka-python, keycloak, langfuse, langgraph, litellm, livekit-agents, llama.cpp, markitdown, mattpocock-skills, mem0, minio, nats-py, netbird, ollama, opik, oxc, pika, pipecat, playwright-mcp, polars, ponytail, prometheus, promptfoo, qdrant, r3f, rclone, restic, rolldown, ruff, scrapling, sherpa-onnx, tauri, temporal, threejs, trivy, ty, uv, vite, whisper-cpp
 
-## 2 功能不重复、真用得上也装（Hughes追加；装前逐家核许可证+真跑，不核不装）：103家
+## 2 功能不重复、真用得上也装（Hughes追加；装前逐家核许可证+真跑，不核不装）：104家
 
-a2ui, ag-ui, aiofiles, anarlog, argon2-cffi, assistant-ui, astral, astryx, babel, base58, brotli, caddy, caveman, cbor2, cloudflare/security-audit-skill, conductor, cron-descriptor, deepdiff, distro, dnspython, e2b, emoji, excalidraw, faker, fast-depends, filetype, flashtext, fonttools, ftfy, geographiclib, geopy, glom, google/skills, hijridate, holidays, home-assistant, horizon, hot-skills-fourteen, humanize, hyperframes, inflect, intervaltree, jaconv, jellyfish, jieba, jmespath, jsonpatch, langcodes, last30days, leaflet, loguru, lz4, mermaid, miniskydive, msgpack, narwhals, natsort, networkx, obsidian-skills, open-code-review, or-tools, pansalegrand, parse, pathvalidate, pendulum, phonenumbers, pint, py3langid, pycryptodome, pygments, pyinstrument, pymongo, pypinyin, python-barcode, python-ulid, pytimeparse, rapidfuzz, ruamel.yaml, send2trash, slugify, snappy, snowballstemmer, sortedcontainers, spec-kit, sqids, sqlparse, stitch-skills, striprtf, superset, tabulate, textual, thinkflowlab, tinycss2, tldextract, tqdm, uniseg, uptime-kuma, utm, watchdog, webcolors, xmltodict, xxhash, zstandard
+a2ui, ag-ui, aiofiles, anarlog, argon2-cffi, assistant-ui, astral, astryx, babel, base58, brotli, caddy, caveman, cbor2, cloudflare/security-audit-skill, conductor, cron-descriptor, cua, deepdiff, distro, dnspython, e2b, emoji, excalidraw, faker, fast-depends, filetype, flashtext, fonttools, ftfy, geographiclib, geopy, glom, google/skills, hijridate, holidays, home-assistant, horizon, hot-skills-fourteen, humanize, hyperframes, inflect, intervaltree, jaconv, jellyfish, jieba, jmespath, jsonpatch, langcodes, last30days, leaflet, loguru, lz4, mermaid, miniskydive, msgpack, narwhals, natsort, networkx, obsidian-skills, open-code-review, or-tools, pansalegrand, parse, pathvalidate, pendulum, phonenumbers, pint, py3langid, pycryptodome, pygments, pyinstrument, pymongo, pypinyin, python-barcode, python-ulid, pytimeparse, rapidfuzz, ruamel.yaml, send2trash, slugify, snappy, snowballstemmer, sortedcontainers, spec-kit, sqids, sqlparse, stitch-skills, striprtf, superset, tabulate, textual, thinkflowlab, tinycss2, tldextract, tqdm, uniseg, uptime-kuma, utm, watchdog, webcolors, xmltodict, xxhash, zstandard
 
-## 3 功能重复落选不装（只学设计/抽零件）：110家
+## 3 功能重复落选不装（只学设计/抽零件）：109家
 
-agent-browser, agent-reach, agent-s, agent-zero, agentscope, agno, airflow, antigravity, anythingllm, babylon, botark, browser-use, cc-switch, celery, chainlit, chroma, claude-code, claude-mem, codebase-memory, codex, codync, cognee, copilotkit, corsair, crewai, d3, deepagents, deepseek-harness, deno, dify, ds-bot, dsh-im, easyocr, ego-lite, electron, faiss, flutter, freefall, godot, goose, grok-bot, haystack, hermes, huginn, jan, kestra, lancedb, langbot, librechat, llamaindex, lobehub, lucene, mastra, matplotlib, mempalace, milvus, msgspec, muse, node-red, nuphos, obscura, omniroute, open-webui, openai-agents, openbot, openclaw, opencli, opencode, openhands, openmausbot, opensearch, openworker, opik, orca, paddleocr, paperclip, pgvector, playcanvas, plotly, posthog, ragflow, rakazo, rea, react-native, rocketchat, ruflo, schedule, scikit-learn, selenium, shapely, solr, stagehand, suparagent, surya, t3code, taskiq, tesseract, umami, umi-ocr, understand-anything, unstructured, vercel-ai-sdk, vespa, vllm, wails, weaviate, wechat-bot, xerj, xiaozhi-esp32, zulip
+agent-browser, agent-reach, agent-s, agent-zero, agentscope, agno, airflow, antigravity, anythingllm, babylon, botark, browser-use, cc-switch, celery, chainlit, chroma, claude-code, claude-mem, codebase-memory, codex, codync, cognee, copilotkit, corsair, crewai, d3, deepagents, deepseek-harness, deno, dify, ds-bot, dsh-im, easyocr, ego-lite, electron, faiss, flutter, freefall, godot, goose, grok-bot, haystack, hermes, huginn, jan, kestra, lancedb, langbot, librechat, llamaindex, lobehub, lucene, mastra, matplotlib, mempalace, milvus, msgspec, muse, node-red, nuphos, obscura, omniroute, open-webui, openai-agents, openbot, openclaw, opencli, opencode, openhands, openmausbot, opensearch, openworker, orca, paddleocr, paperclip, pgvector, playcanvas, plotly, posthog, ragflow, rakazo, rea, react-native, rocketchat, ruflo, schedule, scikit-learn, selenium, shapely, solr, stagehand, suparagent, surya, t3code, taskiq, tesseract, umami, umi-ocr, understand-anything, unstructured, vercel-ai-sdk, vespa, vllm, wails, weaviate, wechat-bot, xerj, xiaozhi-esp32, zulip
 
-## 4 受限找替代/学设计（不拿代码，问授权最后）：22家
+## 4 受限找替代/学设计（不拿代码，问授权最后）：21家
 
-bun, cherry-studio, comfyui, companyos, context-mode, cua, dramatiq, dsh-go, elasticsearch, firecrawl, gitnexus, karpathy-skills, lightpanda, meilisearch, mineru, openviking, phoenix, rtk, skyvern, syncthing, typesense, world-monitor
+bun, cherry-studio, comfyui, companyos, context-mode, dramatiq, dsh-go, elasticsearch, firecrawl, gitnexus, karpathy-skills, lightpanda, meilisearch, mineru, openviking, phoenix, rtk, skyvern, syncthing, typesense, world-monitor
 
 口径：2类含巡逻真装小库与功能面不重复者；未知/待核家装前先核许可证与贴合，核不过转3/4类并登记，不报假数。
 
@@ -26,3 +26,11 @@ bun, cherry-studio, comfyui, companyos, context-mode, cua, dramatiq, dsh-go, ela
 
 外部新漏148家（1类30/2类40/3类46/4类32）+ 已声明未入台账268包名，台账扩为714条；
 许可证允许直接入装载队列整套用，受限32家找替代/学设计；锁内传递191家只登记。
+
+## 矛盾雷裁定（2027-01-01，SBOM配套线，714台账逐条裁定）
+
+补扫登记四雷逐条实查裁定，合计仍298、互斥不变，守卫 tests/test_sbom_contradiction_mines.py 钉死：
+- opik 3类→1类：Apache-2.0 已装且为 LLM 评估本地启发式指标唯一权威（src/evaluation/llm_eval.py，遥测硬关、无服务端）；promptfoo 是断言套件面，不同面不重复。
+- cua 4类→2类：trycua/cua 实为 MIT 非受限；cua-computer 可选 extra，单出口 cua_status 从不 import computer。
+- posthog 留3类：从不作权威、src 零 import；仅 cua-core/graphiti-core/mem0ai 传递依赖入锁，删须先删父包，登记传递-only。
+- openclaw 留3类：MIT 零件适配已 NOTICE 归属 + shipped:false 状态预置，不作第二网关权威。
