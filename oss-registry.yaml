@@ -866,6 +866,13 @@ components:
       src/common/nats_url.py 解析服务器地址只解析不连接，
       入口 text-tools nats-url-check；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。
+      2027-01-01 SBOM 赢家批次5 整套官方用法：nats-py
+      connect/subscribe/publish/request-reply + JetStream
+      stream/publish/pull/fetch/ack 真跑 Actions
+      storage-messaging-verify，NATS server Apache-2.0
+      官方镜像 nats:2.15.4-alpine 精确 tag 仅作临时
+      fixture 不随包；生产集群/TLS/auth NOT_VERIFIED，
+      消息权威仍 LocalScheduler + SQLite outbox。
   - name: faststream
     import_name: faststream
     license: Apache-2.0
@@ -912,6 +919,13 @@ components:
       check_bucket_name 校验端点/桶只校验不连接，入口
       text-tools minio-endpoint-check；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。
+      2027-01-01 SBOM 赢家批次5 许可证裁定：minio-py
+      客户端 Apache-2.0 整套官方用法真跑（bucket/object
+      全操作 + presigned），MinIO server AGPL-3.0 且上游
+      已归档冻结，受限永不拿不随包不作 fixture；S3 服务
+      端 POC 用 Apache-2.0 SeaweedFS 4.57 官方镜像仅作
+      Actions 临时 fixture，生产 S3 服务端选型待 Hughes
+      宿主裁定 NOT_VERIFIED。
   - name: argon2-cffi
     import_name: argon2
     license: MIT

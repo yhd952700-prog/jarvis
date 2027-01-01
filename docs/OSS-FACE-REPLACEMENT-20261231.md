@@ -1150,3 +1150,38 @@
   NOT_VERIFIED。
 - 五条件：真装✓ 真跑△（POC 终态待）入口✓
   配套✓ CI△。不销账，QG 独立验收欠。
+
+## 存储/消息面（2027-01-01，SBOM赢家批次5，不销账）
+- 许可证先行裁定：minio-py 7.2.20 客户端 SDK
+  Apache-2.0（wheel LICENSE 2026-12-30 巡逻9 实读）
+  整套官方用法直接用，S3 对象存储唯一权威，单出口
+  src/common/minio_endpoint.py；MinIO server
+  AGPL-3.0 且上游已归档冻结（社区版仅源码、无安全
+  修复），受限永不拿、不随包、不作 CI fixture，
+  只学设计。S3 服务端替代走 Apache-2.0 路线
+  （SeaweedFS/RustFS/云 S3），生产选型待 Hughes
+  宿主裁定。nats-py 2.17.0 客户端与 NATS server
+  均 Apache-2.0，客户端唯一权威单出口
+  src/common/nats_url.py；Jarvis 消息权威仍
+  LocalScheduler + SQLite outbox，不冒充生产接线。
+- 删自研 0 行（如实）：无自研 S3 客户端/消息客户端
+  可删；endpoint/url 判定层保留。
+- 入口：text-tools minio-endpoint-check +
+  nats-url-check Hughes 点得到（只校验不连接、
+  不回显凭证）。
+- 配套同批：NOTICE/oss-registry（AGPL 裁定入册）/
+  SBOM（两包 purl 在册，无新 shipped 依赖不 regen）/
+  守卫 tests/test_storage_messaging_face.py/面台账/
+  哈希闭包 packaging/ci-storage-messaging-poc-
+  requirements.txt（uv universal，共享依赖钉 shipped
+  版本）。
+- 真跑：storage-messaging-verify Actions POC 已备
+  （minio bucket/object 全操作 + presigned 对
+  SeaweedFS 4.57 Apache-2.0 官方镜像临时 fixture；
+  nats-py pub/sub + request/reply + JetStream
+  stream/publish/pull/fetch/ack 对 nats:2.15.4-alpine
+  官方镜像 -js）；终态待回填。真云 S3 账号/真用户
+  对象、生产 NATS 集群/TLS/auth、生产 S3 服务端
+  选型 NOT_VERIFIED。
+- 五条件：真装✓ 真跑△（POC 终态待）入口✓
+  配套✓ CI△。不销账，QG 独立验收欠。

@@ -1,0 +1,51 @@
+name: storage-messaging-verify
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/storage-messaging-verify.yml"
+      - "scripts/storage_messaging_poc.py"
+      - "src/common/minio_endpoint.py"
+      - "src/common/nats_url.py"
+      - "tests/test_storage_messaging_face.py"
+      - "packaging/ci-storage-messaging-poc-requirements.txt"
+  pull_request:
+    paths:
+      - ".github/workflows/storage-messaging-verify.yml"
+      - "scripts/storage_messaging_poc.py"
+      - "src/common/minio_endpoint.py"
+      - "src/common/nats_url.py"
+      - "tests/test_storage_messaging_face.py"
+      - "packaging/ci-storage-messaging-poc-requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storage-messaging:
+    name: storage-messaging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Heavy precheck (disk, docker, python, memory)
+        run: |
+          df -h .
+          docker --version
+          python3 --version
+          free -h
+
+      - name: Storage/messaging POC (minio + nats-py whole official usage)
+        run: |
+          python3 -m pip install --quiet --require-hashes -r packaging/ci-storage-messaging-poc-requirements.txt
+          python3 scripts/storage_messaging_poc.py

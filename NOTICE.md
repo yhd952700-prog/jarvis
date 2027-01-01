@@ -1316,7 +1316,10 @@ for `src/common/kafka_bootstrap.py`, used unmodified as a
 library; declared in pyproject.toml.
 nats-py (Apache-2.0, 2.17.0): NATS server URL parsing for
 `src/common/nats_url.py`, used unmodified as a library;
-declared in pyproject.toml.
+declared in pyproject.toml. SBOM winner batch 5 (2027-01-01)
+exercises the whole official client usage (pub/sub,
+request/reply, JetStream) in Actions against the Apache-2.0
+NATS server official image as an ephemeral fixture only.
 faststream (Apache-2.0, 0.7.9) with fast-depends (MIT,
 Copyright (c) 2025 Pastukhov Nikita, 3.1.0): typed message
 framework / AsyncAPI generation for
@@ -1326,7 +1329,11 @@ minio (Apache-2.0, 7.2.20) with argon2-cffi (MIT, 25.1.0),
 argon2-cffi-bindings (MIT, 26.2.0) and pycryptodome
 (BSD-2-Clause/public domain, 4.8.1): S3 endpoint/bucket
 validation for `src/common/minio_endpoint.py`, used
-unmodified as a library; declared in pyproject.toml.
+unmodified as a library; declared in pyproject.toml. This is
+the Apache-2.0 client SDK only: the MinIO server is AGPL-3.0
+(archived upstream) and is never taken or bundled; SBOM
+winner batch 5 (2027-01-01) runs the whole official client
+usage in Actions against an Apache-2.0 SeaweedFS S3 fixture.
 Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
 fake test-data generation for `src/common/fake_data.py`, used
 unmodified as a library; declared in pyproject.toml.
