@@ -913,3 +913,11 @@
   prompt NOT_VERIFIED）入口△（status 字段，无生产调用方）
   配套✓ CI△。剩余：pi-verify 终态、权威裁定、前端真入口、
   QG 独立验收。不销账。
+- CI 终态：pi-verify run 53125563038 success（首轮即绿，
+  npm 整装 @earendil-works/pi-coding-agent@1.11.0
+  --ignore-scripts added 121 packages，pi --version 1.11.0、
+  --help 模式面、RPC get_state success messageCount=0，
+  PASS；model prompt 与工具执行 NOT_VERIFIED 无 live key）。
+  五条件更新：真装✓ 真跑✓（CLI/RPC 面）入口△ 配套✓
+  CI△（本 workflow 绿，整仓 CI 终态另计）。不销账待权威
+  裁定 + 前端真入口 + QG 独立验收。
