@@ -167,7 +167,7 @@ def _valid_ipv4(value: object) -> Optional[str]:
     return tailscale_ipv4_or_none(value)
 
 
-def _tailscale_ip_from_cli(timeout: float = 10.0) -> List[str]:
+def _tailscale_ip_from_cli(timeout: float = 30.0) -> List[str]:
     """跑 ``tailscale ip``（只读），返回其中的 IPv4 地址列表。
 
     有界捕获/判定归 remote_value 唯一权威；未安装、未登录、超时、

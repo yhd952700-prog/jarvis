@@ -109,7 +109,7 @@ def test_skill_package_uninstall_container_id_bounded():
 
 def test_selfupgrade_uninstall_garbage_path_bounded():
     from src.selfupgrade import install as su
-    from src.selfupgrade.paths import UnsafeTargetError
+    UnsafeTargetError = su.paths.UnsafeTargetError
     for bad in (["x"], None, 123, {"token": "SECRET"}):
         with pytest.raises(UnsafeTargetError) as ei:
             su.uninstall(bad)  # type: ignore[arg-type]

@@ -95,7 +95,9 @@ def test_new_workflows_non_blocking_sha_pinned_least_privilege():
         jobs = workflow.get("jobs") or {}
         assert jobs, name
         for job_name, job in jobs.items():
-            if (name, job_name) == ("supply-chain-audit.yml", "cargo-check"):
+            if name == "supply-chain-audit.yml" and (
+                        job_name == "cargo-check"
+                        or job_name.endswith("-sdk-check")):
                 # Compile check, not a findings baseline: gates for
                 # real (workflow header); a32 aligned this guard.
                 assert job.get("continue-on-error") is not True

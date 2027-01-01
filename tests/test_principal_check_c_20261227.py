@@ -13,10 +13,10 @@ def key_store(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_KEY_LIMITS_DB", str(tmp_path / "k.db"))
     import src.common.sqlite_no_mmap as nm
 
-    monkeypatch.setattr(nm, "apply_no_mmap", lambda conn: conn)
+    monkeypatch.setattr(nm, "apply_no_mmap", lambda conn, **kw: conn)
     import src.ai.key_limits as kl
 
-    monkeypatch.setattr(kl, "apply_no_mmap", lambda conn: conn, raising=False)
+    monkeypatch.setattr(kl, "apply_no_mmap", lambda conn, **kw: conn, raising=False)
     return kl.KeyLimitStore()
 
 

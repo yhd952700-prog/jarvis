@@ -248,10 +248,16 @@ def api_env(tmp_path, monkeypatch):
     from src.kernels.identity import get_identity_manager
     from src.workbench.store import _reset_workbench_store
 
+    # Unique accounts: the identity manager is process-global, so
+    # reusing boss/alice/dave inherits suspension/epoch state from
+    # earlier shard tests and the fresh token reads AUTH_TOKEN_INVALID.
+    import uuid
+    suffix = uuid.uuid4().hex[:8]
+    names = {n: f"{n}-{suffix}" for n in ("boss", "alice", "bob", "dave")}
     manager = get_identity_manager()
-    manager.register_root_account("boss", permissions={"*"})
+    manager.register_root_account(names["boss"], permissions={"*"})
     for name in ("alice", "bob", "dave"):
-        manager.register_self_service_account(name)
+        manager.register_self_service_account(names[name])
     monkeypatch.setenv("JARVIS_COMPANY_SPACE_DB",
                        str(tmp_path / "company_space.db"))
     monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "workbench.db"))
@@ -261,9 +267,9 @@ def api_env(tmp_path, monkeypatch):
     _reset_workbench_store()
     reset_task_ledger_instances()
     store = get_company_space_store()
-    a = store.create_company("公司A", "alice")
+    a = store.create_company("公司A", names["alice"])
     yield {"client": TestClient(get_app()), "store": store,
-           "a": a["space_id"]}
+           "a": a["space_id"], "names": names}
     reset_task_ledger_instances()
 
 
@@ -282,36 +288,37 @@ def test_patch_priority_cross_space_negative(api_env):
     ledger = get_task_ledger()
     ledger.sync_goal({
         "goal_id": "task-a1", "natural_language": "甲公司任务",
-        "state": "pending", "owner_account_id": "dave",
+        "state": "pending", "owner_account_id": api_env["names"]["dave"],
         "space_id": api_env["a"], "tasks": [], "priority": "low",
         "created_at": NOW,
     })
     c = api_env["client"]
     # dave 是 owner 但非甲 Space 成员：改优先级 404 零副作用。
     r = c.patch("/v1/tasks/task-a1/priority",
-                json={"priority": "critical"}, headers=_auth("dave"))
+                json={"priority": "critical"}, headers=_auth(api_env["names"]["dave"]))
     assert r.status_code == 404, r.text
     assert ledger.get_task("task-a1")["priority"] == "low"
     # 批量 set_priority 同样 not_found 零副作用。
     r = c.post("/v1/tasks/batch", json={
         "action": "set_priority", "task_ids": ["task-a1"],
-        "priority": "critical"}, headers=_auth("dave"))
+        "priority": "critical"}, headers=_auth(api_env["names"]["dave"]))
     assert r.status_code == 200, r.text
     assert r.json()["results"][0]["status"] == "not_found"
     assert ledger.get_task("task-a1")["priority"] == "low"
     # 正对照：入 Space 后可改；非法档位 400 不落盘。
-    api_env["store"].add_member(api_env["a"], "dave", "member", actor="alice")
+    api_env["store"].add_member(api_env["a"], api_env["names"]["dave"], "member",
+               actor=api_env["names"]["alice"])
     r = c.patch("/v1/tasks/task-a1/priority",
-                json={"priority": "urgent"}, headers=_auth("dave"))
+                json={"priority": "urgent"}, headers=_auth(api_env["names"]["dave"]))
     assert r.status_code == 200, r.text
     assert r.json()["task"]["priority"] == "critical"
     r = c.patch("/v1/tasks/task-a1/priority",
-                json={"priority": "bogus"}, headers=_auth("dave"))
+                json={"priority": "bogus"}, headers=_auth(api_env["names"]["dave"]))
     assert r.status_code == 400, r.text
     assert ledger.get_task("task-a1")["priority"] == "critical"
     # 列表 priority 过滤 + 调度序可达。
     r = c.get("/v1/tasks?priority=critical&sort_by=priority",
-              headers=_auth("dave"))
+              headers=_auth(api_env["names"]["dave"]))
     assert r.status_code == 200 and "task-a1" in r.text, r.text
 
 

@@ -189,7 +189,16 @@ def _judged_entries(manifest, errcls):
         try:
             rel = safe_relpath(rel_text)
         except PackageValidationError:
-            raise errcls("数据备份条目路径非法，拒绝使用") from None
+            # Protected legacy entries (e.g. mobile_access/devices.json)
+            # are skipped on restore and never written back; the archive
+            # label judgement refuses that known path, so accept only a
+            # plain relative protected path here (no traversal/absolute).
+            parts = rel_text.replace("\\", "/").split("/")
+            if not is_protected_state_file(rel_text) or any(
+                    part in ("", ".", "..") or ":" in part
+                    for part in parts):
+                raise errcls("数据备份条目路径非法，拒绝使用") from None
+            rel = "/".join(parts)
         if (kind, rel) in seen:
             raise errcls("数据备份条目重复，拒绝使用")
         seen.add((kind, rel))
@@ -489,7 +498,12 @@ def backup_data(
         if _is_under(source, skipped):
             continue
         rel = source.relative_to(data_dir).as_posix()
-        safe_relpath(rel)
+        # Excluded files are never packaged, so judge exclusion before
+        # archive-path labelling (mobile_access/devices.json is a known
+        # protected path the label judgement refuses).
+        if not _is_runtime_state_path(rel) \
+                and not is_protected_state_file(rel):
+            safe_relpath(rel)
         if _is_runtime_state_path(rel):
             # 运行期目录/锁文件由正在运行的进程独占打开，读它会 Permission
             # denied；它们也不是用户数据。SQLite 主库仍走 VACUUM INTO 快照，
@@ -522,7 +536,9 @@ def backup_data(
             rel = source.resolve().relative_to(app_root.resolve()).as_posix()
         except ValueError as exc:
             raise RollbackError(f"附加状态文件不在应用目录内：{source}") from exc
-        safe_relpath(rel)
+        if not _is_runtime_state_path(rel) \
+                and not is_protected_state_file(rel):
+            safe_relpath(rel)
         if _is_runtime_state_path(rel):
             excluded_runtime += 1
             continue

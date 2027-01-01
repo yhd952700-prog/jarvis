@@ -69,8 +69,8 @@ def test_conflict_crdt_clock_shapes():
 
 def test_envelope_json_entity_shapes():
     assert sv.envelope_parts({"v": 1, "pub": SECRET, "ct": "AAAA"}, 1) is None
-    assert sv.envelope_parts({"v": 1, "pub": "pubkey", "ct": "AAAA"}, 1) \
-        == ("pubkey", "AAAA")
+    assert sv.envelope_parts({"v": 1, "pub": "cHVia2V5", "ct": "AAAA"}, 1) \
+        == ("cHVia2V5", "AAAA")
     assert sv.json_shape_ok({"x": float("nan")}) is False
     assert sv.json_shape_ok({"x": [1, "a", None]}) is True
     deep = cur = []

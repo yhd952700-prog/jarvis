@@ -112,7 +112,8 @@ def topic_segment(part: str) -> bool:
     words = part.split("_")
     if len(words) < 4:
         return False
-    if not any(word in _TOPIC_LABEL_WORDS for word in words[1:]):
+    if not any(word.rstrip("0123456789") in _TOPIC_LABEL_WORDS
+               for word in words[1:]):
         return False
     for word in words:
         stem = word.rstrip("0123456789")
