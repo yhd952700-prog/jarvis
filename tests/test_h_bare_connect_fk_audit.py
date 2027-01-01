@@ -39,7 +39,14 @@ seed writer) -- 10 calls, total 17; the sole remaining
 forensic-probe, forensics_evidence_store_pollution, stays bare by
 disposition: its evidence contract is NEVER imports src/*, so
 importing the connection entry would break the contract for zero
-gain on a throwaway byte-copy. Any new
+gain on a throwaway byte-copy; after
+database-5c1ee2677767 migrated the bench scripts' non-ceiling faces
+(backup_scale_bench readonly db_facts probe, session_scale_baseline
+seed writer + index-stats probe) -- 3 calls, total 14; the two
+remaining bench faces stay bare by disposition: bench_audit_chain's
+raw-batch ceiling and measure_coldstart_fsync's raw journal/
+synchronous matrix are raw-ceiling measurements whose bare-sqlite
+shape is the measurement definition itself. Any new
 file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
@@ -49,7 +56,9 @@ Categories (authority for staying bare):
   stdlib entry mirroring the same pragmas inline.
 - drill-exemption: deliberate short-timeout lock contention (chaos).
 - acceptance/bench/verify/drill: throwaway or snapshot DBs created by
-  the script itself; no live-store dual-write.
+  the script itself; no live-store dual-write. Bench sole remainders
+  after batch 8: bench_audit_chain + measure_coldstart_fsync
+  (raw-ceiling measurement definitions, pinned in source).
 - forensic-probe: read-only/immutable/copy-first inspection of a live
   DB; never writes the source. Sole remainder after batch 7:
   forensics_evidence_store_pollution (NEVER-imports-src contract).
@@ -81,8 +90,6 @@ BARE_CONNECT_REGISTRY = {
     "src/common/sqlite_no_mmap.py": (1, "entry-body"),
     "src/reliability/chaos_drill.py": (2, "drill-exemption"),
     "scripts/autonomous_scheduler.py": (1, "entry-body"),
-    "scripts/acceptance/backup_scale_bench.py": (1, "bench"),
-    "scripts/acceptance/session_scale_baseline.py": (2, "bench"),
     "scripts/bench_audit_chain.py": (1, "bench"),
     "scripts/forensics_evidence_store_pollution.py": (1, "forensic-probe"),
     "scripts/measure_coldstart_fsync.py": (1, "bench"),
@@ -126,7 +133,7 @@ def test_bare_connect_census_exactly_registered():
     harness = (ROOT / "scripts/acceptance/backup_migration_e2e.py").read_text()
     assert '"sitecustomize.py"' in harness
     assert "_sqlite3.connect = connect" in harness
-    assert sum(expected.values()) == 17
+    assert sum(expected.values()) == 14
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
@@ -177,8 +184,24 @@ def test_bare_connect_census_exactly_registered():
     # contract, pinned below), db_migration_drill WAL face,
     # upgrade_drill cross-tree, bench/session_scale/backup_scale
     # WAL faces.
+    # Batch 8 (database-5c1ee2677767): bench scripts -- backup_scale
+    # readonly db_facts probe (mode=ro reads a hot WAL; retry loop and
+    # 15s patience preserved, missing DB never created), session_scale
+    # seed writer (single transaction + synchronous=NORMAL preserved;
+    # transient WAL seed accelerator dropped, the real store/gateway
+    # serve journal DELETE and the gated numbers are HTTP p95s, not
+    # seed_ms; conversation_turns has no FK) + readonly index-stats
+    # probe (wal_checkpoint dropped: no WAL to fold, and checkpoint on
+    # a mode=ro WAL connection raises disk I/O error, verified);
+    # 3 calls migrated, 17 -> 14. Deliberately not migrated:
+    # bench_audit_chain raw-batch ceiling (bare DELETE/FULL defaults
+    # define the ceiling; entry NORMAL would inflate it) and
+    # measure_coldstart_fsync raw journal/synchronous matrix
+    # (PERSIST/TRUNCATE faces cannot ride the DELETE-forcing entry),
+    # both disposition-pinned below; db_migration_drill WAL face,
+    # upgrade_drill cross-tree, forensics never-imports-src.
     assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "bench": 4, "forensic-probe": 1,
+                    "bench": 2, "forensic-probe": 1,
                     "drill": 2}, cats
     assert "verify" not in cats
     assert "acceptance" not in cats
@@ -1070,3 +1093,206 @@ def test_batch7_forensic_probe_faces_real_db(tmp_path):
     assert "[total events] 1" in proc.stdout
     assert "FORENSICS COMPLETE" in proc.stdout
     assert digest(frozen) == frozen_before
+
+
+def test_batch8_bench_faces_real_db(tmp_path):
+    # database-5c1ee2677767: bench scripts on real DBs --
+    # backup_scale readonly db_facts (counts, hashes untouched,
+    # missing DB never created, hot WAL readable), session_scale
+    # seed writer + readonly index stats against the real
+    # ConversationStore schema; raw-ceiling dispositions pinned and
+    # truly run (bench_raw_batch rows, coldstart raw matrix).
+    import ast
+    import hashlib
+    import json
+    import os
+    import sys
+    import time
+    from typing import Any, Dict, List, Optional, Tuple
+
+    from src.common.sqlite_connection import (
+        connect_sqlite,
+        connect_sqlite_readonly,
+    )
+
+    def digest(p):
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    def extract(rel, names, ns):
+        source = (ROOT / rel).read_text()
+        tree = ast.parse(source)
+        funcs = [n for n in tree.body
+                 if isinstance(n, ast.FunctionDef) and n.name in names]
+        assert {n.name for n in funcs} == set(names), rel
+        exec(compile(ast.Module(body=funcs, type_ignores=[]),
+                     rel, "exec"), ns)
+        return source
+
+    # backup_scale_bench: extracted real functions (module import
+    # would pull psutil + the whole backup e2e harness).
+    ns = {"Path": pathlib.Path, "Dict": Dict, "Any": Any,
+          "Optional": Optional, "json": json, "sqlite3": sqlite3,
+          "time": time,
+          "connect_sqlite_readonly": connect_sqlite_readonly}
+    source = extract("scripts/acceptance/backup_scale_bench.py",
+                     {"_connect_with_retry", "db_facts"}, ns)
+    assert len(_CONNECT_RE.findall(source)) == 0
+    data = tmp_path / "data"
+    (data / "workspace").mkdir(parents=True)
+    (data / "data").mkdir()
+    (data / "workspace" / "jarvis_employees.json").write_text(
+        json.dumps({"employees": {"jarvis-default": {}, "e1": {}}}))
+    seed_specs = [
+        (data / "workspace" / "account_memory.sqlite3",
+         "CREATE TABLE account_memory_entries (owner TEXT)",
+         [("root1",), ("root1",), ("alice",)]),
+        (data / "data" / "knowledge_vectors.sqlite3",
+         "CREATE TABLE knowledge_vectors (metadata TEXT)",
+         [(json.dumps({"owner_account_id": "root1",
+                       "document_id": "d1"}),),
+          (json.dumps({"owner_account_id": "root1",
+                       "document_id": "d1"}),),
+          (json.dumps({"owner_account_id": "alice",
+                       "document_id": "d2"}),)]),
+        (data / "conversation_store.db",
+         "CREATE TABLE conversation_turns (id INTEGER)",
+         [(1,), (2,), (3,), (4,)]),
+    ]
+    for path, ddl, rows in seed_specs:
+        c = connect_sqlite(str(path))
+        try:
+            c.execute(ddl)
+            c.executemany(
+                f"INSERT INTO {ddl.split()[2]} VALUES (?)", rows)
+            c.commit()
+        finally:
+            c.close()
+    hashes = {str(p): digest(p) for p, _, _ in seed_specs}
+    facts = ns["db_facts"](data)
+    assert facts["employees"] == 1 and facts["employees_all"] == 2
+    assert facts["memory"] == {"root1": 2, "alice": 1}
+    assert facts["knowledge"] == {"root1": 1, "alice": 1}
+    assert facts["knowledge_chunks"] == 3
+    assert facts["conversations"] == 4
+    assert {str(p): digest(p) for p, _, _ in seed_specs} == hashes
+    # Missing DB: readonly entry never creates it; retry exhausts loud.
+    missing = tmp_path / "missing.db"
+    with pytest.raises(RuntimeError):
+        ns["_connect_with_retry"](missing, attempts=2)
+    assert not missing.exists()
+    # Hot WAL (writer still open, committed row only in -wal): the
+    # readonly probe reads it, exactly the just-stopped-gateway shape.
+    hot = tmp_path / "hot.db"
+    writer = sqlite3.connect(str(hot))
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE t (x INTEGER)")
+        writer.execute("INSERT INTO t VALUES (42)")
+        writer.commit()
+        assert pathlib.Path(str(hot) + "-wal").exists()
+        conn = ns["_connect_with_retry"](hot, attempts=2)
+        try:
+            assert conn.execute("SELECT x FROM t").fetchone()[0] == 42
+            with pytest.raises(sqlite3.Error):
+                conn.execute("INSERT INTO t VALUES (43)")
+        finally:
+            conn.close()
+    finally:
+        writer.close()
+
+    # session_scale_baseline: extracted _seed/_index_stats against
+    # the real ConversationStore schema (import inside _seed).
+    session_source = (ROOT / "scripts/acceptance/"
+                      "session_scale_baseline.py").read_text()
+    assert len(_CONNECT_RE.findall(session_source)) == 0
+    topics = None
+    for node in ast.parse(session_source).body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "TOPICS"
+                for t in node.targets):
+            topics = ast.literal_eval(node.value)
+    assert topics
+    ns2 = {"os": os, "time": time, "sqlite3": sqlite3,
+           "Dict": Dict, "Any": Any, "List": List, "Tuple": Tuple,
+           "Optional": Optional, "TOPICS": topics,
+           "connect_sqlite": connect_sqlite,
+           "connect_sqlite_readonly": connect_sqlite_readonly}
+    extract("scripts/acceptance/session_scale_baseline.py",
+            {"_seed", "_index_stats"}, ns2)
+    conv_db = tmp_path / "conversation.db"
+    seed = ns2["_seed"](str(conv_db), "root1", 3, 4)
+    assert seed["rows"] == 12 and seed["sessions"] == 3
+    assert seed["db_bytes"] == conv_db.stat().st_size
+    assert "idx_conv_principal" in seed["indexes"]
+    conn = connect_sqlite_readonly(conv_db)
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM conversation_turns").fetchone()[0] == 12
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert str(mode).lower() == "delete"  # store shape, not WAL
+    finally:
+        conn.close()
+    assert not pathlib.Path(str(conv_db) + "-wal").exists()
+    stats = ns2["_index_stats"](str(conv_db))
+    assert stats["db_bytes"] == conv_db.stat().st_size
+    assert stats["index_bytes"] is None or stats["index_bytes"] >= 0
+
+    # bench_audit_chain disposition: pinned bare, raw ceiling truly
+    # run (extracted; module import would pull the audit kernel).
+    bench_source = (ROOT / "scripts/bench_audit_chain.py").read_text()
+    assert "Deliberately bare (census batch 8 disposition" in bench_source
+    assert len(_CONNECT_RE.findall(bench_source)) == 1
+    ns3 = {"sqlite3": sqlite3, "time": time}
+    extract("scripts/bench_audit_chain.py", {"bench_raw_batch"}, ns3)
+    raw_db = tmp_path / "raw.db"
+    eps = ns3["bench_raw_batch"](str(raw_db), 200, batch=50)
+    assert eps > 0
+    conn = connect_sqlite_readonly(raw_db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 200
+        # Bare defaults define the ceiling: DELETE + synchronous FULL.
+        assert str(conn.execute(
+            "PRAGMA journal_mode").fetchone()[0]).lower() == "delete"
+    finally:
+        conn.close()
+    bare = sqlite3.connect(str(raw_db))
+    try:
+        assert bare.execute("PRAGMA synchronous").fetchone()[0] == 2
+    finally:
+        bare.close()
+
+    # measure_coldstart_fsync disposition: pinned bare, raw matrix
+    # truly run via audit_bench with tiny n (stdlib-only module).
+    cold_source = (ROOT / "scripts/"
+                   "measure_coldstart_fsync.py").read_text()
+    assert "Deliberately bare (census batch 8 disposition" in cold_source
+    assert len(_CONNECT_RE.findall(cold_source)) == 1
+    assert '"PERSIST", "FULL"' in cold_source
+    assert '"TRUNCATE", "FULL"' in cold_source
+    spec = importlib.util.spec_from_file_location(
+        "measure_coldstart_fsync_b8",
+        ROOT / "scripts/measure_coldstart_fsync.py")
+    cold = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = cold
+    spec.loader.exec_module(cold)
+    cwd_before = os.getcwd()
+    env_before = {k: os.environ.get(k)
+                  for k in ("AUDIT_DB_PATH", "JARVIS_DATA_DIR")}
+    try:
+        result = cold.audit_bench(tmp_path / "cold", 3)
+    finally:
+        os.chdir(cwd_before)
+        for key, value in env_before.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    assert result["verify_ok"] is True
+    # 3 single appends + 20 threads x 5 concurrent appends.
+    assert result["verify_count"] == 103
+    assert result["concurrent_errors"] == []
+    assert set(result["raw_sqlite_delete"]) == {
+        "DELETE/FULL", "DELETE/NORMAL",
+        "PERSIST/FULL", "TRUNCATE/FULL"}
+    for dist in result["raw_sqlite_delete"].values():
+        assert dist["n"] == 3 and dist["p50_ms"] >= 0

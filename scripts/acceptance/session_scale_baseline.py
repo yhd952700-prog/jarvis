@@ -45,6 +45,19 @@ from scripts.acceptance.account_tree_e2e import (  # noqa: E402
     request,
 )
 
+# Sole connection entry (H census batch 8): the seed writer and the
+# index-stats probe go through src.common.sqlite_connection. Seeding
+# keeps its single-transaction + synchronous=NORMAL shape; the old
+# transient journal_mode=WAL seed accelerator is dropped -- the real
+# ConversationStore (and the gateway after it) runs journal DELETE,
+# so seeding in WAL only to checkpoint and switch back measured a
+# shape production never serves. The gated numbers are the HTTP
+# p95s after seeding, not seed_ms.
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite,
+    connect_sqlite_readonly,
+)
+
 SLOW_THRESHOLD_MS = 2000.0
 SEARCH_ROUNDS = 10
 PAGE_ROUNDS = 5
@@ -101,9 +114,12 @@ def _seed(db_path: str, principal: str, sessions: int, turns: int) -> Dict[str, 
 
     # 先用真实 store 建表建索引，避免压测脚本自己复制 schema 走样。
     ConversationStore(db_path)
-    connection = sqlite3.connect(db_path, timeout=60)
-    connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA synchronous=NORMAL")
+    # Writer entry (batch 8): journal DELETE (the store's own shape),
+    # synchronous=NORMAL exactly as before, FK on (conversation_turns
+    # carries no FK), same 60s lock patience.
+    connection = connect_sqlite(
+        db_path, timeout=60, busy_timeout_ms=60000,
+        synchronous="NORMAL")
     rows: List[Tuple[str, int, str, str, float]] = []
     base_ts = time.time() - sessions * turns
     for s in range(sessions):
@@ -125,7 +141,8 @@ def _seed(db_path: str, principal: str, sessions: int, turns: int) -> Dict[str, 
     )
     connection.commit()
     elapsed_ms = (time.perf_counter() - started) * 1000
-    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    # No wal_checkpoint: journal is DELETE, the main file is complete
+    # at commit (checkpoint was only folding the old transient WAL).
     totals = connection.execute(
         "SELECT COUNT(*), COUNT(DISTINCT principal_id) FROM conversation_turns"
     ).fetchone()
@@ -157,7 +174,13 @@ def _build_index(db_path: str) -> Dict[str, Any]:
 
 def _index_stats(db_path: str) -> Dict[str, Any]:
     """FTS 索引体积（dbstat 按表名前缀统计页大小）。"""
-    connection = sqlite3.connect(db_path, timeout=60)
+    # Readonly entry (batch 8), same 60s lock patience. No
+    # wal_checkpoint(TRUNCATE): seed + store run journal DELETE, so
+    # there is no WAL to fold into the main file before sizing it
+    # (and a checkpoint on a mode=ro WAL connection raises disk I/O
+    # error -- verified -- so it cannot ride the readonly entry).
+    connection = connect_sqlite_readonly(
+        db_path, timeout=60, busy_timeout_ms=60000)
     try:
         pages = connection.execute(
             "SELECT COALESCE(SUM(pgsize), 0) FROM dbstat "
@@ -166,7 +189,6 @@ def _index_stats(db_path: str) -> Dict[str, Any]:
         index_bytes: Optional[int] = int(pages)
     except sqlite3.Error:
         index_bytes = None
-    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     total_bytes = os.path.getsize(db_path)
     connection.close()
     return {"index_bytes": index_bytes, "db_bytes": total_bytes}

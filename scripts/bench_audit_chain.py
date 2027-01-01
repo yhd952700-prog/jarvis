@@ -61,6 +61,15 @@ def bench_per_event_commit(store: AuditStore, n: int) -> float:
 
 def bench_raw_batch(db_path: str, n: int, batch: int = 5000) -> float:
     """Theoretical single-writer ceiling: bulk INSERT in transactions."""
+    # Deliberately bare (census batch 8 disposition): this face IS the
+    # raw-ceiling measurement -- bare sqlite3 defaults (journal
+    # DELETE, synchronous=FULL) define the ceiling the production
+    # per-event path is compared against. Routing it through the sole
+    # connection entry would either inflate the ceiling (entry
+    # default synchronous=NORMAL) or stop being raw (FK/mmap/busy
+    # discipline the ceiling definition excludes), so the single bare
+    # connect stays registered as bench in
+    # tests/test_h_bare_connect_fk_audit.py.
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.execute(
         "CREATE TABLE IF NOT EXISTS t("

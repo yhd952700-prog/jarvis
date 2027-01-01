@@ -38,6 +38,12 @@ import backup_migration_e2e as e2e  # noqa: E402
 
 REPO = e2e.REPO
 
+# Sole connection entry (H census batch 8): db_facts reads the stopped
+# gateway's stores read-only (mode=ro + query_only) as the second,
+# product-independent evidence; it never opens them writer-capable and
+# never creates a missing DB. e2e already put REPO on sys.path.
+from src.common.sqlite_connection import connect_sqlite_readonly  # noqa: E402
+
 PASSPHRASE = "scale-passphrase-2026"
 ROOT_PASSWORD = "rootpass123"
 MEMBER_PASSWORDS = {"member1": "memberpass123", "member2": "member2pass123"}
@@ -405,13 +411,21 @@ def seed_bulk(data_dir: Path) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 def _connect_with_retry(path: Path, attempts: int = 6) -> sqlite3.Connection:
+    # Readonly entry (batch 8): same 15s lock patience as the old bare
+    # connect, retry loop unchanged for a just-stopped gateway whose
+    # WAL/-shm may still be settling (a mode=ro open reads a hot WAL
+    # fine; verified). A failed probe closes before the next attempt.
     last_error: Optional[Exception] = None
     for attempt in range(attempts):
+        connection = None
         try:
-            connection = sqlite3.connect(str(path), timeout=15)
+            connection = connect_sqlite_readonly(
+                path, timeout=15, busy_timeout_ms=15000)
             connection.execute("SELECT 1").fetchone()
             return connection
         except sqlite3.Error as exc:  # 刚停掉的网关 WAL 需要恢复
+            if connection is not None:
+                connection.close()
             last_error = exc
             time.sleep(0.6 * (attempt + 1))
     raise RuntimeError(f"cannot open {path}: {last_error}")

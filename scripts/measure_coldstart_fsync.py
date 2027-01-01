@@ -106,6 +106,15 @@ def audit_bench(work: Path, n: int) -> dict:
             q = Path(str(p) + suffix)
             if q.exists():
                 q.unlink()
+        # Deliberately bare (census batch 8 disposition): this loop is
+        # the raw journal/synchronous matrix (DELETE/PERSIST/TRUNCATE x
+        # FULL/NORMAL) sizing the journal create/delete + directory-
+        # sync share against the AuditStore numbers above. The sole
+        # connection entry forces journal DELETE, so PERSIST/TRUNCATE
+        # faces cannot ride it, and overriding its pragmas afterwards
+        # would be theatre, not discipline. The single bare connect
+        # stays registered as bench in
+        # tests/test_h_bare_connect_fk_audit.py.
         c = sqlite3.connect(str(p))
         c.execute(f"PRAGMA journal_mode={journal}")
         c.execute(f"PRAGMA synchronous={sync}")
