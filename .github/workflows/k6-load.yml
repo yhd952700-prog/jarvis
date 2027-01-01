@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/k6-load.yml"
       - "scripts/load/k6-health-smoke.js"
+      - "src/gateway/health.py"
   # ci-watch batch pushes the recovery branch; that push is the
   # final-verification trigger, so the load run rides the batch.
   push:
@@ -19,6 +20,7 @@ on:
     paths:
       - ".github/workflows/k6-load.yml"
       - "scripts/load/k6-health-smoke.js"
+      - "src/gateway/health.py"
   workflow_dispatch:
 
 permissions:

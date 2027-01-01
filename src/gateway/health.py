@@ -157,6 +157,28 @@ def warm_probe_pool(count: int = 4) -> int:
         # CB3 新池同口径预建：刷新/控制首请求也不在事件循环上建线程。
         _warm_pool(_REFRESH_POOL, _REFRESH_POOL._max_workers)
         _warm_pool(_CONTROL_POOL, _CONTROL_POOL._max_workers)
+        # 快照预填：liveness 是纯内存 peek（见 liveness_probe），
+        # 启动即在刷新池单飞采样三类快照，首个 health 请求不必
+        # 等刷新、也不必报 unknown；刷新失败各自退避如实降级。
+        _prefill = []
+        for _refresh in (_provider_snapshot_for_probe,
+                         _dependency_snapshot_for_probe,
+                         _build_info_snapshot_for_probe):
+            try:
+                _prefill.append(_REFRESH_POOL.submit(_refresh))
+            except RuntimeError:  # 池已关（进程收尾）
+                logger.debug("探针快照预填提交失败（刷新池已关闭）")
+        # 有界等待预填落地（并行、总预算探针超时）：非 lazy 启动
+        # 在 lifespan 内同步预热，首个 health 即有真实快照；
+        # lazy 启动本函数在后台线程跑，等待不堵事件循环。超时
+        # 不阻断启动，快照如实 unknown/stale，刷新继续后台跑。
+        _deadline = time.time() + _PROBE_TIMEOUT_SECONDS
+        for _future in _prefill:
+            try:
+                _future.result(
+                    timeout=max(0.0, _deadline - time.time()))
+            except Exception:  # noqa: BLE001 - 预填失败不阻断启动
+                logger.debug("探针快照预填未在预算内落地", exc_info=True)
         return len(getattr(_PROBE_POOL, "_threads", ())) or workers
     except Exception:  # pragma: no cover - 预热失败不影响服务
         logger.warning("探针线程池预热失败（不影响启动）", exc_info=True)
@@ -276,6 +298,34 @@ def _provider_snapshot_for_probe() -> Dict[str, Any]:
         _provider_snapshot_at = time.time()
         _provider_refresh_in_flight = False
         return dict(_provider_snapshot)
+
+
+def _provider_snapshot_peek() -> tuple:
+    """liveness 用：纯内存读 provider 快照 + 过期触发刷新池刷新。
+
+    k6-load #5 实证（20 VU、p95 900ms>500ms）：liveness 此前每
+    请求顺序 await 三次刷新池任务（provider/依赖/构建），哪怕
+    快照新鲜也要在 3 worker 的刷新池后排队，20 并发即自排队
+    饱和。peek 与 ready 的依赖 peek 同口径：只读内存、过期时
+    单飞触发后台刷新、下一轮可见新值；未知如实回 unknown，
+    绝不在请求路径上等刷新池。
+    """
+    with _provider_snapshot_lock:
+        current = snapshot_dict(_provider_snapshot)
+        judged_age = snapshot_age(_provider_snapshot_at, time.time())
+        age = round(judged_age, 1) if judged_age is not None else None
+        needs_refresh = (
+            not current or age is None or age > _PROVIDER_SNAPSHOT_TTL
+        ) and not in_flight(_provider_refresh_in_flight)
+    if needs_refresh:
+        try:
+            _REFRESH_POOL.submit(_provider_snapshot_for_probe)
+        except RuntimeError:  # 池已关（进程收尾）：如实回旧值
+            logger.debug("provider 快照刷新触发失败（刷新池已关闭）")
+    if not current:
+        current = {"type": "unknown", "mode": "unknown",
+                   "simulated": False}
+    return current, age
 
 
 # ---------------------------------------------------------------------------
@@ -512,23 +562,15 @@ async def liveness_probe(request: Request) -> JSONResponse:
     """
     trace_id = request.headers.get("X-Trace-ID", "unknown")
 
+    # 纯内存 peek（k6-load #5 根因修复）：此前每请求顺序 await
+    # 三次刷新池任务，新鲜快照也要排队，20 并发自饱和 p95
+    # 900ms。peek 只读内存、过期单飞触发后台刷新（启动时
+    # warm_probe_pool 已预填），请求路径零池等待。
     try:
-        ai_provider = await _run_refresh(
-            _provider_snapshot_for_probe, timeout=0.5)
-    except ProbeTimeout:
-        with _provider_snapshot_lock:
-            ai_provider = (
-                dict(_provider_snapshot)
-                if _provider_snapshot
-                else {"type": "unknown", "mode": "unknown", "simulated": False}
-            )
+        ai_provider, snapshot_age = _provider_snapshot_peek()
     except Exception:  # pragma: no cover - 探针失败不改变存活判定
         ai_provider = {"type": "unknown", "mode": "unknown", "simulated": False}
-
-    with _provider_snapshot_lock:
-        snapshot_age = (
-            round(time.time() - _provider_snapshot_at, 1) if _provider_snapshot_at else None
-        )
+        snapshot_age = None
     ai_provider = _decorate_ai_provider(ai_provider)
     ai_provider["snapshot_age_seconds"] = snapshot_age
 
@@ -540,9 +582,7 @@ async def liveness_probe(request: Request) -> JSONResponse:
     # degraded+unknown，不伪造 healthy。
     try:
         dependency_check, dependency_stale, dependency_age = \
-            await _run_refresh(
-                _dependency_snapshot_for_probe,
-                timeout=_PROBE_TIMEOUT_SECONDS)
+            _dependency_snapshot_peek()
     except Exception:  # noqa: BLE001 - 探针失败不改变存活判定
         dependency_check, dependency_stale, dependency_age = \
             _dependency_snapshot_memory()
@@ -553,8 +593,7 @@ async def liveness_probe(request: Request) -> JSONResponse:
     # 构建信息同理（dual247 判定 IPC，连缓存命中也要打 IPC）：读快照，
     # 未知时 commit/build_time 为 None 如实报，不在事件循环上等 IPC。
     try:
-        build_snapshot = await _run_refresh(
-            _build_info_snapshot_for_probe, timeout=0.5)
+        build_snapshot = _build_info_snapshot_peek()
     except Exception:  # noqa: BLE001 - 探针失败不改变存活判定
         build_snapshot = _build_info_snapshot_memory()
 
@@ -2290,6 +2329,15 @@ def _readiness_payload_sync(
     return response_data, status_code
 
 
+#: ready 采集单飞合并（k6-load #5）：20 并发 ready 此前各跑一遍
+#: 全量采集（密钥/审计/身份/磁盘……）挤 4 worker 探针池排队，
+#: p95 900ms。并发调用方共享同一次在途采集（同 app 状态键），
+#: 采集完成即失效、下一轮重新真采集——不是 TTL 缓存，不报旧
+#: 就绪态；trace_id 逐请求回填，不串话。
+_readiness_inflight: Dict[Any, Any] = {}
+_readiness_inflight_lock = threading.Lock()
+
+
 @health_router.get("/ready", include_in_schema=False)
 async def readiness_probe(request: Request) -> JSONResponse:
     """就绪探针：采集在探针线程池里跑，超时快速返回 503（中文原因）。"""
@@ -2317,23 +2365,46 @@ async def readiness_probe(request: Request) -> JSONResponse:
     except Exception:  # pragma: no cover - 非网关请求对象（直接调用）
         scheduler_wired = False
 
+    # 单飞键：同一 app 状态的并发 ready 共享一次采集；状态对象
+    # 不同（多 app/单测直调）不合并，避免串话。
+    _key = (
+        id(scheduler_host), id(scheduler_boot_thread), scheduler_wired,
+        scheduler_start_deadline, scheduler_start_timeout_s,
+        id(kernel_report), kernel_wired,
+    )
+    with _readiness_inflight_lock:
+        _task = _readiness_inflight.get(_key)
+        if _task is None or _task.done():
+            _task = asyncio.ensure_future(_run_probe(
+                lambda: _readiness_payload_sync(
+                    trace_id,
+                    scheduler_host=scheduler_host,
+                    scheduler_boot_thread=scheduler_boot_thread,
+                    scheduler_wired=scheduler_wired,
+                    scheduler_start_deadline=scheduler_start_deadline,
+                    scheduler_start_timeout_s=scheduler_start_timeout_s,
+                    kernel_report=kernel_report,
+                    kernel_wired=kernel_wired,
+                )
+            ))
+            _readiness_inflight[_key] = _task
+
+            def _clear(done, _k=_key):
+                with _readiness_inflight_lock:
+                    if _readiness_inflight.get(_k) is done:
+                        del _readiness_inflight[_k]
+
+            _task.add_done_callback(_clear)
     try:
-        response_data, status_code = await _run_probe(
-            lambda: _readiness_payload_sync(
-                trace_id,
-                scheduler_host=scheduler_host,
-                scheduler_boot_thread=scheduler_boot_thread,
-                scheduler_wired=scheduler_wired,
-                scheduler_start_deadline=scheduler_start_deadline,
-                scheduler_start_timeout_s=scheduler_start_timeout_s,
-                kernel_report=kernel_report,
-                kernel_wired=kernel_wired,
-            )
-        )
+        response_data, status_code = await asyncio.shield(_task)
     except ProbeTimeout as exc:
         return _busy_response("就绪检查", trace_id, str(exc))
     except Exception as exc:  # pragma: no cover - 采集自身出错也必须如实报
         return _busy_response("就绪检查", trace_id, f"{type(exc).__name__}: {exc}")
+    # 共享采集的 trace_id 是首个调用方的：逐请求回填自己的。
+    if isinstance(response_data, dict) \
+            and response_data.get("trace_id") != trace_id:
+        response_data = {**response_data, "trace_id": trace_id}
     return JSONResponse(content=response_data, status_code=status_code)
 
 

@@ -682,11 +682,21 @@ class TestProbeIsolation:
                 "blocks_readiness": True,
             }],
         )
-        response = client.get("/v1/health")
-        assert response.status_code == 200, response.text
-        body = response.json()
-        assert body["status"] == "degraded"
-        assert body["dependencies"]["status"] == "degraded"
+        # liveness 纯内存 peek（k6-load #5）：首请求触发后台单飞
+        # 刷新并如实 degraded（unknown 或已列明），刷新落地后
+        # 缺失逐项列明——最终可见，不在请求路径上等刷新池。
+        import time
+
+        body = None
+        for _ in range(50):
+            response = client.get("/v1/health")
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["status"] == "degraded"
+            assert body["dependencies"]["status"] == "degraded"
+            if body["dependencies"]["missing"]:
+                break
+            time.sleep(0.1)
         assert [m["package"] for m in body["dependencies"]["missing"]] == [
             "pycasbin"]
         assert "pycasbin" in body["user_message"]
