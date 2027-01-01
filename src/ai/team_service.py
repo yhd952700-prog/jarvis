@@ -720,10 +720,15 @@ class TeamService:
         correlation_id: str, timeout: float,
         outcome_box: Dict[str, Any],
     ) -> str:
-        """TeamOrchestrator runner：队员执行（超时/连接失败重试 1 次）。
+        """TeamOrchestrator runner：队员执行（连接失败重试 1 次）。
 
         成功把 Agent.execute 的 outcome 放进 outcome_box 并返回结果文本；
         失败抛 RuntimeError(原因)，终态落账由 _finalize_delegated 做。
+        超时不重试（v49）：join 超时只放弃等待、线程杀不掉仍在跑，
+        此刻重试即同一队员并发双跑（副作用双份），且旧代码把 RUNNING
+        改写 BUSY 正好绕过 execute 的生命周期门。超时直接记失败，
+        队员状态留给在途线程自己收尾（COMPLETED/FAILED），收尾前
+        _acquire_member 不会再挑中他。
         """
         store = self._store
 
@@ -758,17 +763,14 @@ class TeamService:
             worker_thread.start()
             worker_thread.join(timeout=timeout)
             if worker_thread.is_alive():
-                # 超时：第一次超时重试 1 次，第二次超时才记失败；后台调用
-                # 晚归时终态守卫会拦住改写。
+                # 超时不重试（v49）：线程仍在跑，重试 = 同队员双跑；
+                # 也不改写 target.status——RUNNING 是在途线程的，
+                # 改 BUSY 会绕过 execute 生命周期门、改 FAILED 会让
+                # 晚归收尾与新派活竞写。状态由在途线程自己落终态。
                 last_error = (
                     f"执行超过 {int(timeout)} 秒，已停止等待"
                     "（后台如仍在跑，结果不再采用）"
                 )
-                if attempt == 1:
-                    target.status = AgentStatus.BUSY
-                    _record_retry(f"第 1 次执行超时，重试 1 次（{last_error}）")
-                    continue
-                target.status = AgentStatus.FAILED
                 break
             if outcome.get("status") == "completed":
                 outcome_box.update(outcome)
