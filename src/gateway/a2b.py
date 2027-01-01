@@ -865,6 +865,46 @@ def _log_operation(kind: str, label: str, attempt: int, ok: bool, detail: str) -
         logger.warning("a2b op log failed", exc_info=True)
 
 
+#: I/J v56: process-wide admission for reliable-operation workers.
+#: Every attempt used to spawn a fresh one-worker pool and a timeout
+#: only abandoned the wait, so repeated timeouts against a hung
+#: shell/computer operation accumulated hung threads without limit
+#: (probe: 6 timed-out calls = 6 hung workers still running).  A slot
+#: is taken before the attempt starts and released only when the
+#: worker future truly ends, so a timed-out attempt keeps occupying
+#: its slot until the operation actually returns; full admission
+#: fails fast retryable instead of spawning another thread.
+_reliable_op_inflight_count = 0
+_RELIABLE_OP_INFLIGHT_LOCK = threading.Lock()
+_RELIABLE_OP_MAX_IN_FLIGHT_DEFAULT = 32
+
+
+def _reliable_op_max_in_flight() -> int:
+    raw = os.environ.get("JARVIS_RELIABLE_OP_MAX_IN_FLIGHT", "")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _RELIABLE_OP_MAX_IN_FLIGHT_DEFAULT
+    return max(1, min(1024, value))
+
+
+def _acquire_reliable_op_slot() -> bool:
+    global _reliable_op_inflight_count
+    cap = _reliable_op_max_in_flight()
+    with _RELIABLE_OP_INFLIGHT_LOCK:
+        if _reliable_op_inflight_count >= cap:
+            return False
+        _reliable_op_inflight_count += 1
+        return True
+
+
+def _release_reliable_op_slot(_future: Any = None) -> None:
+    global _reliable_op_inflight_count
+    with _RELIABLE_OP_INFLIGHT_LOCK:
+        _reliable_op_inflight_count = max(
+            0, _reliable_op_inflight_count - 1)
+
+
 def run_reliable_operation(
     kind: str,
     label: str,
@@ -916,10 +956,34 @@ def run_reliable_operation(
     attempts_made = 0
     timed_out = False
     for attempt in range(1, attempts + 1):
+        if not _acquire_reliable_op_slot():
+            # Full admission (incl. timed-out workers still running):
+            # fail fast without touching fn -- spawning another
+            # thread is exactly the accumulation being capped.
+            busy_error = "操作并发已满（在途操作含已超时未返回的）"
+            _log_operation(kind, label, attempt, False, busy_error)
+            return {"ok": False, "attempts": attempts_made,
+                    "error": busy_error, "timed_out": timed_out,
+                    "busy": True, "retryable": True,
+                    "code": "reliable_op_busy",
+                    "message": "现在同时跑的操作太多了，请稍后重试。",
+                    "hint": "先检查目标状态，确认没做成再重试。"
+                    if timed_out else "稍等片刻再重试一次。"}
         attempts_made = attempt
-        pool = ThreadPoolExecutor(max_workers=1)
         try:
-            future = pool.submit(fn)
+            pool = ThreadPoolExecutor(max_workers=1)
+        except BaseException:
+            _release_reliable_op_slot()
+            raise
+        try:
+            try:
+                future = pool.submit(fn)
+            except BaseException:
+                _release_reliable_op_slot()
+                raise
+            # Slot frees only when the worker truly ends: a caller
+            # timeout abandons the wait, not the operation.
+            future.add_done_callback(_release_reliable_op_slot)
             result = future.result(timeout=timeout)
             _log_operation(kind, label, attempt, True, "成功。")
             return {"ok": True, "attempts": attempt, "result": result,
