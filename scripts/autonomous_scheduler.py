@@ -157,6 +157,10 @@ SEED = [
      "Migration chain single head, upgrade/downgrade round-trip loses no rows",
      "Chain proof + round-trip counts/hash evidence, guards pass",
      "replenish"),
+    ("database", "Schema drift gate ORM vs alembic head consistency", 1, "light",
+     "ORM metadata and migration head schema agree, no silent drift",
+     "Drift census zero or registered exceptions, guard tests pass",
+     "replenish"),
 ]
 
 
