@@ -441,3 +441,22 @@ def test_gitleaks_trivy_official_pins_consistent():
     pre = (REPO_ROOT / ".pre-commit-config.yaml").read_text()
     assert "https://github.com/gitleaks/gitleaks" in pre
     assert "rev: v8.30.1" in pre
+
+
+def test_gitleaks_trivy_pins_no_drift_anywhere():
+    # QG P1:配套 surfaces must move with the pin -- count occurrences
+    # and check NOTICE/registry/cluster51, not just substring presence.
+    trivy = ("aquasec/trivy:0.77.0@sha256:"
+             "6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36")
+    ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text()
+    cicd = (REPO_ROOT / ".github/workflows/ci-cd.yml").read_text()
+    assert ci.count(trivy) == 2 and cicd.count(trivy) == 1
+    for rel in ("NOTICE.md", "oss-registry.yaml",
+                "tests/test_ci_workflow_cluster51_guard.py"):
+        text = (REPO_ROOT / rel).read_text()
+        assert "8.24.3" not in text and "trivy:0.42.0" not in text, rel
+    assert "Gitleaks 8.30.1" in (REPO_ROOT / "NOTICE.md").read_text()
+    assert "Trivy 0.77.0" in (REPO_ROOT / "NOTICE.md").read_text()
+    reg = (REPO_ROOT / "oss-registry.yaml").read_text()
+    assert "- name: gitleaks\n    version: 8.30.1" in reg
+    assert "- name: trivy\n    version: 0.77.0" in reg

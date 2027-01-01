@@ -5614,12 +5614,19 @@ non_python_components:
     risk: low
     action: "sherpa-onnx 引擎本体（锁 2.0.1，含 onnxruntime MIT）；src 经 sherpa_onnx import，本轮补登记。"
   - name: gitleaks
-    version: 8.24.3
+    version: 8.30.1
     license: MIT
     category: tooling
     shipped: false
     source: https://github.com/gitleaks/gitleaks
     evidence: 开发门禁密钥扫描 Go 二进制（CI security job 钉版下载先报不挡 + .gitleaks.toml + security_gate.py --redact，2026-12-20）；不随包分发。
+  - name: trivy
+    version: 0.77.0
+    license: Apache-2.0
+    category: tooling
+    shipped: false
+    source: https://github.com/aquasecurity/trivy
+    evidence: CI HIGH/CRITICAL 文件系统硬门官方镜像 digest 钉死（ci.yml/ci-cd.yml 同钉，2026-12-31 面10 由 0.42.0 整套升级）；不随包分发，本地 DB 超配额真跑以 CI runner 终态为准。
   - name: scancode-toolkit
     version: 33.0.0
     license: Apache-2.0

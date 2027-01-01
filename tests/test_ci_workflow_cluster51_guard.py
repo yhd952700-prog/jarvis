@@ -15,8 +15,8 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WF = ROOT / ".github" / "workflows"
-TRIVY_IMAGE = ("aquasec/trivy:0.42.0@sha256:"
-               "b75725d2c11ff54a5fe23f6e8b9a8c6177b8bf5221f08697cf0eed43442b1bfa")
+TRIVY_IMAGE = ("aquasec/trivy:0.77.0@sha256:"
+               "6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36")
 
 
 def _security_job_steps(name):

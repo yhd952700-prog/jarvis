@@ -486,10 +486,12 @@ Security gate tooling (2026-12-20, dev/CI only, not shipped): bandit
 scan and pip-audit 2.10.1 (Apache-2.0,
 https://github.com/pypa/pip-audit) dependency CVE scan are pinned in
 the pyproject `dev` extra and locked in uv.lock (capability-gap P0-5);
-Gitleaks 8.24.3 (MIT) secret scan runs as a pinned CI binary. All are
+Gitleaks 8.30.1 (MIT) secret scan runs as a pinned CI binary. All are
 unified by scripts/security_gate.py as a blocking hard gate (local
 leak_scan diff scan + CI gitleaks baseline); secret values are never
-echoed (--redact). Transitive development dependencies are registered
+echoed (--redact). Trivy 0.77.0 (Apache-2.0,
+https://github.com/aquasecurity/trivy) runs as a digest-pinned CI
+image for the HIGH/CRITICAL filesystem gate. Transitive development dependencies are registered
 in oss-registry.yaml.
 
 json-repair 0.64.10 (MIT License, Copyright (c) Stefano Baccianella,

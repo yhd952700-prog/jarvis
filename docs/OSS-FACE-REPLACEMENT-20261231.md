@@ -389,3 +389,11 @@
   （gitleaks 本地全仓真跑✓、trivy 待 CI）入口✓
   （CI 硬门 + pre-commit 本地门）配套✓（守卫测试
   同批）CI 对应 SHA 待推公开终态。未齐不销账。
+- QG 独立验收：不销账，P1 配套漏同步（cluster51 守卫
+  旧 trivy 钉红、NOTICE/registry 旧 gitleaks 版、trivy
+  零登记）已修：三面同升新钉 + trivy 补登记 + 守卫
+  扩计数与配套面，29 passed。P2 存量（allowlist 宽
+  regex/fixtures 路径豁免、baseline 行指纹）登记未动，
+  非本面引入。销账还差对应 SHA CI 终态绿（含 trivy
+  步；恢复分支 push 不自触发 ci.yml，待 ci-watch
+  dispatch 终态）。
