@@ -148,6 +148,12 @@ class PreviewServerManager:
         # OpenMausBot adaptive_poll 接线（F 线）：自适应调度器实例；
         # flag 显式关闭时为 None，走旧固定间隔线程循环。
         self._watchdog_scheduler: Any = None
+        # 单例守卫（v69）：并发 _ensure_watchdog 曾各创一条 legacy
+        # 线程/一个调度器，落选者句柄被覆盖却继续 tick；legacy 循环
+        # 原先 while True 不可停，flag 切回调度器后两条路径并行。
+        # 锁串行化 ensure，legacy 每代自有 stop 事件，切换先停旧路。
+        self._watchdog_lock = threading.RLock()
+        self._watchdog_stop: threading.Event | None = None
 
     def _touch(self, preview_id: str) -> None:
         judged_id = _wv.preview_id_or_none(preview_id)
@@ -508,6 +514,17 @@ class PreviewServerManager:
                 scheduler.schedule()
 
     def _ensure_watchdog(self) -> None:
+        with self._watchdog_lock:
+            self._ensure_watchdog_locked()
+
+    def _stop_legacy_watchdog_locked(self) -> None:
+        if self._watchdog_stop is not None:
+            self._watchdog_stop.set()
+            self._watchdog_stop = None
+        # 句柄保留到线程真退出（is_alive 判定），不 join：ensure 在
+        # 预览启动路径上，旧循环 wait 立即醒、tick 后自行退出。
+
+    def _ensure_watchdog_locked(self) -> None:
         # Import fail-open（审计小修 2026-12-17）：adaptive_poll 移植
         # 模块 import/构造失败绝不拖垮预览启动，回落旧 5 秒线程循环，
         # 空闲回收照常工作，只是唤醒节奏回到固定间隔。
@@ -536,6 +553,8 @@ class PreviewServerManager:
                 # schedule() 先清待发计时再按当前状态重算延迟：新预览
                 # 启动后下一次唤醒立刻对齐最近过期点。
                 self._watchdog_scheduler.schedule()
+                # flag 切回调度器：停掉 legacy 循环，只留一条路径。
+                self._stop_legacy_watchdog_locked()
                 return
             except Exception:  # noqa: BLE001 - 调度器故障同样 fail-open
                 logger.warning(
@@ -553,19 +572,35 @@ class PreviewServerManager:
             # flag 运行期被关：取消自适应调度，只留旧循环一条路径。
             self._watchdog_scheduler.cancel()
             self._watchdog_scheduler = None
+        if self._watchdog is not None and self._watchdog.is_alive() \
+                and self._watchdog_stop is not None \
+                and not self._watchdog_stop.is_set():
+            return
         if self._watchdog is not None and self._watchdog.is_alive():
+            # 旧一代已收到 stop 但还没退（正 tick）：不双开；它退出
+            # 后下一次 ensure（新预览启动）再拉起，期间调度器已取消
+            # 的空窗只影响空闲回收节奏，不影响预览本身。
             return
 
+        stop_event = threading.Event()
+
         def _loop() -> None:
-            while True:
-                time.sleep(5)
+            while not stop_event.wait(5):
                 self._watchdog_tick()
 
         thread = threading.Thread(
             target=_loop, name="jarvis-preview-watchdog", daemon=True
         )
         self._watchdog = thread
-        thread.start()
+        self._watchdog_stop = stop_event
+        try:
+            thread.start()
+        except BaseException:  # noqa: BLE001 - fail-open，下次 ensure 重试
+            if self._watchdog is thread:
+                self._watchdog = None
+                self._watchdog_stop = None
+            logger.warning(
+                "preview watchdog thread start failed", exc_info=True)
 
 
 _MANAGER: Optional[PreviewServerManager] = None

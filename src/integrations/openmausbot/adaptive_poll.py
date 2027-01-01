@@ -102,33 +102,49 @@ class AdaptiveScheduler:
         self._timer_factory = timer_factory or _threading_timer
         self._timer: TimerHandle | None = None
         self._cancelled = False
+        # 单例守卫（v69）：并发 schedule()/tick 自续曾各留一个待发
+        # timer，两条链永久并行 tick。锁串行化 + 代际号作废旧 timer
+        # 的迟到触发（cancel 只挡未触发者，竞态下已进 _fire 的靠
+        # 代际号识别）。
+        self._lock = threading.RLock()
+        self._generation = 0
 
-    def _clear(self) -> None:
+    def _clear_locked(self) -> None:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
 
     def schedule(self) -> None:
-        self._clear()
-        if self._cancelled:
-            return
+        with self._lock:
+            self._clear_locked()
+            if self._cancelled:
+                return
+            self._generation += 1
+            generation = self._generation
 
-        def _fire() -> None:
-            self._timer = None
-            if not self._cancelled:
+            def _fire() -> None:
+                with self._lock:
+                    if self._cancelled or generation != self._generation:
+                        return
+                    self._timer = None
                 self._run()
 
-        # NaN delay used to read 0 (busy loop), inf/huge never woke,
-        # containers crashed float(): judged, garbage reads 30s.
-        handle = self._timer_factory(
-            judged_poll_delay_ms(self._get_delay_ms()), _fire)
-        if not callable(getattr(handle, "cancel", None)):
-            raise TypeError("adaptive poll timer handle must cancel")
-        self._timer = handle
+            # NaN delay used to read 0 (busy loop), inf/huge never woke,
+            # containers crashed float(): judged, garbage reads 30s.
+            handle = self._timer_factory(
+                judged_poll_delay_ms(self._get_delay_ms()), _fire)
+            if not callable(getattr(handle, "cancel", None)):
+                raise TypeError("adaptive poll timer handle must cancel")
+            if generation == self._generation and not self._cancelled:
+                self._timer = handle
+            else:  # factory 内重入 schedule/cancel：本代已作废
+                handle.cancel()
 
     def cancel(self) -> None:
-        self._cancelled = True
-        self._clear()
+        with self._lock:
+            self._cancelled = True
+            self._generation += 1
+            self._clear_locked()
 
     @property
     def cancelled(self) -> bool:

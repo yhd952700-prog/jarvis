@@ -656,6 +656,12 @@ class GatewayService:
         self._lock = threading.Lock()
         self._retention_thread: threading.Thread | None = None
         self._retention_stop = threading.Event()
+        # 单例守卫（v69）：并发 start 曾各创一条巡检线程、句柄被覆盖；
+        # stop 后立刻 restart 又因旧线程仍 alive 直接返回、旧线程随即
+        # 退出，巡检永久丢失。锁串行化启停，每代自有 stop 事件，
+        # 停止中收到 start 记 pending，旧线程退出时自动拉起新一代。
+        self._retention_lock = threading.Lock()
+        self._retention_restart_pending = False
         self.last_error: str | None = None
         #: 最近一次启动失败的结构化归因（``gateway_failure`` 的摘要）：
         #: ``{"category", "title", "reason", "action", "evidence",
@@ -729,18 +735,61 @@ class GatewayService:
         return reports
 
     def _start_retention_janitor(self) -> None:
-        thread = self._retention_thread
-        if thread is not None and thread.is_alive():
-            return
-        self._retention_stop.clear()
-        self._retention_thread = threading.Thread(
-            target=self._retention_loop, name="jarvis-log-retention", daemon=True
-        )
-        self._retention_thread.start()
+        with self._retention_lock:
+            thread = self._retention_thread
+            if thread is not None and thread.is_alive():
+                if self._retention_stop.is_set():
+                    # 旧一代正在停：不复活它（共享事件 clear 会让它
+                    # 与新线程并行），记 pending，退出时自动续上。
+                    self._retention_restart_pending = True
+                return
+            self._spawn_retention_janitor_locked()
 
-    def _retention_loop(self) -> None:
-        while not self._retention_stop.wait(RETENTION_SWEEP_INTERVAL):
-            self.sweep_log_retention()
+    def _spawn_retention_janitor_locked(self) -> None:
+        stop_event = threading.Event()
+        self._retention_stop = stop_event
+        self._retention_restart_pending = False
+        thread = threading.Thread(
+            target=self._retention_loop,
+            args=(stop_event,),
+            name="jarvis-log-retention",
+            daemon=True,
+        )
+        self._retention_thread = thread
+        try:
+            thread.start()
+        except BaseException:
+            if self._retention_thread is thread:
+                self._retention_thread = None
+            raise
+
+    def _stop_retention_janitor(self, join_timeout: float = 2.0) -> None:
+        with self._retention_lock:
+            self._retention_restart_pending = False
+            self._retention_stop.set()
+            thread = self._retention_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(join_timeout)
+        # join 超时（正卡在一轮 sweep 里）句柄保留：它看到本代 stop
+        # 事件后自行退出，期间 start 只记 pending，不双开。
+
+    def _retention_loop(self, stop_event: threading.Event) -> None:
+        try:
+            while not stop_event.wait(RETENTION_SWEEP_INTERVAL):
+                try:
+                    self.sweep_log_retention()
+                except Exception:  # noqa: BLE001 - 一轮失败不杀巡检
+                    logger.warning("日志保留巡检一轮失败", exc_info=True)
+        finally:
+            with self._retention_lock:
+                if self._retention_thread is threading.current_thread():
+                    self._retention_thread = None
+                    if self._retention_restart_pending:
+                        try:
+                            self._spawn_retention_janitor_locked()
+                        except Exception:  # noqa: BLE001 - 下次 start 再试
+                            logger.warning(
+                                "日志保留巡检重启失败", exc_info=True)
 
     # ------------------------------------------------------------------ #
     # 查询
@@ -1323,7 +1372,7 @@ class GatewayService:
             proc = self._proc
             self._proc = None
         # 停掉保留巡检线程：它只在运行期有意义，停止后不应再动日志目录。
-        self._retention_stop.set()
+        self._stop_retention_janitor()
         # 关闭记录写在应用日志里（config/logging.yaml 指向数据目录），抓取文件
         # 只承接 WARNING 及以上；两处都要看，否则会把优雅退出误判成"未确认"。
         app_log = LOG_DIR / "jarvis.log"
