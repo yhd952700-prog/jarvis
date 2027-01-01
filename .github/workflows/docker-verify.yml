@@ -176,7 +176,7 @@ jobs:
           [ "$redis_v" = "persist-me" ]
           curl -fsS -X POST http://127.0.0.1:6333/collections/ci_probe/points/search \
             -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
-            -d '{"vector":[0.1,0.2,0.3,0.4],"limit":1}' -o /tmp/qdrant-search.json
+            -d '{"vector":[0.1,0.2,0.3,0.4],"limit":1,"with_payload":true}' -o /tmp/qdrant-search.json
           echo "qdrant search after down/up+restart: $(cat /tmp/qdrant-search.json)"
           grep -q persist-me /tmp/qdrant-search.json
           $C exec -T etcd etcdctl get ci/probe > /tmp/etcd-probe.txt
