@@ -421,8 +421,29 @@ def _max_blocking_in_flight() -> int:
 
 
 # 旧会话断开的等待上限：disconnect 挂死不能毒化同名 server
-# 后续每次调用（I/J v29）。
+# 后续每次调用（I/J v29）。discover 的 finally 断开同理有界
+# （I/J v30）：工具已列出却因断开挂死永不返回、断开抛错
+# 掩盖成功/原始连接错误，都是同一毒化形态。
 _DISCONNECT_TIMEOUT_S = 5.0
+
+
+async def disconnect_adapter_bounded(adapter: Any) -> None:
+    """尽力而为有界断开：超时/抛错不掩盖调用方结果与原始异常。
+
+    外层任务真取消时不吞 CancelledError（wait_for 超时转
+    TimeoutError，只有外层取消或断开自抛取消才到这里，
+    以 task.cancelling() 区分）。
+    """
+    try:
+        await asyncio.wait_for(
+            adapter.disconnect_all(),
+            timeout=_DISCONNECT_TIMEOUT_S)
+    except asyncio.CancelledError:
+        task = asyncio.current_task()
+        if task is not None and task.cancelling() > 0:
+            raise
+    except Exception:  # noqa: BLE001 - 断开尽力而为，不毒化调用
+        pass
 
 
 # ------------------------------------------------------------ 同步调用桥
@@ -481,12 +502,7 @@ class _LoopRunner:
         return await future
 
     async def _disconnect_bounded(self, adapter: Any) -> None:
-        try:
-            await asyncio.wait_for(
-                adapter.disconnect_all(),
-                timeout=_DISCONNECT_TIMEOUT_S)
-        except Exception:  # noqa: BLE001 - 断开尽力而为，不毒化调用
-            pass
+        await disconnect_adapter_bounded(adapter)
 
     def run(self, coro_factory: Callable[[], Any], timeout: float = 60.0) -> Any:
         judged = mcp_timeout_or_none(timeout)
@@ -696,7 +712,9 @@ async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 out.append(clean)
         return out
     finally:
-        await adapter.disconnect_all()
+        # 有界断开（v30）：挂死不拖住已发现结果，抛错不掩盖
+        # 成功返回或原始连接/列举异常。
+        await disconnect_adapter_bounded(adapter)
 
 
 # ------------------------------------------------------------ 登记

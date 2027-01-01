@@ -961,7 +961,11 @@ def build_router(
             raise HTTPException(status_code=502, detail={
                 "code": "mcp_external_call_failed", "message": str(exc)}) from exc
         finally:
-            await adapter.disconnect_all()
+            # 有界断开（I/J v30 同类）：挂死不拖住已完成调用的
+            # 响应，抛错不掩盖成功/原始异常。
+            from src.mcp_client.bridge import disconnect_adapter_bounded
+
+            await disconnect_adapter_bounded(adapter)
         _tool_finished(bot_id, tool_name, True)
         texts = [getattr(c, "text", "") for c in (result.content or [])]
         _audit("mcp.external_call", principal_id=owner, outcome="success",
