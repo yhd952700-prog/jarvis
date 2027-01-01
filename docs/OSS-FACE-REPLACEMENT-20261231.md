@@ -727,3 +727,17 @@
   （garak_status 状态面）配套✓ CI✓（本 workflow 绿；整仓 CI
   终态另计）。不销账待 QG 独立验收；真模型目标扫描仍
   NOT_VERIFIED（无 Key/模型，本面只证官方整套真跑）。
+
+## Langflow 面（2027-01-01 夜）
+- 评估：langflow-ai/langflow 1.14.1 整套官方用法（MIT），
+  `langflow run` 服务+/health_check+/api/v1/version+登录鉴权，
+  Actions 整装真跑 scripts/langflow_poc.py（预检 15 项在脚本头）。
+- 删自研：0 行（如实）。Langflow 自带第二工作流权威，
+  464 包传递依赖（哈希锁实测），与 engine-store 唯一权威
+  冲突；权威裁定（外部服务集成 vs 替换自研工作流面）前
+  不接线、不进运行期依赖，仅 [langflow] extra 钉版+
+  状态单出口 src/common/langflow_status.py+NOTICE 登记。
+- 五条件：真装△（Actions 哈希整装待终态）真跑△（同左）
+  入口△（status 字段，无生产调用方）配套✓ CI△。
+  剩余：Actions POC 绿、权威裁定、前端真入口、QG 独立验收。
+  不销账。

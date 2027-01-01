@@ -61,6 +61,10 @@ on:
       - "packaging/ci-opensandbox-poc-requirements.txt"
       - "packaging/ci-mcp-poc-requirements.txt"
       - "src/mcp_client/reference_server.py"
+      - "scripts/langflow_poc.py"
+      - "packaging/ci-langflow-poc-requirements.txt"
+      - "src/common/langflow_status.py"
+      - "tests/test_langflow_face.py"
   workflow_dispatch:
 
 permissions:
@@ -74,7 +78,7 @@ jobs:
   tools:
     name: tools
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45  # langflow face: 464-pkg hashed install + 600s startup poll on top of existing steps
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,3 +191,7 @@ jobs:
           python -m pip install --require-hashes -r packaging/ci-prometheus-poc-requirements.txt -r packaging/ci-structlog-poc-requirements.txt -r packaging/ci-echarts-poc-requirements.txt
           python scripts/echarts_chart_poc.py
 
+      - name: langflow whole-official server POC (face langflow)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-langflow-poc-requirements.txt
+          python scripts/langflow_poc.py

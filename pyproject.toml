@@ -1832,6 +1832,15 @@ presidio = [
     "presidio-analyzer==2.2.366",
     "presidio-anonymizer==2.2.366",
 ]
+# Langflow 可视化工作流整套官方用法（逐面换开源 Langflow 面，
+# 可选增强）：langflow run 服务单出口状态 src/common/langflow_status.py。
+# MIT（langflow-ai/langflow）；钉死 ==1.14.1，升级须重跑
+# scripts/langflow_poc.py。464 包传递依赖+第二工作流权威与
+# engine-store 冲突，权威裁定前不进运行期依赖、不接线，
+# Actions 整套真跑证明（本机 1.5 核不装不跑）。
+langflow = [
+    "langflow==1.14.1",
+]
 # python-tuf 安全更新元数据整套官方用法（逐面换开源 python-tuf 面，
 # 可选增强）：ngclient.Updater 单出口 src/upgrade/tuf_client.py，
 # root/timestamp/snapshot/targets 验签+过期+防回滚+target 哈希
