@@ -9,6 +9,7 @@ evidence run (reliability-29536739).
 from __future__ import annotations
 
 import importlib.util
+import os
 import socket
 from pathlib import Path
 
@@ -90,3 +91,18 @@ def test_main_refuses_formal_port_exit2(tmp_path, capsys):
     out = capsys.readouterr().out
     assert '"switch_performed": false' in out
     assert "formal port" in out
+
+
+def test_seed_rehearsal_app_env_isolated_and_private(tmp_path):
+    seeded = gates.seed_rehearsal_app_env(tmp_path)
+    app_env = tmp_path / "config" / "app.env"
+    assert app_env.is_file()
+    assert os.stat(app_env).st_mode & 0o777 == 0o600
+    line = app_env.read_text(encoding="utf-8").strip()
+    assert line.startswith("JARVIS_JWT_SECRET=")
+    assert len(line.split("=", 1)[1]) >= 32
+    assert seeded["JARVIS_JWT_SECRET"] == line.split("=", 1)[1]
+    # The recipe env gate-pre judges must stay secret-free:
+    # preflight refuses ambient JWT keys for formal cutover.
+    env = gates.recipe_env({}, tmp_path, "127.0.0.1", 19199)
+    assert "JARVIS_JWT_SECRET" not in env

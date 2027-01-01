@@ -36,6 +36,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import secrets
 import signal
 import socket
 import subprocess
@@ -181,16 +182,41 @@ def backup_restore_drill(rehearsal, workdir: Path,
                            "NOT_VERIFIED, owed at formal cutover")
 
 
+def seed_rehearsal_app_env(data_dir: Path) -> dict:
+    """Seed the isolated data dir's config/app.env.
+
+    Production posture refuses an ephemeral JWT signing key,
+    and preflight refuses an ambient JARVIS_JWT_SECRET (the
+    formal recipe must not re-key sessions). The launcher
+    resolves data/config/app.env itself; the rehearsal does
+    the same with a fresh rehearsal-only secret in its own
+    isolated data dir. The value is never logged or put in
+    evidence; the recipe env judged by gate-pre stays clean.
+    """
+    config = data_dir / "config"
+    config.mkdir(parents=True, exist_ok=True)
+    app_env = config / "app.env"
+    value = secrets.token_urlsafe(48)
+    fd = os.open(app_env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(f"JARVIS_JWT_SECRET={value}\n")
+    return {"JARVIS_JWT_SECRET": value}
+
+
 def boot_and_gate_post(rehearsal, repo: Path, env: dict,
                        host: str, port: int, commit: str,
                        workdir: Path, timeout: float) -> dict:
     base = f"http://{host}:{port}"
     log_path = workdir / "rehearsal-gateway.log"
     started = time.monotonic()
+    boot_env = dict(env)
+    boot_env.update(seed_rehearsal_app_env(
+        Path(env["JARVIS_DATA_DIR"])))
     with log_path.open("wb") as log:
         proc = subprocess.Popen(
             [sys.executable, "-m", "src.gateway"], cwd=repo,
-            env=env, stdout=log, stderr=subprocess.STDOUT,
+            env=boot_env, stdout=log, stderr=subprocess.STDOUT,
             start_new_session=True)
     health_status, payload = 0, {}
     try:
@@ -277,6 +303,9 @@ def run(args) -> tuple[dict, int]:
         if args.expected_requirements_sha256 else
         "computed from tree (not an external pin)",
         "recipe_env_keys": sorted(env),
+        "jwt_secret_source": "seeded isolated "
+        "data/config/app.env, rehearsal-only fresh secret, "
+        "value never logged; recipe env stays preflight-clean",
     })
     gates: dict = {}
     formal_before = {str(p): port_occupied("127.0.0.1", p)
