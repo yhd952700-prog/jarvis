@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DB migration/backup isolation drill (route H, 2026-12-31).
 
-Fresh init, old-version upgrade (001/005/006) with data, online backup,
+Fresh init, old-version upgrade (every revision 001..head-1) with data, online backup,
 encrypted roundtrip, independent restore, per-table count+hash consistency,
 downgrade/re-upgrade, downgrade-to-base, malformed DATABASE_URL refusal,
 bogus-revision failure + `stamp --purge` recovery, concurrent WAL writers.
@@ -17,6 +17,12 @@ REPO = Path(__file__).resolve().parents[2]
 PY = sys.executable
 import tempfile
 ROOT = Path(tempfile.mkdtemp(prefix="jarvis-db-drill-"))
+# Head is derived from the chain, never hardcoded: a hardcoded 008
+# silently went stale when 009/010 landed (old-data compat 2026-12-31).
+import re as _re
+_REVS = sorted(_re.match(r"(\d+)_", f.name).group(1)
+               for f in (REPO / "alembic" / "versions").glob("[0-9]*_*.py"))
+HEAD = _REVS[-1]
 print("drill root:", ROOT)
 CHECKS = []
 
@@ -80,7 +86,7 @@ alembic(fresh, "upgrade", "head")
 s = stats(fresh)
 check("fresh integrity ok", s["integ"] == [("ok",)], str(s["integ"]))
 check("fresh fk clean", s["fk"] == [], f"fk violations={len(s['fk'])}")
-check("fresh version 008", s["ver"] == [("008",)], str(s["ver"]))
+check(f"fresh version {HEAD}", s["ver"] == [(HEAD,)], str(s["ver"]))
 print(f"  fresh tables={len(s['tables'])} indexes={s['idx']}")
 # orm metadata vs db tables
 env = dict(os.environ, PYTHONPATH=os.environ.get("PYTHONPATH","")+os.pathsep+str(REPO))
@@ -93,7 +99,7 @@ print(f"  orm_tables={len(orm)} db_tables={len(db_tables)} orm_only={sorted(set(
 check("orm metadata importable", r.returncode == 0, r.stderr.strip()[-200:])
 
 # 2 old-version upgrades with data: 001, 005, 006 -> head, rows preserved
-for rev in ("001", "005", "006"):
+for rev in _REVS[:-1]:  # every old revision -> head, data preserved
     db = ROOT / f"old{rev}/db.db"; db.parent.mkdir(parents=True, exist_ok=True)
     if db.exists(): db.unlink()
     alembic(db, "upgrade", rev)
@@ -147,7 +153,7 @@ check("consistency counts equal", a["counts"] == b["counts"],
       f"tables={len(a['counts'])} tasks={b['counts'].get('tasks')}")
 check("consistency hashes equal", a["hashes"] == b["hashes"])
 
-# 6 rollback: downgrade 008->007->006 then re-upgrade; data survives
+# 6 rollback: downgrade head->006 then re-upgrade; data survives
 rb = ROOT / "rollback/db.db"; rb.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(fresh, rb)
 alembic(rb, "downgrade", "006")
@@ -155,7 +161,7 @@ cols = [r[1] for r in sqlite3.connect(rb).execute("pragma table_info(tasks)")]
 check("downgrade 006 drops due_date", "due_date" not in cols)
 alembic(rb, "upgrade", "head")
 st = stats(rb)
-check("re-upgrade head rows+ver", st["counts"]["tasks"] == 7 and st["ver"] == [("008",)],
+check("re-upgrade head rows+ver", st["counts"]["tasks"] == 7 and st["ver"] == [(HEAD,)],
       f"tasks={st['counts']['tasks']} ver={st['ver']}")
 # full downgrade to base then upgrade head (empty-schema rollback)
 alembic(rb, "downgrade", "base", expect=None)
@@ -163,7 +169,7 @@ st = stats(rb) if rb.exists() else None
 print(f"  after downgrade base: tables={len(st['tables']) if st else 'n/a'} ver={st['ver'] if st else 'n/a'}")
 alembic(rb, "upgrade", "head")
 st = stats(rb)
-check("base->head integrity", st["integ"] == [("ok",)] and st["ver"] == [("008",)],
+check("base->head integrity", st["integ"] == [("ok",)] and st["ver"] == [(HEAD,)],
       f"tables={len(st['tables'])}")
 
 # 6b failure drills: malformed DATABASE_URL refused; bogus revision then stamp recovery
@@ -179,9 +185,9 @@ c.commit(); c.close()
 r = alembic(fb, "upgrade", "head", expect=None)
 check("bogus revision upgrade fails loudly", r.returncode != 0)
 t_rec = time.time()
-# plain `stamp 008` fails here: alembic cannot locate the bogus
+# plain `stamp <head>` fails here: alembic cannot locate the bogus
 # current revision. --purge erases the version table first (verified).
-alembic(fb, "stamp", "--purge", "008")
+alembic(fb, "stamp", "--purge", HEAD)
 alembic(fb, "upgrade", "head")
 st = stats(fb)
 check("stamp recovery rows intact", st["counts"]["tasks"] == 7 and st["integ"] == [("ok",)],

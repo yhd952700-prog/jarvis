@@ -388,7 +388,14 @@ def _run_alembic(db: Path, fn, *args) -> None:
 
 def _make_backup(data_dir: Path, db: Path, from_rev: str,
                  man_before: dict, counts_before: dict,
-                 log: list) -> Path:
+                 log: list, snap_revision: Optional[str] = ...) -> Path:  # type: ignore[assignment]
+    # snap_revision: revision the snapshot DB must read back as.
+    # Unversioned legacy data has no alembic_version at all, so the
+    # snapshot must read None -- comparing it to the 006 baseline it
+    # will be stamped with made every unversioned upgrade fail the
+    # backup check before migrating (old-data compat, 2026-12-31).
+    if snap_revision is ...:
+        snap_revision = from_rev
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     backup_dir = data_dir.parent / "backups" / f"pre-upgrade-{from_rev}-{ts}"
     backup_dir.mkdir(parents=True, exist_ok=False)
@@ -424,7 +431,7 @@ def _make_backup(data_dir: Path, db: Path, from_rev: str,
         f = snapshot / rel
         if f.suffix == ".db" and not integrity_ok(f):
             raise RuntimeError(f"升级前备份校验失败：{rel} integrity_check 非 ok")
-    if revision_of(snap_db) != from_rev:
+    if revision_of(snap_db) != snap_revision:
         raise RuntimeError("升级前备份校验失败：备份主库修订与升级前不一致")
     if core_row_counts(snap_db) != counts_before:
         raise RuntimeError("升级前备份校验失败：备份核心表行数与升级前不一致")
@@ -453,6 +460,74 @@ def _rollback(data_dir: Path, backup_dir: Path, man_before: dict,
 # ----------------------------------------------------------------------
 # 主入口
 # ----------------------------------------------------------------------
+
+def _reconcile_legacy_orm_schema(db: Path, log: list) -> bool:
+    """Old-data reconciliation for unversioned legacy DBs.
+
+    Stamping 006 assumes the 001-006 schema, but a legacy DB created
+    by an older build may predate tables/columns added in 003-005;
+    stamp+upgrade then claimed head with those ORM tables missing
+    (verified 2026-12-31: 003-shape DB missing 37 head tables).
+    Additive only: create missing ORM tables (checkfirst) and add
+    missing nullable/defaulted ORM columns. Existing rows/columns
+    are never altered or dropped. Returns True when every ORM
+    table/column is present afterwards; a NOT NULL column without
+    a literal default cannot be added safely and reports False so
+    the caller rolls back instead of claiming a complete schema.
+    """
+    from sqlalchemy import create_engine, inspect
+
+    from ..integrations.orm_models import Base
+
+    url = sqlite_url_for_path(str(db))
+    if url is None:
+        return False
+    engine = create_engine(url)
+    try:
+        before = set(inspect(engine).get_table_names())
+        Base.metadata.create_all(engine, checkfirst=True)
+        created = sorted(set(Base.metadata.tables) - before)
+        if created:
+            log.append(f"legacy reconcile created ORM tables: {created}")
+        added, unaddable = [], []
+        insp = inspect(engine)
+        with engine.begin() as conn:
+            for table in Base.metadata.sorted_tables:
+                have = {c["name"] for c in insp.get_columns(table.name)}
+                for col in table.columns:
+                    if col.name in have:
+                        continue
+                    default = getattr(col.default, "arg", None)
+                    if col.nullable:
+                        ddl_default = ""
+                    elif isinstance(default, bool):
+                        ddl_default = f" DEFAULT {int(default)}"
+                    elif isinstance(default, (int, float)):
+                        ddl_default = f" DEFAULT {default!r}"
+                    elif isinstance(default, str):
+                        ddl_default = " DEFAULT '" + default.replace(
+                            "'", "''") + "'"
+                    else:
+                        unaddable.append(f"{table.name}.{col.name}")
+                        continue
+                    coltype = col.type.compile(dialect=engine.dialect)
+                    conn.exec_driver_sql(
+                        f'ALTER TABLE "{table.name}" ADD COLUMN '
+                        f'"{col.name}" {coltype}{ddl_default}')
+                    added.append(f"{table.name}.{col.name}")
+        if added:
+            log.append(f"legacy reconcile added ORM columns: {added}")
+        if unaddable:
+            log.append(f"legacy reconcile unaddable columns: {unaddable}")
+            return False
+        insp = inspect(engine)
+        return all(
+            {c.name for c in t.columns}
+            <= {c["name"] for c in insp.get_columns(t.name)}
+            for t in Base.metadata.sorted_tables)
+    finally:
+        engine.dispose()
+
 
 def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
     """启动前把主库升到 head；失败回滚并抛 StartupMigrationBlocked。"""
@@ -626,8 +701,9 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
                       if not k.startswith("run/") and not k.startswith("run\\")}
         counts_before = core_row_counts(db)
         try:
-            backup_dir = _make_backup(data_dir, db, current, man_before,
-                                      counts_before, log)
+            backup_dir = _make_backup(
+                data_dir, db, current, man_before, counts_before, log,
+                snap_revision=None if unversioned else current)
         except Exception as exc:  # backup failed: never migrate
             raise StartupMigrationBlocked(
                 "数据升级已中止：升级前备份或备份校验没有通过，"
@@ -643,6 +719,9 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
                 _run_alembic(db, command.stamp, BASELINE_REVISION)
                 log.append(f"stamped baseline {BASELINE_REVISION} (unversioned)")
             _run_alembic(db, command.upgrade, "head")
+            orm_complete = True
+            if unversioned:
+                orm_complete = _reconcile_legacy_orm_schema(db, log)
         except Exception as exc:  # noqa: BLE001 - 迁移失败即回滚
             log.append(f"migration FAILED: {exc!r}")
             ok = _rollback(data_dir, backup_dir, man_before, log)
@@ -662,6 +741,7 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
             "row_counts_preserved": all(
                 core_row_counts(db).get(t, -1) >= n
                 for t, n in counts_before.items()),
+            "legacy_orm_schema_complete": orm_complete,
             "non_db_files_unchanged": all(
                 manifest(data_dir).get(k, {}).get("sha256") == v["sha256"]
                 for k, v in man_before.items() if not k.endswith(".db")),
