@@ -37,6 +37,15 @@ python -m src.cli backup restore <backup_id> --target <新数据目录>
 - 原地恢复（不加 `--target`）会覆盖现有数据；优先用备份页恢复（自动先备恢复前快照、失败自动回滚）。
 
 ## 演练（每季度 / 大版本前）
+GitHub Actions `backup-restore-e2e` 工作流（push 相关路径 / 手动
+`workflow_dispatch`）在隔离临时目录真跑四面：本节 ops 演练、
+`db_migration_drill`（alembic 矩阵+恢复哈希）、
+`backup_migration_e2e`（导出/导入/换机）、
+`backup_routes_diff_e2e`（界面导出 vs CLI 备份差分），日志含
+`RESTORE_HASH_EVIDENCE` 行（归档 checksum+附件 sha256+恢复前后计数）。
+跨版本面 `backup_cross_version_e2e` 需 0.1.0 dist 归档（不在仓内），
+仍为 NOT_VERIFIED，归档入 CI 后再接。
+本地手动跑：
 ```bash
 TMPDIR=/tmp python scripts/ops/backup_restore_drill.py --port 18773 --evidence drill.json
 ```

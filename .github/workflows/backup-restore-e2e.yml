@@ -1,0 +1,171 @@
+name: backup-restore-e2e
+
+# Full backup/restore e2e evidence (database-7074d72ee0a9): census
+# batch5/6 migrated the acceptance trio + ops drills to the sole
+# connection entry but left "full backup e2e NOT_VERIFIED local
+# (light host)" in both commit messages. This workflow runs the
+# Linux-runnable faces on Actions with isolated temp data only:
+#   1. scripts/ops/backup_restore_drill.py  (gateway seed ->
+#      encrypted CLI backup -> delete -> wrong-password/corrupt
+#      refusal -> restore -> gateway counts/hash/isolation)
+#   2. scripts/ops/db_migration_drill.py    (alembic matrix +
+#      online backup + encrypted roundtrip + restore hash)
+#   3. scripts/acceptance/backup_migration_e2e.py (owner export/
+#      import, scope, tamper refusal, machine-move)
+#   4. scripts/acceptance/backup_routes_diff_e2e.py (UI export vs
+#      CLI backup differential, restore target rules, path scan)
+# NOT covered, named honestly: backup_cross_version_e2e.py needs
+# the 0.1.0 dist archive (dist/installer/_archive/.../jarvis-
+# 0.1.0.zip) which is not in the repo, so it stays NOT_VERIFIED
+# until that archive is available to CI. The CLI full-manager
+# Go-hash drill already has its own step in dual-engine-contract.
+# No production data, no secrets: every script seeds its own
+# isolated temp dirs and drill passphrases.
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/backup-restore-e2e.yml"
+      - "scripts/ops/backup_restore_drill.py"
+      - "scripts/ops/db_migration_drill.py"
+      - "scripts/acceptance/backup_migration_e2e.py"
+      - "scripts/acceptance/backup_routes_diff_e2e.py"
+      - "src/cli/backup_commands.py"
+      - "src/common/file_hash.py"
+      - "tests/test_backup_restore_e2e_workflow_guard.py"
+  pull_request:
+    paths:
+      - ".github/workflows/backup-restore-e2e.yml"
+      - "scripts/ops/backup_restore_drill.py"
+      - "scripts/ops/db_migration_drill.py"
+      - "scripts/acceptance/backup_migration_e2e.py"
+      - "scripts/acceptance/backup_routes_diff_e2e.py"
+      - "src/cli/backup_commands.py"
+      - "src/common/file_hash.py"
+      - "tests/test_backup_restore_e2e_workflow_guard.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backup-restore-e2e:
+    name: backup-restore-e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Gateway sidecar requires the pinned Node (same pin as
+      # dual-engine-contract / .nvmrc); wrong Node makes gateway
+      # faces 500/503 instead of testing backup.
+      - name: Set up Node (pinned, dual-engine sidecar)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      # CLI backup hashes archives through the Go engine (sole
+      # authority, fail-closed, no Python fallback): build it
+      # exactly like dual-engine-contract does.
+      - name: Set up Go (hash engine)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          cache-dependency-path: go-engine/go.mod
+
+      - name: Build Go engine (native, for backup hash path)
+        run: |
+          mkdir -p go-engine/bin
+          cd go-engine
+          go build -trimpath -o bin/jarvis-go-engine .
+          test -x bin/jarvis-go-engine
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned, same as ci.yml)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      # tests extra: gateway/test surface; migrations extra:
+      # alembic for db_migration_drill. Locked, no dev.
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Heavy precheck (disk, runtimes, memory)
+        run: |
+          df -h .
+          free -h
+          python --version
+          node --version
+          go version
+          test -x go-engine/bin/jarvis-go-engine
+
+      - name: Ops backup/restore drill (gateway, hash evidence)
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/backup-e2e-evidence
+          TMPDIR=/tmp python scripts/ops/backup_restore_drill.py \
+            --port 18773 \
+            --evidence /tmp/backup-e2e-evidence/backup-restore-drill.json \
+            2>&1 | tee /tmp/backup-e2e-evidence/backup-restore-drill.log
+          python - <<'PY'
+          import json
+          ev = json.load(open("/tmp/backup-e2e-evidence/backup-restore-drill.json"))
+          assert ev["ok"] is True, ev.get("error")
+          assert ev["counts_before"] == ev["counts_after"], ev
+          print(
+              "RESTORE_HASH_EVIDENCE "
+              f"archive_checksum={ev['backup']['checksum']} "
+              f"attachment_sha256={ev['attachment_sha256']} "
+              f"files_restored={ev['restore']['files_restored']} "
+              f"counts_before={ev['counts_before']} "
+              f"counts_after={ev['counts_after']}")
+          PY
+
+      - name: DB migration/backup drill (alembic matrix, restore hash)
+        run: |
+          set -o pipefail
+          python scripts/ops/db_migration_drill.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/db-migration-drill.log
+          grep -E "backup bytes=|RESULT" \
+            /tmp/backup-e2e-evidence/db-migration-drill.log
+
+      - name: Acceptance backup migration e2e (export/import/move)
+        run: |
+          set -o pipefail
+          python scripts/acceptance/backup_migration_e2e.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/backup-migration-e2e.log
+
+      - name: Acceptance backup routes diff e2e (UI vs CLI)
+        run: |
+          set -o pipefail
+          python scripts/acceptance/backup_routes_diff_e2e.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/backup-routes-diff-e2e.log
+
+      - name: Archive e2e evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: backup-restore-e2e-evidence
+          path: /tmp/backup-e2e-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true

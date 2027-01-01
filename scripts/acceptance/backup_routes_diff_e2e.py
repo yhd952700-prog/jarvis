@@ -42,7 +42,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO = Path(__file__).resolve().parents[2]
-PY = REPO / ".venv" / "Scripts" / "python.exe"
+# Same interpreter rule as backup_migration_e2e (Windows venv when
+# present, else the running interpreter for Linux Actions).
+_VENV_PY = REPO / ".venv" / "Scripts" / "python.exe"
+PY = _VENV_PY if _VENV_PY.exists() else Path(sys.executable)
 sys.path.insert(0, str(REPO))
 
 from src.common.sqlite_connection import (  # noqa: E402

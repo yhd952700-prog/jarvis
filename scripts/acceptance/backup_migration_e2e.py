@@ -33,7 +33,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO = Path(__file__).resolve().parents[2]
-PY = REPO / ".venv" / "Scripts" / "python.exe"
+# Windows venv layout when present (installed tree); otherwise the
+# interpreter running this script (Linux Actions backup-restore-e2e
+# runs the same drill with the locked venv on PATH).
+_VENV_PY = REPO / ".venv" / "Scripts" / "python.exe"
+PY = _VENV_PY if _VENV_PY.exists() else Path(sys.executable)
 sys.path.insert(0, str(REPO))
 
 from src.common.sqlite_connection import connect_sqlite_readonly  # noqa: E402
@@ -192,10 +196,13 @@ class Instance:
 
     def stop(self, *, cleanup: bool = False) -> None:
         if self.proc is not None and self.proc.poll() is None:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
-                capture_output=True,
-            timeout=60)
+            if sys.platform == "win32":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
+                    capture_output=True,
+                timeout=60)
+            else:
+                self.proc.terminate()
         try:
             if self.proc is not None:
                 self.proc.wait(timeout=15)
