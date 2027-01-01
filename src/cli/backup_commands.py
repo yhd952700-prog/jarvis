@@ -1075,7 +1075,9 @@ class BackupCommandManager:
         size: int,
     ) -> None:
         # CONFIG 与 USER_DATA 天然重叠（整目录里也含 config），同一落点只写一次。
-        key = os.path.normcase(os.path.abspath(str(final)))
+        # 去重键与提交判定同口径 casefold：Linux normcase 不折大小写，
+        # 仅大小写不同的落点曾漏过去被整单拒绝（routes-diff 实证）。
+        key = os.path.abspath(str(final)).casefold()
         if key in seen:
             return
         seen[key] = True
@@ -1210,7 +1212,7 @@ class BackupCommandManager:
             seen_names: set[str] = set()
             offender = ""
             for _stage, final in staged:
-                key = os.path.normcase(os.path.abspath(str(final)))
+                key = os.path.abspath(str(final)).casefold()
                 if key in seen_names or \
                         alias_component_or_none(final.name) is None:
                     offender = final.name
