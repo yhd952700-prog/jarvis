@@ -26,9 +26,12 @@ SCRIPTS_RETAIN = {
     # migration/drill acceptance re-aimed to the loopback
     # local-session owner contract (retain surfaces, not old-API
     # revival; UI_ONLY below still zero in scripts/sidecar).
+    # +1 me (2027-01-01, run 53211470804 shard13): backup scale
+    # bench (50226f792) owner-identity check re-aimed to the same
+    # local-session contract; retain surface, not old-API revival.
     "/v1/auth/local-session": 31,
     "/v1/auth/logout": 5,
-    "/v1/auth/me": 41,
+    "/v1/auth/me": 42,
 }
 UI_ONLY = [
     "/v1/a2a/backup/drill",

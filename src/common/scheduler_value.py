@@ -457,7 +457,27 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
             if marker in seen:
                 continue
             seen.add(marker)
-            out[key] = _clean_payload_value(item, depth + 1)
+            # CI 53211470804 shard 30: reminder producer identity
+            # in payload/result/audit is not labelled PII.  The
+            # uuid4 hex[:12] id that happens to be all digits
+            # (089944411012) read labelled-bad below, so enqueue
+            # stored reminder_id=None, handle_fire skipped
+            # "not found" and the occurrence silently never
+            # fired -- the job_key/concurrency identity fix in
+            # e18f330a8 never reached the payload face.  Only
+            # the exact producer shapes under their exact keys
+            # keep verbatim; the same digits under any other
+            # key, and secret spellings, still read None.
+            import re
+
+            producer_identity = (
+                key == "reminder_id" and type(item) is str
+                and re.fullmatch(r"[0-9a-f]{12}", item)
+                and not _secret_shaped(item)) or (
+                key == "job_key"
+                and _reminder_system_job(item, 500) is not None)
+            out[key] = item if producer_identity else \
+                _clean_payload_value(item, depth + 1)
         return out
     if type(value) is list:
         return [None if type(item) is int

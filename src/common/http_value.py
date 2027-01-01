@@ -64,8 +64,31 @@ def http_timeout_or_raise(value: Any) -> Any:
     None（httpx 无限等）、NaN/inf、负数、0、bool、字符串、
     巨值一律拒绝；Timeout 任一面 None/垃圾同拒。
     """
-    if type(value).__name__ == "Timeout" and \
-            type(value).__module__.startswith("httpx"):
+    # Identity first, name/module fallback (same ruling as
+    # http_transport_or_raise below): importing the openai SDK
+    # rewrites httpx.Timeout.__module__ to "openai" (its __init__
+    # renames every re-exported symbol), so a name/module-only
+    # check refuses a genuine httpx.Timeout whenever openai was
+    # imported earlier in the process (CI 53211470804 shard5:
+    # Timeout(5) refused, garbage still refused via the number
+    # path, masking the break).  Identity against the real
+    # httpx/httpx2 Timeout class cannot be renamed away.
+    cls = type(value)
+    is_timeout = cls.__name__ == "Timeout" and \
+        type(cls.__module__) is str and \
+        cls.__module__.startswith("httpx")
+    if not is_timeout and cls.__name__ == "Timeout":
+        import importlib
+
+        for mod_name in ("httpx", "httpx2"):
+            try:
+                mod = importlib.import_module(mod_name)
+            except Exception:  # noqa: BLE001 - alias may be absent
+                continue
+            if cls is mod.__dict__.get("Timeout"):
+                is_timeout = True
+                break
+    if is_timeout:
         for attr in ("connect", "read", "write", "pool"):
             _timeout_number(vars(value).get(attr))
         return value

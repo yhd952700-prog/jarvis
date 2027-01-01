@@ -198,7 +198,7 @@ def langfuse_face() -> None:
     client = Langfuse(public_key="pk-lf-poc", secret_key="sk-lf-poc",
                       host=f"http://127.0.0.1:{port}", flush_at=1)
     with client.start_as_current_observation(
-            as_type="span", name="jarvis-obs-face-span") as _span:
+            as_type="span", name="jarvis-obs-face-span"):
         with client.start_as_current_observation(
                 as_type="generation", name="jarvis-obs-face-generation",
                 model="poc-model",

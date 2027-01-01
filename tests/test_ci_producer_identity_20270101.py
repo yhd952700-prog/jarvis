@@ -153,3 +153,103 @@ def test_registry_training_hash_shape_gate(tmp_path):
         registry.register_model(
             name="bad", model_type="llm", description="d",
             training_data_hash="nothex", tags=[])
+
+
+# CI 53211470804 shard 30 复红：上批只修 job_key/concurrency 身份，
+# payload 清洗面仍把全数字 reminder_id 判 labelled-bad 置 None，
+# enqueue 存下 reminder_id=None，handle_fire 跳过 "not found"，
+# occurrence 静默漏排 1 条（089944411012 @ 21:20 UTC）。
+CI_SHARD30_REMINDER_ID = "089944411012"
+
+
+def test_reminder_payload_identity_survives_cleaning():
+    from src.common.scheduler_value import (
+        judged_claimed_payload,
+        judged_enqueue_payload,
+        judged_payload_dict,
+        judged_result_text,
+    )
+
+    payload = {"reminder_id": CI_SHARD30_REMINDER_ID, "version": 1,
+               "occurrence": "2025-12-31T21:20:00",
+               "user_id": "u1", "title": "R063"}
+    assert judged_enqueue_payload(payload) == payload
+    assert judged_claimed_payload(json.dumps(payload)) == payload
+    job_key = reminder_job_key(
+        CI_SHARD30_REMINDER_ID, 1, "2025-12-31T21:20:00")
+    assert judged_payload_dict({"job_key": job_key}) == {
+        "job_key": job_key}
+    assert json.loads(judged_result_text(
+        {"status": "delivered",
+         "reminder_id": CI_SHARD30_REMINDER_ID}))["reminder_id"] \
+        == CI_SHARD30_REMINDER_ID
+    # 同一串数字挂在非生产者键下仍是 labelled PII，照拒；
+    # 非 12hex 的 reminder_id 也不享受豁免。
+    assert judged_payload_dict(
+        {"title": CI_SHARD30_REMINDER_ID}) == {"title": None}
+    assert judged_payload_dict(
+        {"reminder_id": "08994441101"}) == {"reminder_id": None}
+    assert judged_payload_dict(
+        {"job_key": "reminder:sk-abcdef123456"}) == {"job_key": None}
+
+
+def test_all_digit_reminder_id_fires_end_to_end(tmp_path, monkeypatch):
+    """CI shard 30 原路径：create -> enqueue(payload) -> 到点投递。
+
+    确定性复现：uuid 钉死为实红 id，假时钟跳到 occurrence，
+    用排程器存下的 payload 真跑 handle_fire，必须 delivered
+    且投递账恰好一条，不许静默 skip。
+    """
+    from datetime import datetime, timedelta, timezone
+
+    import src.tasks.reminders as reminders_module
+    from src.tasks.reminder_notify import NotifyResult
+    from src.tasks.reminders import ReminderService, ReminderStore
+
+    class _PinnedUUID:
+        hex = CI_SHARD30_REMINDER_ID + "0" * 20
+
+    monkeypatch.setattr(
+        reminders_module.uuid, "uuid4", lambda: _PinnedUUID())
+    tz = timezone(timedelta(hours=8))
+    clock = {"t": datetime(2025, 12, 31, 16, 0)}
+    calls = []
+
+    class _Notifier:
+        channel = "test"
+
+        def notify(self, title, body, *, idempotency_key=None):
+            calls.append((title, body))
+            return [NotifyResult("test", True, "")]
+
+    scheduler = LocalScheduler(
+        str(tmp_path / "sched.db"), max_concurrency=1,
+        tick_seconds=0.002, now_fn=lambda: clock["t"],
+        audit_sink=lambda *args: None)
+    store = ReminderStore(str(tmp_path / "reminders.db"))
+    try:
+        service = ReminderService(
+            scheduler, store=store, notifier=_Notifier(), tz=tz)
+        service.update_settings(
+            {"quiet_enabled": False, "missed_threshold_minutes": 1})
+        created = service.create(
+            "u1", "320分钟后提醒我R063", now=clock["t"])
+        assert created["id"] == CI_SHARD30_REMINDER_ID
+        pending = scheduler.list_jobs("pending", 10)
+        assert len(pending) == 1
+        payload = pending[0]["payload"]
+        assert payload["reminder_id"] == CI_SHARD30_REMINDER_ID
+        clock["t"] = datetime(2025, 12, 31, 21, 20)
+        result = service.handle_fire(payload)
+        assert result["status"] == "delivered", result
+        assert len(calls) == 1
+        deliveries = store.list_deliveries("u1", limit=10)
+        assert [(row["reminder_id"], row["occurrence"],
+                 row["status"]) for row in deliveries] == [
+            (CI_SHARD30_REMINDER_ID,
+             "2025-12-31T21:20:00", "delivered")]
+        assert store.get(CI_SHARD30_REMINDER_ID)["status"] \
+            == "completed"
+    finally:
+        scheduler.close()
+        store.close()
