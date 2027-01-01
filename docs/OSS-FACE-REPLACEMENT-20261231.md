@@ -314,3 +314,13 @@
   dbos，如实标）CI 对应 SHA 待推公开终态。未齐不销账。
 - 还剩：298 队列赢家63/不重复103/落选110/受限22；
   大自研面余向量余面/语音余面/可观测/安全扫描等。
+- CI 终态：首跑 run 53094824916 @a67128a06 dbos 步红
+  （POC import 链缺 jsonpointer，QG P1）；修 793ee7ed7
+  按文件加载 durable.py 后 run 53095253262 dbos 步
+  success（HARD KILL step2→重启 RESULT workflow-complete，
+  steps=[step1,step2,step3] step1 不重跑 PASS）；整 run
+  failure 因 echarts face6 步（已知环境欠账，非本面）。
+  五条件更新：真装✓真跑✓入口✓配套△（SBOM 未含
+  dbos/psycopg）CI△（本面步绿、整 run 红在 echarts）。
+  QG 独立验收不销账（2✓/2△/1✗ 时点，P1 已修待复核）。
+  仍不销账，欠 SBOM 纳入/明示排除口径+整 run 绿。
