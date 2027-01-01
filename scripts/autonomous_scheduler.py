@@ -279,6 +279,18 @@ SEED = [
      "exact exceptions pinned",
      "Zero-ops evidence + negative control, guards pass",
      "replenish"),
+    # Replenished 2027-01-01 after database-7074d72ee0a9 QG pass
+    # (backup e2e run 53182409891 success): named NOT_VERIFIED debts.
+    ("database", "Acceptance backup migration/routes-diff re-aim", 1, "heavy",
+     "Re-aim stale account-tree contract faces to current loopback "
+     "local-session owner contract, run on Actions",
+     "Actions success + restore hash evidence, QG pass",
+     "replenish"),
+    ("database", "Cross-version backup restore archive face", 2, "heavy",
+     "Provide 0.1.0 dist archive or disposition cross-version "
+     "restore face with evidence, no fake green",
+     "Actions evidence or pinned disposition, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
