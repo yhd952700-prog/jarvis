@@ -34,18 +34,14 @@ def _cfg(name="x"):
 # ---------------------------------------------------------- hash chain
 def test_hash_chain_store_mixin_single_authority(tmp_path):
     from src.common.hash_chain import HashChainStoreMixin
-    from src.observability.store import ObservabilityStore
     from src.plugins.sandbox.store import PluginSandboxStore
 
-    for cls in (ObservabilityStore,
-                PluginSandboxStore):
+    for cls in (PluginSandboxStore,):
         assert issubclass(cls, HashChainStoreMixin), cls
         assert cls._build_hash_chain is HashChainStoreMixin._build_hash_chain, cls
-    for cls in (ObservabilityStore,
-                PluginSandboxStore):
+    for cls in (PluginSandboxStore,):
         assert cls.verify_integrity is HashChainStoreMixin.verify_integrity, cls
 
-    assert ObservabilityStore(str(tmp_path / "obs.json")).verify_integrity() is True
     assert PluginSandboxStore(
         str(tmp_path / "sandbox.json")).verify_integrity() is True
 

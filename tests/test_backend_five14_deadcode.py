@@ -197,17 +197,12 @@ def test_dated_archive_single_authority(tmp_path):
 
 # ------------------------------------------------- double singleton stores
 def test_package_store_singletons_single_authority():
-    import src.observability as obs_pkg
-    import src.observability.store as obs_store
     import src.plugins.sandbox as sandbox_pkg
     import src.plugins.sandbox.store as sandbox_store
 
+    # OSS face9: self-built observability store deleted (OTel sole
+    # authority); only the sandbox singleton pair remains here.
     pairs = [
-        (
-            obs_pkg,
-            obs_store,
-            ["get_observability_store", "emit_span", "emit_metric"],
-        ),
         (
             sandbox_pkg,
             sandbox_store,

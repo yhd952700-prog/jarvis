@@ -1,7 +1,7 @@
 """次优先级持久化点的并发回归（同一手法：锁 + 重读合并 + 原子替换）。
 
-覆盖：两套模型注册表、审计高水位（HWM）、插件状态、
-可观测性存储。全部落在 ``tmp_path``。
+覆盖：两套模型注册表、审计高水位（HWM）、插件状态。
+（自研可观测性 store 已于 OSS 面9 删除，span 真相归 OTel。）全部落在 ``tmp_path``。
 """
 
 import json
@@ -11,8 +11,6 @@ import threading
 from src.model_gateway.model_registry import GatewayModelRegistry
 from src.model_gateway.model_registry import GatewayRegisteredModel
 from src.models.registry import ModelRegistry
-from src.observability.models import Span
-from src.observability.store import ObservabilityStore
 from src.plugins.base import PluginMetadata
 from src.plugins.manager import PluginManager
 from src.security.audit_logger import CryptoAuditLogger
@@ -141,29 +139,3 @@ def test_plugin_state_concurrent_save_keeps_all(tmp_path):
     assert set(data["metadata"]) == {f"plugin-{i}" for i in range(6)}
 
 
-# ---------------------------------------------------------------------------
-# 可观测性存储
-# ---------------------------------------------------------------------------
-
-
-def test_observability_concurrent_emit_keeps_all_spans(tmp_path):
-    path = str(tmp_path / "spans.json")
-
-    def emit(index):
-        def run():
-            store = ObservabilityStore(storage_path=path)
-            store.emit_span(
-                Span(
-                    span_id=f"span-{index}",
-                    trace_id=f"trace-{index}",
-                    name=f"span-{index}",
-                )
-            )
-        return run
-
-    errors = _run_threads([(emit(i), f"span-{i}") for i in range(5)])
-    assert errors == [], f"并发写 span 出现异常：{errors[:5]}"
-
-    with open(path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
-    assert len(data["spans"]) == 5

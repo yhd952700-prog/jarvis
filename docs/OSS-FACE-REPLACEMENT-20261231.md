@@ -324,3 +324,37 @@
   dbos/psycopg）CI△（本面步绿、整 run 红在 echarts）。
   QG 独立验收不销账（2✓/2△/1✗ 时点，P1 已修待复核）。
   仍不销账，欠 SBOM 纳入/明示排除口径+整 run 绿。
+
+### 面 9：可观测 → OpenTelemetry 整套官方用法（Apache-2.0）2026-12-31
+- 换哪面：自研 OTel 形状克隆 src/observability/models.py
+  （Span/Metric/ScopeSpans 等 483 行）+ store.py（JSON
+  ObservabilityStore 351 行）——第二权威、零生产调用方
+  （仅测试/包面导出/文档示例引用），整块删除共 834 行。
+  span/metric 真相唯一归 OTel 官方整套：opentelemetry-api/
+  sdk/exporter-otlp/instrumentation-fastapi（pyproject 声明、
+  requirements/uv.lock 钉版 1.45.2/0.66b2、SBOM 在册、NOTICE
+  Apache-2.0），src/observability/tracing.py 官方用法
+  TracerProvider/MeterProvider+BatchSpanProcessor/
+  PeriodicExportingMetricReader+OTLP exporter（env 门
+  OTEL_EXPORTER_OTLP_ENDPOINT 才出网）+FastAPIInstrumentor。
+- 配套同批：包面 __init__ 只出 OTel 入口（setup/get/create/
+  end/tracing_status）、Jarvis-O facade 同步、文档示例改
+  create_span/tracing_status、旧 store 测试段删除/改指
+  （atomic/persistence/observability-check/deadcode 守卫/
+  framework mock/facade 代表符号）、守卫
+  tests/test_otel_face9.py。observability_value 判定外壳保留
+  （http_latency 在用，产品契约非第二实现）。
+- 证据：新守卫 4 + atomic 2 + observability-check 1 =
+  7 passed；deadcode 两守卫 + persistence 6 passed
+  （--noconftest）；ruff 新文件干净、触碰面存量未增。
+  本机 tools-venv 只有 opentelemetry-api、无 sdk，
+  test_tracing_otel/fastapi_wire 18 skipped 如实标，
+  整套真跑以 CI 真装环境终态为准，本地未绿不冒充。
+- 五条件：真装✓（锁/SBOM/NOTICE 齐，CI 装）真跑△
+  （本地守卫绿、SDK 真跑待 CI）入口✓（设置页链路追踪行
+  读 /v1/observability/metrics tracing 块）配套✓
+  CI 对应 SHA 待推公开终态。未齐不销账。
+- 还剩：298 队列赢家63/不重复103/落选110/受限22；
+  大自研面余向量余面/语音余面/安全扫描等逐面换；
+  OTel logs 信号未接（日志导出含正文泄漏风险，未设
+  默认导出，登记待单独评估不埋雷）。

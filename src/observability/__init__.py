@@ -1,36 +1,24 @@
-"""Observability Module for Jarvis AI OS
+"""Observability package for Jarvis AI OS.
 
-Provides:
-- Span data model for distributed tracing
-- Metric data model for performance monitoring
-- Store for persistence and integrity
-- Convenience functions
+OpenTelemetry (Apache-2.0) is the sole tracing/metrics authority:
+official API/SDK + OTLP exporter + FastAPI instrumentation, wired in
+``src.observability.tracing``. The former hand-written OTel-shaped
+span/metric models and JSON store were deleted in OSS face 9
+(2026-12-31) -- they were a second authority with zero production
+callers; spans/metrics truth lives only in the OTel SDK providers.
 """
 
-from .models import (
-    Span,
-    SpanContext,
-    AttributeValue,
-    ObservabilityEvent,
-    Link,
-    Resource,
-    InstrumentationScope,
-    ScopeSpans,
-    Metric,
-    MetricPoint,
-    ResourceMetrics,
-    SeverityNumber,
-    SpanKind,
-    Status,
-)
-
-from .store import (
-    ObservabilityStore,
-    emit_metric,
-    emit_span,
-    get_observability_store,
-)
-__all__ = ["Span", "SpanContext", "AttributeValue", "ObservabilityEvent", "Link", "Resource", "InstrumentationScope", "ScopeSpans", "Metric", "MetricPoint", "ResourceMetrics", "SpanKind", "Status", "ObservabilityStore", "emit_metric", "emit_span", "get_observability_store"]
+__all__ = [
+    "setup_tracing",
+    "setup_metrics",
+    "instrument_fastapi_app",
+    "instrument_fastapi_app_from_env",
+    "get_tracer",
+    "get_meter",
+    "create_span",
+    "end_span",
+    "tracing_status",
+]
 
 
 def setup_tracing(
@@ -41,6 +29,7 @@ def setup_tracing(
 ):
     """设置 OpenTelemetry 链路追踪（真挂 exporter；返回 TracerProvider 或 None）"""
     from .tracing import setup_tracing as _setup_tracing
+
     return _setup_tracing(
         service_name=service_name,
         otlp_endpoint=otlp_endpoint,
@@ -56,6 +45,7 @@ def setup_metrics(
 ):
     """设置 OpenTelemetry 指标（真挂 reader；返回 MeterProvider 或 None）"""
     from .tracing import setup_metrics as _setup_metrics
+
     return _setup_metrics(
         service_name=service_name,
         otlp_endpoint=otlp_endpoint,
@@ -78,16 +68,35 @@ def instrument_fastapi_app_from_env(app):
 
 
 def get_tracer(name: str):
-    """获取 Tracer 实例"""
+    """获取 OTel Tracer 实例"""
     from .tracing import get_tracer as _get_tracer
+
     return _get_tracer(name)
 
 
 def get_meter(name: str):
-    """获取 Meter 实例"""
+    """获取 OTel Meter 实例"""
     from .tracing import get_meter as _get_meter
+
     return _get_meter(name)
 
 
-# Convenience exports
-Severity = SeverityNumber
+def create_span(name: str, scope=None, **kwargs):
+    """创建真 OTel span（见 tracing.create_span）"""
+    from .tracing import create_span as _create_span
+
+    return _create_span(name, scope=scope, **kwargs)
+
+
+def end_span(span_context, error=None):
+    """结束 span（见 tracing.end_span）"""
+    from .tracing import end_span as _end_span
+
+    return _end_span(span_context, error=error)
+
+
+def tracing_status():
+    """tracing 状态快照（布尔/类型名，不含端点值）"""
+    from .tracing import tracing_status as _tracing_status
+
+    return _tracing_status()

@@ -79,7 +79,7 @@ store.register(knowledge_plugin)
 # 权威审计实现：src.kernels.audit（SQLite + 哈希链，设计为防篡改；但运行时链完整性当前 UNVERIFIED——链存在分叉，待 F1–F6 修复+独立验证；是 L10K / dashboard
 # 的真实数据源）。旧路径 src.audit 已真删，不可再 import。
 from src.kernels.audit import AuditStore, AuditEventType, AuditScope, log_event
-from src.observability import Span, ObservabilityStore
+from src.observability.tracing import create_span
 
 # 创建审计事件 - 用户咨询（写入 kernels/audit 审计链；设计为防篡改，但运行时链完整性当前 UNVERIFIED——链存在分叉，待 F1–F6 修复+独立验证）
 log_event(
@@ -96,24 +96,9 @@ log_event(
 )
 # 如需独立 store 实例做实验，用临时库：AuditStore(db_path="<临时文件>")
 
-# 创建追踪Span
-span = Span(
-    span_id="span-001",
-    trace_id="trace-abcde",
-    name="知识库检索",
-    kind="server",
-    start_time=1000000,
-    end_time=2000000,
-    attributes={
-        "db.operation": "query",
-        "db.table": "knowledge_base",
-        "error": False
-    },
-    status="ok"
-)
-
-obs_store = ObservabilityStore()
-obs_store.emit_span(span)
+# 创建追踪 Span（OpenTelemetry 官方整套为唯一权威，OSS 面9）
+with create_span("知识库检索", attributes={"db.operation": "query"}):
+    pass  # 业务调用在此 span 内执行
 ```
 
 #### 3. 性能监控
@@ -149,7 +134,7 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
 
 ```python
 from fastapi import FastAPI
-from src.observability import ObservabilityStore, SpanKind
+from src.observability.tracing import tracing_status
 
 app = FastAPI()
 
@@ -160,9 +145,7 @@ async def health_check():
 @app.get("/metrics")
 async def metrics():
     # 返回 Prometheus 格式指标
-    obs_store = ObservabilityStore()
-    stats = obs_store.get_stats()
-    return stats
+    return tracing_status()
 ```
 
 #### 日志分析

@@ -38,7 +38,7 @@ EXPECTED = {
     "identity": ("src.kernels.identity", "IdentityManager"),
     "memory": ("src.kernels.memory", "MemoryKernel"),
     "network": ("src.kernels.network", "NetworkBus"),
-    "observability": ("src.observability", "ObservabilityStore"),
+    "observability": ("src.observability.tracing", "create_span"),
     "orchestration": ("src.ai.orchestration", "TeamOrchestrator"),
     "organization": ("src.ai.orchestration", "TeamOrchestrator"),
     "perception": ("src.ai.perception", "WorldModel"),

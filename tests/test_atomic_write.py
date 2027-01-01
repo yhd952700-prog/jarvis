@@ -1,6 +1,6 @@
 """Atomic whole-file replacement.
 
-Regression: ``ObservabilityStore._save``
+Regression: a store ``_save``
 reopened the live file with mode ``"w"``, which truncates it before a single
 new byte is written. An interruption mid-write therefore destroyed the previous
 (valid) store rather than leaving it intact. These tests force the failure
@@ -15,8 +15,6 @@ from pathlib import Path
 import pytest
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
-from src.observability.models import Span
-from src.observability.store import ObservabilityStore
 
 
 def _fail_replace(*_args, **_kwargs):
@@ -47,20 +45,3 @@ def test_atomic_write_failure_keeps_the_previous_file(tmp_path: Path, monkeypatc
     assert leftovers == []
 
 
-def test_observability_store_failed_save_keeps_the_previous_store_loadable(
-    tmp_path: Path, monkeypatch
-) -> None:
-    path = tmp_path / "spans.json"
-    store = ObservabilityStore(str(path))
-    store.emit_span(Span(span_id="s1", trace_id="t1", name="first"))
-    previous_bytes = path.read_bytes()
-
-    monkeypatch.setattr("src.common.atomic_write.os.replace", _fail_replace)
-    with pytest.raises(OSError, match="simulated power loss"):
-        store.emit_span(Span(span_id="s2", trace_id="t1", name="second"))
-
-    assert path.read_bytes() == previous_bytes
-    reloaded = ObservabilityStore(str(path))
-    assert reloaded.get_span("s1") is not None
-    assert reloaded.get_span("s2") is None
-    assert reloaded.verify_integrity() is True

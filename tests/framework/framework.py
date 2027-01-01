@@ -179,21 +179,16 @@ class MockProviderFactory:
         return store
     
     @staticmethod
-    def create_mock_observability_store() -> Mock:
-        """Create a mock observability store."""
-        store = Mock()
-        store.emit_span = Mock(return_value="mock-span-id")
-        store.get_span = Mock(return_value=None)
-        store.list_spans = Mock(return_value=[])
-        store.emit_metric = Mock(return_value="mock-metric-id")
-        store.get_stats = Mock(return_value={
-            "total_spans": 0,
-            "total_metrics": 0,
-            "by_kind": {},
-            "by_status": {},
+    def create_mock_tracing_status() -> Mock:
+        """Create a mock OTel tracing status (face9: no self-built store)."""
+        status = Mock()
+        status.tracing_status = Mock(return_value={
+            "available": True,
+            "provider_configured": False,
+            "endpoint_configured": False,
+            "sdk_disabled": False,
         })
-        store.verify_integrity = Mock(return_value=True)
-        return store
+        return status
     
     @staticmethod
     def create_mock_performance_cache() -> Mock:
@@ -405,9 +400,9 @@ def mock_audit_store():
 
 
 @pytest.fixture
-def mock_observability_store():
+def mock_tracing_status():
     """Provide a mock observability store."""
-    return MockProviderFactory.create_mock_observability_store()
+    return MockProviderFactory.create_mock_tracing_status()
 
 
 @pytest.fixture
