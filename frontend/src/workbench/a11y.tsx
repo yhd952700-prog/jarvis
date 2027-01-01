@@ -118,6 +118,7 @@ function ShortcutsView({ onClose }: { onClose: () => void }) {
     <div ref={ref} role="dialog" aria-modal="true"
       aria-label="键盘快捷键总览" tabIndex={-1}>
       <button type="button" className="modal-close" aria-label="关闭"
+        title="关闭（Esc）" aria-keyshortcuts="Escape"
         onClick={onClose}>×</button>
       <h3>键盘快捷键</h3>
       <dl className="jc-shortcuts">

@@ -50,6 +50,11 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     _reset_company_space_store()
+    # AIStateManager 单例缓存 _employee_store 路径（首个用例的
+    # tmp 工作区）；不复位则同 shard 前序用例的空库顶替本夹具
+    # 员工文件，列表全空/正对照 export 404（CI 53184780013，
+    # 与 five18/19/24 夹具同口径）。
+    ai_management.AIStateManager._instance = None
     manager = get_identity_manager()
     manager.register_root_account("boss", permissions={"*"})
     for name in ("manager", "alice", "dave"):
@@ -117,6 +122,7 @@ def env(tmp_path, monkeypatch):
     yield {"holder": holder, "client": TestClient(app),
            "space_id": company["space_id"], "store": store, "ws": ws}
     _reset_company_space_store()
+    ai_management.AIStateManager._instance = None
 
 
 def _as(env, viewer):

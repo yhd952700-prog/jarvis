@@ -22,9 +22,13 @@ SCRIPTS_RETAIN = {
     "/v1/a2a/backup/status": 0,
     "/v1/a2a/notifications": 0,
     "/v1/auth/device": 2,
-    "/v1/auth/local-session": 27,
+    # +4 local-session / +3 me (2027-01-01 census): backup
+    # migration/drill acceptance re-aimed to the loopback
+    # local-session owner contract (retain surfaces, not old-API
+    # revival; UI_ONLY below still zero in scripts/sidecar).
+    "/v1/auth/local-session": 31,
     "/v1/auth/logout": 5,
-    "/v1/auth/me": 38,
+    "/v1/auth/me": 41,
 }
 UI_ONLY = [
     "/v1/a2a/backup/drill",

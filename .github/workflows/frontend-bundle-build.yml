@@ -48,4 +48,7 @@ jobs:
           path: |
             ui2-clean
             ui2-workbench
+          # cluster6: bundle artifact is this job's evidence;
+          # a missing tree must fail loud, not warn-and-green.
+          if-no-files-found: error
           retention-days: 3

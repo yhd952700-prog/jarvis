@@ -11,6 +11,7 @@ on:
       - "src/common/polars_status.py"
       - "tests/test_backup_data_face.py"
       - "packaging/restic-manifest.json"
+      - "packaging/ci-polars-poc-requirements.txt"
   pull_request:
     paths:
       - ".github/workflows/backup-data-verify.yml"
@@ -20,6 +21,7 @@ on:
       - "src/common/polars_status.py"
       - "tests/test_backup_data_face.py"
       - "packaging/restic-manifest.json"
+      - "packaging/ci-polars-poc-requirements.txt"
   workflow_dispatch:
 
 permissions:
@@ -51,5 +53,5 @@ jobs:
 
       - name: Polars POC (official PyPI exact pin, lazy/SQL/parquet)
         run: |
-          python3 -m pip install --quiet "polars==2.2.0"
+          python3 -m pip install --quiet --require-hashes -r packaging/ci-polars-poc-requirements.txt
           python3 scripts/polars_poc.py

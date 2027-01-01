@@ -81,7 +81,12 @@ def test_poc_and_workflow_pinned():
     assert "NOT_VERIFIED" in poc
     assert ":latest" not in poc
     wf = (ROOT / ".github/workflows/document-verify.yml").read_text()
-    assert "markitdown[pdf,docx,pptx]==0.1.10" in wf
-    assert "docling-slim==2.159.2" in wf
-    assert "docling-core==2.110.0" in wf
+    # cluster25: hashed pin file, not bare unhashed pip installs
+    assert "--require-hashes" in wf
+    assert "packaging/ci-document-poc-requirements.txt" in wf
+    req = (ROOT / "packaging/ci-document-poc-requirements.txt").read_text()
+    assert "markitdown==0.1.10" in req
+    assert "docling-slim==2.159.2" in req
+    assert "docling-core==2.110.0" in req
+    assert "--hash=sha256:" in req
     assert "main" in wf and "recovery/ci-root-cause" in wf

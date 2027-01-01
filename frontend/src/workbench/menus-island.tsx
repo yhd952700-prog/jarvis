@@ -213,7 +213,8 @@ export function mountGlobalSearchButton(el: HTMLElement,
   const root = createRoot(el);
   flushSync(() => root.render(
     <button className="jc-search-btn" type="button"
-      aria-label="全局搜索" title="搜索"
+      aria-label="全局搜索" title="搜索（Ctrl/⌘ + K）"
+      aria-keyshortcuts="Control+K Meta+K"
       onClick={() => bridge.onOpen()}>
       <SearchIcon strokeWidth="2" />
     </button>));

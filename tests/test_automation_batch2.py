@@ -700,7 +700,9 @@ def test_windows_registrar_reports_occupied_hotkey():
     assert registrar.register(("ctrl", "alt", "esc")) is False
     assert registrar.registered is False
     assert "occupied" in registrar.last_error
-    assert backend.unregister_calls == 1  # 失败后仍然清理，不留半注册状态
+    # RegisterHotKey 原子失败=从未注册、无半注册状态可清：不得对
+    # 未注册 id 调 unregister（与 v72 同场景断言统一，CI 53184780013）
+    assert backend.unregister_calls == 0
 
 
 def test_windows_registrar_success_and_unregister_without_touching_real_hotkeys():

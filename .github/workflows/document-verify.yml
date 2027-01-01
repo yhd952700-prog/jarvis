@@ -9,6 +9,7 @@ on:
       - "src/common/markdown_convert.py"
       - "src/common/docling_doc.py"
       - "tests/test_document_face.py"
+      - "packaging/ci-document-poc-requirements.txt"
   pull_request:
     paths:
       - ".github/workflows/document-verify.yml"
@@ -16,6 +17,7 @@ on:
       - "src/common/markdown_convert.py"
       - "src/common/docling_doc.py"
       - "tests/test_document_face.py"
+      - "packaging/ci-document-poc-requirements.txt"
   workflow_dispatch:
 
 permissions:
@@ -44,5 +46,5 @@ jobs:
 
       - name: Document POC (official PyPI exact pins, real conversion)
         run: |
-          python3 -m pip install --quiet "markitdown[pdf,docx,pptx]==0.1.10" "docling-slim==2.159.2" "docling-core==2.110.0"
+          python3 -m pip install --quiet --require-hashes -r packaging/ci-document-poc-requirements.txt
           python3 scripts/document_poc.py

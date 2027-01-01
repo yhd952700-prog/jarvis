@@ -42,6 +42,10 @@ on:
       - "src/cli/backup_commands.py"
       - "src/common/file_hash.py"
       - "tests/test_backup_restore_e2e_workflow_guard.py"
+      # cluster55: uv sync 装的工具集由 manifest/lock 决定，
+      # 依赖升级必须触发本 workflow 复验。
+      - "pyproject.toml"
+      - "uv.lock"
   pull_request:
     paths:
       - ".github/workflows/backup-restore-e2e.yml"
@@ -51,6 +55,8 @@ on:
       - "src/cli/backup_commands.py"
       - "src/common/file_hash.py"
       - "tests/test_backup_restore_e2e_workflow_guard.py"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 permissions:
@@ -90,6 +96,10 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go-engine/go.mod
+          # cache: false (workflow cluster60): setup-go enables its
+          # module/build cache by default; the hash engine binary
+          # built here must not come from a poisonable cache.
+          cache: false
           cache-dependency-path: go-engine/go.mod
 
       - name: Build Go engine (native, for backup hash path)

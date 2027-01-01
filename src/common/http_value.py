@@ -178,9 +178,12 @@ def http_transport_or_raise(transport: Any) -> Any:
     鸭子/描述符/元类/static 形状此前判定照收、请求时才
     ``__enter__`` 迟崩，描述符钩子还在判定里跑（secret 回吐）；
     实例影子 handle_request/close 只判类也照收。现只认 MRO 里
-    有 httpx/httpx2 BaseTransport、handle_request/close/__enter__/
-    __exit__ 在类字典里是普通函数、实例字典无影子的真传输；
-    全程不 getattr，钩子永不跑。异步传输同拒（同步出口）。
+    有真 httpx/httpx2 BaseTransport（身份优先、名/模块兜底）、
+    handle_request/close 在类字典里是普通函数、实例字典无影子
+    的真传输；全程不 getattr，钩子永不跑。异步传输同拒（同步
+    出口）。handle_request/close/__enter__/__exit__ 均须类字典
+    普通函数（Client.__enter__ 真调 transport.__enter__）；
+    MockTransport 无上下文协议的旧形状豁免后两项。
     """
     if transport is None:
         return None
@@ -194,13 +197,38 @@ def http_transport_or_raise(transport: Any) -> Any:
     # the sync Client accepts it.  Accept that exact class
     # (handle_request/close still plain functions below);
     # async-only transports stay refused.
-    is_mock = any(
-        c.__name__ == "MockTransport"
-        and c.__module__.split(".")[0] in ("httpx", "httpx2")
-        for c in mro)
+    # Identity first: a same-process test that rewrites
+    # BaseTransport.__module__ (or a release moving the class)
+    # must not make a real subclass read as a duck transport
+    # (CI 53184780013: MockTransport passed, a plain
+    # BaseTransport subclass was refused).  Name/module stays
+    # as fallback for the httpx2 alias shape.
+    real_base: tuple = ()
+    real_mock: tuple = ()
+    for mod_name in ("httpx", "httpx2"):
+        try:
+            import importlib
+
+            mod = importlib.import_module(mod_name)
+        except Exception:  # noqa: BLE001 - alias may be absent
+            continue
+        base = mod.__dict__.get("BaseTransport")
+        if type(base) is type:
+            real_base += (base,)
+        mock = mod.__dict__.get("MockTransport")
+        if type(mock) is type:
+            real_mock += (mock,)
+
+    def _named(c: Any, name: str) -> bool:
+        return (c.__name__ == name
+                and c.__module__.split(".")[0] in ("httpx", "httpx2"))
+
+    is_mock = any(any(c is m for m in real_mock)
+                  or _named(c, "MockTransport")
+                  for c in mro)
     if not is_mock and not any(
-            c.__name__ == "BaseTransport"
-            and c.__module__.split(".")[0] in ("httpx", "httpx2")
+            any(c is b for b in real_base)
+            or _named(c, "BaseTransport")
             for c in mro):
         raise TypeError("invalid http transport")
     for name in ("handle_request", "close", "__enter__", "__exit__"):
@@ -212,10 +240,12 @@ def http_transport_or_raise(transport: Any) -> Any:
                 # uses; only a user subclass redefining it must
                 # present a plain function (descriptor hooks in
                 # the subclass still refuse, never run).
-                if klass.__module__.split(".")[0] in (
-                        "httpx", "httpx2") and klass.__name__ in (
-                        "BaseTransport", "AsyncBaseTransport",
-                        "MockTransport"):
+                if any(klass is b for b in real_base + real_mock) or (
+                        klass.__module__.split(".")[0] in (
+                            "httpx", "httpx2")
+                        and klass.__name__ in (
+                            "BaseTransport", "AsyncBaseTransport",
+                            "MockTransport")):
                     break
                 if type(klass.__dict__[name]) is not _types.FunctionType:
                     raise TypeError("invalid http transport")

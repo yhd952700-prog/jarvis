@@ -46,6 +46,10 @@ NODE_RUNNING = re.compile(
     r"|src\.gateway|docker compose|build-push-action"
     r"|verify_first_run_e2e|verify_deployed_product_closure"
     r"|verify_image_build"
+    # bench_audit_append reaches the sidecar through AuditStore ->
+    # sqlite_no_mmap judgement; ci/lint ran it with no setup-node
+    # and runner Node 22 killed the sidecar (CI 53184780013).
+    r"|bench_audit_append"
 )
 
 

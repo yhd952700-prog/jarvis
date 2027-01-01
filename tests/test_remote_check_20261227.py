@@ -8,6 +8,7 @@ fabricate a remote URL.
 """
 import os
 
+import pytest
 
 
 class _Evil(str):
@@ -94,6 +95,7 @@ def test_persisted_mode_and_port_files_strict(tmp_path, monkeypatch):
     assert R._listen_port() == 8080
 
 
+@pytest.mark.fake_tailscale_cli
 def test_tailscale_probe_only_cgnat(tmp_path, monkeypatch):
     from src.gateway import remote_access as R
 

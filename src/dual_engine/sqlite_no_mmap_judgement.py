@@ -238,6 +238,7 @@ def oneshot_client() -> SqliteNoMmapClient:
 
 
 _resident_client: SqliteNoMmapClient | None = None
+_resident_owner_pid: int | None = None
 
 
 def resident_test_client() -> SqliteNoMmapClient:
@@ -245,9 +246,15 @@ def resident_test_client() -> SqliteNoMmapClient:
     TS core: one Node driver process per Python process,
     JSON lines in/out. Production uses the supervised
     sidecar transport."""
-    global _resident_client
-    if _resident_client is not None:
+    global _resident_client, _resident_owner_pid
+    if _resident_client is not None \
+            and _resident_owner_pid == os.getpid():
         return _resident_client
+    # Fork-inherited singleton: the Node driver is not this
+    # process's child (poll() misreports exited); drop it
+    # without terminating the parent's driver and spawn
+    # this process's own (CI concurrent writers 6/6 dead).
+    _resident_client = None
     import atexit
     import json
     import subprocess
@@ -276,7 +283,9 @@ def resident_test_client() -> SqliteNoMmapClient:
     proc = subprocess.Popen(
         [node, "--input-type=module", "-e", driver],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    atexit.register(proc.terminate)
+    owner_pid = os.getpid()
+    atexit.register(
+        lambda: proc.terminate() if os.getpid() == owner_pid else None)
     lock = threading.Lock()
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
@@ -294,6 +303,7 @@ def resident_test_client() -> SqliteNoMmapClient:
             return json.loads(line)
 
     _resident_client = SqliteNoMmapClient(transport)
+    _resident_owner_pid = owner_pid
     return _resident_client
 
 

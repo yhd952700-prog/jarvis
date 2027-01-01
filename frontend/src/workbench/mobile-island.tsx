@@ -55,7 +55,7 @@ export function MobileHeadView({ snap, bridge }: { snap: MobileSnapshot; bridge:
     <>
       <button type="button" className="space-sel" aria-label="选择空间" aria-haspopup="menu"
         onClick={(e) => bridge.onSpaceMenu(e.currentTarget)}>{snap.spaceLabel} ▾</button>
-      <button type="button" className="jc-search-btn" aria-label="全局搜索" title="搜索"
+      <button type="button" className="jc-search-btn" aria-label="全局搜索" title="搜索（Ctrl/⌘ + K）" aria-keyshortcuts="Control+K Meta+K"
         onClick={() => bridge.onSearch()}><SearchIcon /></button>
       <button type="button" className="create-plus" aria-label="创建员工" title="创建员工"
         onClick={() => bridge.onCreate()}>＋</button>

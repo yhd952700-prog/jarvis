@@ -1553,6 +1553,14 @@ def loopback_inference_server():
 
 # ==================== Tailscale 探针隔离 ====================
 
+#: 会话隔离钉死前的真探针函数（module, attr) -> 原函数。
+#: 带 ``fake_tailscale_cli`` marker 的用例以假 CLI 注入
+#: ``shutil.which`` 真跑入口函数，须先恢复真函数——否则
+#: glc/sj 入口恒读隔离空值，假 CLI 断言永红
+#: （CI 53184780013 test_tailscale_probe_only_cgnat）。
+_TAILSCALE_PROBE_ORIGINALS = {}
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _isolate_tailscale_probe():
     """会话级隔离：任何测试都不得执行真实的本机 Tailscale IP 探测。
@@ -1583,6 +1591,12 @@ def _isolate_tailscale_probe():
     import scripts.gen_local_cert as gen_local_cert_module
     import src.gateway.remote_access as remote_access_module
 
+    _TAILSCALE_PROBE_ORIGINALS[
+        (remote_access_module, "tailscale_ipv4_addresses")
+    ] = remote_access_module.tailscale_ipv4_addresses
+    _TAILSCALE_PROBE_ORIGINALS[
+        (gen_local_cert_module, "tailscale_ipv4_addresses")
+    ] = gen_local_cert_module.tailscale_ipv4_addresses
     patchers = [
         mock.patch.object(
             remote_access_module, "tailscale_ipv4_addresses", return_value=[]
@@ -1596,6 +1610,9 @@ def _isolate_tailscale_probe():
     except ModuleNotFoundError:
         start_jarvis_module = None  # 启动器已删，探针随之不存在
     if start_jarvis_module is not None:
+        _TAILSCALE_PROBE_ORIGINALS[
+            (start_jarvis_module, "_tailscale_ipv4")
+        ] = start_jarvis_module._tailscale_ipv4
         patchers.append(mock.patch.object(
             start_jarvis_module, "_tailscale_ipv4", return_value=None))
     for patcher in patchers:
@@ -1603,6 +1620,22 @@ def _isolate_tailscale_probe():
     yield
     for patcher in reversed(patchers):
         patcher.stop()
+
+
+@pytest.fixture(autouse=True)
+def _restore_tailscale_probe_for_fake_cli(request, monkeypatch):
+    """``fake_tailscale_cli`` 用例恢复真探针入口（假 CLI 注入）。
+
+    这类用例自己把 ``shutil.which`` 钉到假 tailscale 脚本，
+    真入口只会跑假 CLI、永不触真实设备；隔离空值只会让
+    入口断言恒红。monkeypatch teardown 自动恢复隔离空值。
+    """
+    if request.node.get_closest_marker("fake_tailscale_cli") is None:
+        yield
+        return
+    for (module, attr), original in _TAILSCALE_PROBE_ORIGINALS.items():
+        monkeypatch.setattr(module, attr, original)
+    yield
 
 
 # ==================== Export ====================

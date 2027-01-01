@@ -2072,6 +2072,7 @@ markers = [
     "security: security-focused tests",
     "slow: 单次 10 分钟级以上的贵用例，默认由 tests/conftest.py 的 --run-slow 跳过，只在发版门禁加 --run-slow 跑",
     "gate_contract: 门禁契约用例——本地允许 skip 并写明原因，CI 单独跑 -m gate_contract 且断言 skipped == 0",
+    "fake_tailscale_cli: 用例以假 tailscale CLI 注入 shutil.which 真跑探针入口，conftest 恢复真函数（默认会话隔离钉空）",
 ]
 
 [tool.ruff]

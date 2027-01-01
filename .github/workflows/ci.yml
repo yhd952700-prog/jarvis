@@ -1561,6 +1561,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # bench_audit_append -> AuditStore -> sqlite_no_mmap sidecar
+      # judgement needs Node >=24.16 (pin 24.24.0); runner default
+      # Node 22 killed it before bandit even ran (CI 53184780013).
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:

@@ -141,6 +141,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       aria-modal="true" tabIndex={-1}
       aria-label={first ? "创建第一位员工" : "创建一位 AI 员工"}>
       <button type="button" className="modal-close" aria-label="关闭"
+        title="关闭（Esc）" aria-keyshortcuts="Escape"
         onClick={() => bridge.onClose()}>×</button>
       <div className="jc-create-scroll">
       <h3>{first ? "创建第一位员工" : "创建一位 AI 员工"}</h3>

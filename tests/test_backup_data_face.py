@@ -43,7 +43,11 @@ def test_pocs_and_workflow_pinned():
     assert 'PINNED = "2.2.0"' in polars
     assert "scan_parquet" in polars and "SQLContext" in polars
     assert ":latest" not in restic and ":latest" not in polars
-    assert "polars==2.2.0" in wf
+    # cluster25: hashed pin file, not a bare unhashed pip install
+    assert "--require-hashes" in wf
+    assert "packaging/ci-polars-poc-requirements.txt" in wf
+    req = (ROOT / "packaging/ci-polars-poc-requirements.txt").read_text()
+    assert "polars==2.2.0" in req and "--hash=sha256:" in req
     assert "main" in wf and "recovery/ci-root-cause" in wf
 
 

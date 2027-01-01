@@ -82,11 +82,50 @@ def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
     return False
 
 
+#: System-generated path/id shapes whose random tail is not
+#: a secret (ci shard25, run 53184780013): the upgrade
+#: downloader/stage/self-check mkdtemp dirs
+#: (``jarvis-upgrade-download-<pid>-<8 random>``), the
+#: backup id (``<timestamp>-<uuid8>``) and pytest tmp dirs.
+#: Judging the whole path compacted across ``/`` fabricated
+#: a long token and randomly refused ~0.3% of download
+#: artifact paths (measured 1/300), killing ledger.record
+#: for a download that had already verified.  Exact
+#: generated shapes only (generated-id precedent): the
+#: random tail is masked before judging, the rest of the
+#: path is judged whole, so a real secret beside a
+#: generated segment still refuses.
+_GENERATED_TAIL = re.compile(
+    r"(?<![A-Za-z0-9_-])"
+    r"(jarvis-(?:upgrade-download|upgrade-stage|selfcheck)"
+    r"-\d+)-[A-Za-z0-9_]{8}(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_-])"
+    r"(\d{8}T\d{6}Z)-[0-9a-f]{8}(?![0-9a-f])"
+    r"|(?<=/)(?:pytest-of-[A-Za-z0-9_.-]+|pytest-\d+"
+    r"|test_[A-Za-z0-9_]{1,30}\d+)(?=/)")
+
+
+def _mask_generated_tails(text: str) -> str:
+    return _GENERATED_TAIL.sub(
+        lambda m: m.group(1) or m.group(2) or "pytest-tmp",
+        text)
+
+
+def _mascot_labelled_bad(text: str) -> bool:
+    # Same generated-tail masking for the labelled face:
+    # it judged the whole artifact path and refused the
+    # same random tail on read-back (stored artifact_path
+    # read None) even where the write face accepted it.
+    from .mascot_value import _labelled_bad_text
+    return _labelled_bad_text(_mask_generated_tails(text))
+
+
 def _secret_shaped(text: str) -> bool:
     # Separator-split secret is the same secret
     # (ledger check G); delegate split judgement.
     from .audit_value import _split_secret
     from .session_value import secret_shaped_text
+    text = _mask_generated_tails(text)
     if secret_shaped_text(text) or _split_secret(text):
         return True
     compact = "".join(
@@ -568,13 +607,12 @@ def ledger_path_or_none(value: Any) -> Optional[str]:
     # rode while company/key faces already refused them;
     # judgement delegates to the clean-text and mascot
     # labelled authorities, café/prose filenames keep.
-    from .mascot_value import _labelled_bad_text
     from .path_value import alias_component_or_none
     for segment in text.replace("\\", "/").split("/"):
         if segment in EMPTY_DOT_SEGMENTS:
             continue
         if alias_component_or_none(segment) is None \
-                or _labelled_bad_text(segment) \
+                or _mascot_labelled_bad(segment) \
                 or (" " not in segment and _clean_text(
                     segment, MAX_LEDGER_PATH_CHARS) is None):
             return None
@@ -593,10 +631,9 @@ def ledger_reason_text(value: Any) -> Optional[str]:
     # pin code 1234 beside the note/OCR faces that already
     # refused them; judgement delegates to the mascot
     # labelled authority, prose (token count 5) keeps.
-    from .mascot_value import _labelled_bad_text
     if _unsafe_text(text, multiline=True) \
             or _secret_shaped(text) \
-            or _labelled_bad_text(text):
+            or _mascot_labelled_bad(text):
         return None
     if len(value) > MAX_LEDGER_REASON_CHARS:
         return text + "…[truncated]"
@@ -645,12 +682,11 @@ def _judged_detail(value: Any) -> Optional[dict]:
             # detail while params faces keep it.  Labelled
             # PII/bank/pin values rode beside it; judgement
             # delegates to the mascot labelled authority.
-            from .mascot_value import _labelled_bad_text
             if budget[1] < 0 or _unsafe_text(
                     node, multiline=True) \
                     or (not _bare_email(node.strip())
                         and _secret_shaped(node)) \
-                    or _labelled_bad_text(node):
+                    or _mascot_labelled_bad(node):
                 raise ValueError
             return node
         if kind in (list, tuple):
@@ -768,10 +804,9 @@ def stored_text_or_empty(value: Any) -> str:
     # Labelled PII/bank/pin stored text read back whole
     # (ledger check L); mascot labelled judgement, prose
     # keeps.
-    from .mascot_value import _labelled_bad_text
     if _unsafe_text(value, multiline=True) \
             or _secret_shaped(value) \
-            or _labelled_bad_text(value):
+            or _mascot_labelled_bad(value):
         return ""
     return value
 

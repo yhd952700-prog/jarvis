@@ -566,6 +566,7 @@ function ModalView({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
       aria-label={"title" in snap && snap.title
         ? snap.title : MODAL_LABEL[snap.kind]}>
       <button type="button" className="modal-close" aria-label="关闭"
+        title="关闭（Esc）" aria-keyshortcuts="Escape"
         onClick={() => bridge.onClose()}>×</button>
       <ModalBody snap={snap} bridge={bridge} />
     </div>

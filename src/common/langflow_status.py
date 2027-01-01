@@ -1,9 +1,11 @@
 """Langflow status single exit (逐面换开源 Langflow 面).
 
-上游 langflow-ai/langflow，MIT，钉版 1.14.1（[langflow] extra）。
-整套官方用法 = `langflow run` 服务 + /health_check +
-/api/v1/version + 登录/API key + /api/v1/run/{flow_id}，
-Actions 整装真跑 scripts/langflow_poc.py 证明。
+上游 langflow-ai/langflow，MIT，曾评估钉版 1.14.1；
+[langflow] extra 现为空（不钉装）。整套官方用法 =
+`langflow run` 服务 + /health_check + /api/v1/version +
+登录/API key + /api/v1/run/{flow_id}；POC 已随传递
+orjson Critical 阻断撤下（grype 硬门红 run 53116331354），
+无整装真跑证明，不宣称已接线。
 
 边界（如实登记，不假绿）：Langflow 是整套可视化工作流
 构建器+运行时，自带第二工作流权威与 464 包传递依赖
