@@ -14,6 +14,14 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+# Sole connection entry (H census batch 6): readonly stats/probes,
+# writer seed/bogus-revision faces, readonly backup source
+# (query_only off for the backup API) + backup-target destination.
+# The section-7 concurrent-WAL face stays bare on purpose (see there).
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite, connect_sqlite_backup_target,
+    connect_sqlite_readonly)
 PY = sys.executable
 import tempfile
 ROOT = Path(tempfile.mkdtemp(prefix="jarvis-db-drill-"))
@@ -43,7 +51,7 @@ def alembic(db: Path, *args, expect=0):
     return r
 
 def stats(db: Path):
-    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    c = connect_sqlite_readonly(db)
     tables = [r[0] for r in c.execute(
         "select name from sqlite_master where type='table' order by name")]
     idx = c.execute("select count(*) from sqlite_master where type='index'").fetchone()[0]
@@ -60,7 +68,7 @@ def stats(db: Path):
                 counts=counts, hashes=hashes)
 
 def seed_tasks(db: Path, n=5, prefix="drill"):
-    c = sqlite3.connect(db)
+    c = connect_sqlite(str(db))
     gcols = [r[1] for r in c.execute("pragma table_info(goals)")]
     gvals = dict(id="g1", description="drill goal", priority=1, status="active",
                  metadata="{}", created_at="2026-12-31 00:00:00",
@@ -113,10 +121,10 @@ for rev in _REVS[:-1]:  # every old revision -> head, data preserved
 
 # 3 backup (sqlite online backup API) + sha256, seed fresh first
 seed_tasks(fresh, 7, "fresh")
-src = sqlite3.connect(fresh)
+src = connect_sqlite_readonly(fresh, query_only=False)
 bak = ROOT / "backup/jarvis_ai_os.bak.db"; bak.parent.mkdir(parents=True, exist_ok=True)
 if bak.exists(): bak.unlink()
-dst = sqlite3.connect(bak); src.backup(dst); dst.close(); src.close()
+dst = connect_sqlite_backup_target(bak); src.backup(dst); dst.close(); src.close()
 sha = hashlib.file_digest(bak.open("rb"), "sha256").hexdigest()
 print(f"  backup bytes={bak.stat().st_size} sha256={sha}")
 check("backup created", bak.stat().st_size > 0)
@@ -157,7 +165,8 @@ check("consistency hashes equal", a["hashes"] == b["hashes"])
 rb = ROOT / "rollback/db.db"; rb.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(fresh, rb)
 alembic(rb, "downgrade", "006")
-cols = [r[1] for r in sqlite3.connect(rb).execute("pragma table_info(tasks)")]
+_rc = connect_sqlite_readonly(rb)
+cols = [r[1] for r in _rc.execute("pragma table_info(tasks)")]; _rc.close()
 check("downgrade 006 drops due_date", "due_date" not in cols)
 alembic(rb, "upgrade", "head")
 st = stats(rb)
@@ -180,7 +189,7 @@ check("malformed DATABASE_URL refused", r.returncode != 0,
       (r.stdout + r.stderr).strip().splitlines()[-1][:160])
 fb = ROOT / "fail/db.db"; fb.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(fresh, fb)
-c = sqlite3.connect(fb); c.execute("update alembic_version set version_num='999bogus'")
+c = connect_sqlite(str(fb)); c.execute("update alembic_version set version_num='999bogus'")
 c.commit(); c.close()
 r = alembic(fb, "upgrade", "head", expect=None)
 check("bogus revision upgrade fails loudly", r.returncode != 0)
@@ -194,6 +203,13 @@ check("stamp recovery rows intact", st["counts"]["tasks"] == 7 and st["integ"] =
       f"recovery_s={time.time()-t_rec:.1f}")
 
 # 7 concurrent writers WAL + busy_timeout
+# Deliberately bare (census batch 6 disposition, pinned in
+# tests/test_h_bare_connect_fk_audit.py): this face drills WAL
+# multi-process writers themselves -- the sole writer entry
+# switches journal_mode back to DELETE (no-mmap charter), which
+# would destroy the WAL concurrency under test, and the
+# backup-target entry must not be abused as a generic WAL
+# writer. Same class as session_scale/backup_scale WAL faces.
 conc = ROOT / "conc/db.db"; conc.parent.mkdir(parents=True, exist_ok=True)
 if conc.exists(): conc.unlink()
 c = sqlite3.connect(conc)
@@ -207,7 +223,8 @@ def writer(w):
     c.close(); return w
 with ProcessPoolExecutor(max_workers=4) as ex:
     list(ex.map(writer, range(4)))
-n = sqlite3.connect(conc).execute("select count(*) from t").fetchone()[0]
+_rc = connect_sqlite_readonly(conc)
+n = _rc.execute("select count(*) from t").fetchone()[0]; _rc.close()
 check("concurrent 4x50 writes", n == 200, f"rows={n}")
 
 if "--keep" not in sys.argv:

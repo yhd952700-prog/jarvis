@@ -25,7 +25,12 @@ snapshot backup faces): total 46, verify category zero; after
 database-f35addaac233 migrated the three acceptance backup e2e
 scripts (cross_version readonly probes, migration readonly poll,
 routes_diff immutable archive count + checkpoint writer + readonly
-path scan): total 39, acceptance category zero. Any new
+path scan): total 39, acceptance category zero; after
+database-63c395c53b0f migrated the ops drill scripts
+(backup_restore_drill all 5 faces; db_migration_drill 7 of 9, the
+concurrent-WAL writer face deliberately bare -- the sole writer
+entry switches journal back to DELETE and would destroy the WAL
+concurrency under test): total 27. Any new
 file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
@@ -75,8 +80,7 @@ BARE_CONNECT_REGISTRY = {
     "scripts/e6b_check.py": (1, "forensic-probe"),
     "scripts/forensics_evidence_store_pollution.py": (1, "forensic-probe"),
     "scripts/measure_coldstart_fsync.py": (1, "bench"),
-    "scripts/ops/backup_restore_drill.py": (5, "drill"),
-    "scripts/ops/db_migration_drill.py": (9, "drill"),
+    "scripts/ops/db_migration_drill.py": (2, "drill"),
     "scripts/upgrade_drill.py": (3, "drill"),
 }
 
@@ -116,7 +120,7 @@ def test_bare_connect_census_exactly_registered():
     harness = (ROOT / "scripts/acceptance/backup_migration_e2e.py").read_text()
     assert '"sitecustomize.py"' in harness
     assert "_sqlite3.connect = connect" in harness
-    assert sum(expected.values()) == 39
+    assert sum(expected.values()) == 27
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
@@ -142,9 +146,20 @@ def test_bare_connect_census_exactly_registered():
     # Deliberately not migrated: session_scale WAL/synchronous,
     # upgrade_drill cross-tree, forensic-probe never-imports-src,
     # bench raw ceilings, backup_scale WAL-recovery.
+    # Batch 6 (database-63c395c53b0f): ops drill scripts --
+    # backup_restore_drill readonly counts/approval probes + seed
+    # writers (5), db_migration_drill readonly stats/probes, seed/
+    # bogus-revision writers, readonly backup source (query_only
+    # off) + backup target (7); 12 calls migrated, 39 -> 27.
+    # Deliberately not migrated: db_migration_drill section-7
+    # concurrent-WAL face (2 calls: WAL creation + multi-process
+    # writers; sole writer entry forces journal DELETE, backup-
+    # target entry is not a generic WAL writer), upgrade_drill
+    # cross-tree, forensic-probe never-imports-src, bench raw
+    # ceilings, session_scale/backup_scale WAL faces.
     assert cats == {"entry-body": 3, "drill-exemption": 1,
                     "bench": 4, "forensic-probe": 5,
-                    "drill": 3}, cats
+                    "drill": 2}, cats
     assert "verify" not in cats
     assert "acceptance" not in cats
     # Acceptance (database-ac7affb01753): operator-writer zero.
@@ -681,3 +696,139 @@ def test_batch5_acceptance_backup_faces_real_db(tmp_path):
     corrupt = tmp_path / "corrupt.db"
     corrupt.write_bytes(b"SQLite format 3\x00garbagegarbage")
     routes._checkpoint(corrupt)  # DatabaseError swallowed, as before
+
+
+def test_batch6_ops_drill_faces_real_db(tmp_path):
+    # database-63c395c53b0f: ops drill scripts on real DBs --
+    # backup_restore_drill readonly db_count/snapshot_counts (hash
+    # untouched, missing/corrupt -> -1, missing never created);
+    # db_migration_drill stats/seed_tasks faces (FK-on seed with
+    # goals-before-tasks, readonly stats integrity/fk/counts/hash),
+    # its exact backup src/dst lines and bogus-revision writer line
+    # executed from source, and the section-7 WAL face pinned bare.
+    import ast
+    import hashlib
+    import sys
+
+    from src.common.sqlite_connection import (
+        connect_sqlite,
+        connect_sqlite_backup_target,
+        connect_sqlite_readonly,
+    )
+
+    def digest(p):
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    def make_db(path, ddl_rows):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = connect_sqlite(str(path))
+        try:
+            for sql, rows in ddl_rows:
+                conn.execute(sql)
+                conn.executemany(rows[0], rows[1]) if rows else None
+            conn.commit()
+        finally:
+            conn.close()
+
+    spec = importlib.util.spec_from_file_location(
+        "backup_restore_drill", ROOT / "scripts/ops/backup_restore_drill.py")
+    drill = importlib.util.module_from_spec(spec)
+    sys.modules["backup_restore_drill"] = drill
+    spec.loader.exec_module(drill)
+
+    data = tmp_path / "data"
+    make_db(data / "company_space.db", [
+        ("CREATE TABLE companies (id TEXT)", ("INSERT INTO companies VALUES (?)", [("c1",), ("c2",)])),
+        ("CREATE TABLE company_spaces (id TEXT)", ("INSERT INTO company_spaces VALUES (?)", [("s1",), ("s2",)])),
+        ("CREATE TABLE space_records (id TEXT)", ("INSERT INTO space_records VALUES (?)", [("r1",)])),
+    ])
+    make_db(data / "workbench.db", [
+        ("CREATE TABLE bots (id TEXT)", ("INSERT INTO bots VALUES (?)", [("b1",), ("b2",)])),
+    ])
+    make_db(data / "conversation_store.db", [
+        ("CREATE TABLE chat_sessions (id TEXT)", ("INSERT INTO chat_sessions VALUES (?)", [("x1",), ("x2",)])),
+    ])
+    make_db(data / "workspace" / "task_ledger.db", [
+        ("CREATE TABLE tasks (id TEXT)", ("INSERT INTO tasks VALUES (?)", [("t1",), ("t2",)])),
+    ])
+    make_db(data / "permission_center.db", [
+        ("CREATE TABLE approval_requests (request_id TEXT, status TEXT)",
+         ("INSERT INTO approval_requests VALUES (?,?)",
+          [("drill-appr-0", "approved"), ("drill-appr-1", "rejected")])),
+    ])
+    before = {str(p): digest(p) for p in sorted(data.rglob("*.db"))}
+    counts = drill.snapshot_counts(data)
+    assert counts == {"companies": 2, "spaces": 2, "space_records": 1,
+                      "bots": 2, "chat_sessions": 2, "tasks": 2,
+                      "approvals": 2, "approvals_approved": 1}, counts
+    assert {str(p): digest(p) for p in sorted(data.rglob("*.db"))} == before
+    missing = tmp_path / "missing.db"
+    assert drill.db_count(missing, "SELECT COUNT(*) FROM t") == -1
+    assert not missing.exists()  # readonly entry never creates
+    corrupt = tmp_path / "corrupt.db"
+    corrupt.write_bytes(b"SQLite format 3\x00garbagegarbage")
+    assert drill.db_count(corrupt, "SELECT COUNT(*) FROM t") == -1
+    assert drill.db_count(data / "workbench.db",
+                          "SELECT COUNT(*) FROM nope") == -1
+
+    # db_migration_drill runs its whole drill at import time, so its
+    # migrated faces are exercised by extracting the real function
+    # definitions / exact top-level lines from source, not copies.
+    source = (ROOT / "scripts/ops/db_migration_drill.py").read_text()
+    tree = ast.parse(source)
+    funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+             and n.name in ("stats", "seed_tasks")]
+    assert {n.name for n in funcs} == {"stats", "seed_tasks"}
+    ns = {"hashlib": hashlib, "Path": pathlib.Path,
+          "connect_sqlite": connect_sqlite,
+          "connect_sqlite_readonly": connect_sqlite_readonly}
+    exec(compile(ast.Module(body=funcs, type_ignores=[]),
+                 "db_migration_drill-faces", "exec"), ns)
+
+    mig = tmp_path / "mig.db"
+    make_db(mig, [
+        ("CREATE TABLE goals (id TEXT PRIMARY KEY, description TEXT,"
+         " priority INTEGER, status TEXT, metadata TEXT,"
+         " created_at TEXT, updated_at TEXT)", None),
+        ("CREATE TABLE tasks (id TEXT PRIMARY KEY,"
+         " goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,"
+         " description TEXT, task_type TEXT, depends_on TEXT,"
+         " status TEXT, priority INTEGER, metadata TEXT,"
+         " created_at TEXT)", None),
+        ("CREATE TABLE alembic_version (version_num TEXT)",
+         ("INSERT INTO alembic_version VALUES (?)", [("011",)])),
+    ])
+    ns["seed_tasks"](mig, 5, "old001")  # FK on: goal seeded first
+    mig_before = digest(mig)
+    st = ns["stats"](mig)
+    assert st["integ"] == [("ok",)] and st["fk"] == []
+    assert st["ver"] == [("011",)]
+    assert st["counts"]["tasks"] == 5 and st["counts"]["goals"] == 1
+    assert digest(mig) == mig_before  # stats readonly, hash untouched
+
+    bak = tmp_path / "bak.db"
+    lines = [ln for ln in source.splitlines()
+             if ln.startswith("src = connect_sqlite_readonly")
+             or ln.startswith("dst = connect_sqlite_backup_target")]
+    assert len(lines) == 2, lines
+    exec("\n".join(lines), {"connect_sqlite_readonly": connect_sqlite_readonly,
+                            "connect_sqlite_backup_target":
+                                connect_sqlite_backup_target,
+                            "fresh": mig, "bak": bak})
+    assert ns["stats"](bak)["counts"] == st["counts"]
+    assert ns["stats"](bak)["hashes"] == st["hashes"]
+    assert digest(mig) == mig_before  # backup source never written
+
+    bogus = [ln for ln in source.splitlines()
+             if ln.startswith("c = connect_sqlite(str(fb))")]
+    assert len(bogus) == 1, bogus
+    fb = tmp_path / "fb.db"
+    fb.write_bytes(mig.read_bytes())
+    exec(bogus[0] + "\nc.commit(); c.close()",
+         {"connect_sqlite": connect_sqlite, "fb": fb})
+    assert ns["stats"](fb)["ver"] == [("999bogus",)]
+
+    # Section-7 WAL face stays bare by disposition, pinned in source.
+    assert "Deliberately bare (census batch 6 disposition" in source
+    assert "pragma journal_mode=WAL" in source
+    assert len(_CONNECT_RE.findall(source)) == 2

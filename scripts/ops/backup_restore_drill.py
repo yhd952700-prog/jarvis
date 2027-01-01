@@ -15,6 +15,12 @@ import subprocess, sys, tempfile, time, urllib.request, urllib.error
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+# Sole connection entry (H census batch 6): readonly counts/approval
+# probes never open a (restored) store writer-capable; seed writers
+# go through the writer entry (FK on, journal DELETE discipline).
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite, connect_sqlite_readonly)
 BANNED_PORTS = {9051, 9123, 8991, 8992, 8993, 9041, 9042}
 CHECKS: dict = {}
 EVIDENCE: dict = {"checks": CHECKS, "timings": {}}
@@ -90,7 +96,9 @@ def sha256_file(p: Path) -> str:
 
 def db_count(db: Path, sql: str, args=()) -> int:
     if not db.exists(): return -1
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
+    try:
+        conn = connect_sqlite_readonly(db, timeout=10)
+    except sqlite3.Error: return -1
     try: return conn.execute(sql, args).fetchone()[0]
     except sqlite3.Error: return -1
     finally: conn.close()
@@ -163,7 +171,7 @@ def main() -> int:
         # ---- 2. 直播种聊天/任务/审批 + 文件/配置/凭证密文哨兵 ----
         now = time.time()
         conv = data / "conversation_store.db"
-        conn = sqlite3.connect(conv)
+        conn = connect_sqlite(str(conv))
         conn.execute("CREATE TABLE IF NOT EXISTS chat_sessions (session_id TEXT PRIMARY KEY,"
                      " agent_id TEXT NOT NULL DEFAULT 'jarvis', owner_principal TEXT NOT NULL DEFAULT '',"
                      " title TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,"
@@ -179,7 +187,7 @@ def main() -> int:
         os.environ["JARVIS_DATA_DIR"] = str(data)
         from src.gateway.task_ledger import TaskLedger
         TaskLedger(str(ledger))  # 建表
-        conn = sqlite3.connect(ledger)
+        conn = connect_sqlite(str(ledger))
         for i, (comp, bot) in enumerate(zip(companies, bots)):
             cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
             extra = ", last_seen_at" if "last_seen_at" in cols else ""
@@ -192,7 +200,7 @@ def main() -> int:
         conn.commit(); conn.close()
         from src.permission_center.store import PermissionCenterStore
         PermissionCenterStore(str(data / "permission_center.db"))
-        conn = sqlite3.connect(data / "permission_center.db")
+        conn = connect_sqlite(str(data / "permission_center.db"))
         for i, bot in enumerate(bots):
             conn.execute("INSERT OR REPLACE INTO approval_requests (request_id, agent_id, title,"
                          " status, created_at, decided_at, decided_by, decision_note)"
@@ -306,7 +314,7 @@ def main() -> int:
                        f"/v1/workbench/bots/{bots[0]['id']}?space_id={b['space_id']}",
                        token=token2)
         check("cross_space_single_404", code == 404, code)
-        conn = sqlite3.connect(f"file:{restored / 'permission_center.db'}?mode=ro", uri=True)
+        conn = connect_sqlite_readonly(restored / 'permission_center.db')
         rows = conn.execute("SELECT request_id, status, decided_by FROM approval_requests"
                             " WHERE request_id LIKE 'drill-appr-%' ORDER BY request_id").fetchall()
         conn.close()
