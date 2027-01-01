@@ -20,5 +20,10 @@
 from pathlib import Path as _Path
 
 _root_plugins = _Path(__file__).resolve().parents[2] / "plugins"
-if _root_plugins.is_dir() and str(_root_plugins) not in __path__:
-    __path__.append(str(_root_plugins))
+# ``import src.plugins.__init__`` (guardrails import sweep) executes
+# this file as a plain submodule with no __path__; only the package
+# execution carries one.
+_pkg_path = globals().get("__path__")
+if _pkg_path is not None and _root_plugins.is_dir() \
+        and str(_root_plugins) not in _pkg_path:
+    _pkg_path.append(str(_root_plugins))
