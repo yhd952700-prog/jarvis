@@ -804,3 +804,10 @@
   生成 NOT_VERIFIED）入口△（status 字段，无生产调用方）
   配套✓ CI△。剩余：image-verify 终态、权威裁定、前端
   真入口、QG 独立验收。不销账。
+- CI 终态：image-verify run 53120750306 success（首轮即绿，
+  uv 整装 invokeai==7.0.1 --torch-backend=cpu，
+  invokeai-web 起服务 root HTTP 200、/docs HTTP 200，
+  PASS；真生成 NOT_VERIFIED 无 GPU/模型）。五条件更新：
+  真装✓ 真跑✓（服务面）入口△ 配套✓ CI△（本 workflow
+  绿，整仓 CI 终态另计）。不销账待权威裁定 + 前端真入口
+  + QG 独立验收。
