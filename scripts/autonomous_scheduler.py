@@ -199,6 +199,11 @@ SEED = [
      "After ci-watch public push, workflow_dispatch dual-engine on recovery",
      "Run id + CLI_BACKUP_FULL_MANAGER_EVIDENCE counts/hash in log",
      "replenish"),
+    # Replenished 2027-01-01 after database-b696517ebb52 QG pass.
+    ("database", "Scripts bare-connect census shrink batch 2", 1, "light",
+     "Next registered scripts migrate to sole entry, semantics preserved",
+     "Census count down per-file authority, guards + real-DB regression pass",
+     "replenish"),
 ]
 
 
