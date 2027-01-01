@@ -95,10 +95,14 @@ def mem0_env_configured() -> bool:
                for name in _MEM0_REQUIRED_ENV)
 
 
-def _mem0_wanted(use_mem0: Any) -> bool:
-    """True 强制开、None 配置齐自动开、其余（含 "false"）关。"""
+def _mem0_wanted(use_mem0: Any, config: Any = None) -> bool:
+    """True 强制开、None 配置齐自动开、其余（含 "false"）关。
+
+    显式传 config dict 是明确启用意图（QG P3）：None 时也开，
+    不静默忽略走本地后端。
+    """
     if use_mem0 is None:
-        return mem0_env_configured()
+        return bool(config) or mem0_env_configured()
     return judged_flag(use_mem0)
 
 
@@ -1032,7 +1036,7 @@ class MemoryManager:
                         "get_all")):
                 raise ValueError("invalid memory backend")
             self.backend = backend
-        elif _mem0_wanted(use_mem0):
+        elif _mem0_wanted(use_mem0, self.config):
             self.backend = Mem0Backend(
                 config=self.config or None, user_id=user_id
             )
@@ -1187,7 +1191,7 @@ def create_memory_manager(
     未配置本地后端；True 强制、False 强制关。开启时 mem0 未装/
     未配置模型直接抛错，不静默降级。
     """
-    if _mem0_wanted(use_mem0):
+    if _mem0_wanted(use_mem0, config):
         backend: MemoryBackend = Mem0Backend(config=config, user_id=user_id)
     else:
         backend = InMemoryBackend(user_id=user_id)

@@ -10,8 +10,10 @@ a pinned dev preset only: not bundled, installed or
 redistributed. This exit only reports status via a PATH
 probe: it never imports, installs or runs Biome, never
 formats or lints Hughes files, and never echoes credentials.
-Installing it and running it on the frontend needs Hughes
-approval first.
+Hughes 2026-12-31 winners order approved install: now a
+pinned frontend devDependency (frontend/package.json +
+package-lock, biome.json, lint:biome script); CI installs it,
+local binary not bundled under disk quota.
 """
 from __future__ import annotations
 
@@ -24,4 +26,4 @@ __all__ = ["biome_status"]
 
 def biome_status() -> Dict[str, Any]:
     # PATH probe only; the tool itself is never executed.
-    return path_tool_status('biome', 'MIT OR Apache-2.0', ('biome',), 'runs_biome', 'status only; mature frontend formatter/linter part preset, not bundled or installed (platform binary about 86MB), install and format/lint runs need Hughes approval', pinned_version='2.6.12')
+    return path_tool_status('biome', 'MIT OR Apache-2.0', ('biome',), 'runs_biome', 'frontend devDependency pinned 2.6.12 (package-lock + biome.json + lint:biome); status probe only, CI installs and runs it, local binary not bundled (about 86MB)', pinned_version='2.6.12')

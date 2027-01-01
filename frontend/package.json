@@ -48,6 +48,7 @@
   },
   "description": "Jarvis workbench islands (roster/chat/create) built and injected into ui2-clean/index.html; sole frontend component layer",
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@types/node": "26.6.12",
     "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.12",
@@ -82,7 +83,8 @@
     "build:secondary": "vite build --config vite.secondary.config.ts",
     "build:calendar": "vite build --config vite.calendar.config.ts",
     "build:boot": "vite build --config vite.boot.config.ts",
-    "build:living3d": "vite build --config vite.living3d.config.ts"
+    "build:living3d": "vite build --config vite.living3d.config.ts",
+    "lint:biome": "biome check src"
   },
   "type": "module",
   "version": "2.0.2",

@@ -85,3 +85,27 @@
   状态 Hughes 点不到）；CI 对应 SHA ✗ 待推验。**不销账。**
 - 还剩：待给 133（已装待验 ≥9）、受限 19、对手 24、
   大自研面 9 项；本面欠真模型抽取真跑+前端入口+CI 绿。
+- QG 独立验收（5530234e2）：不销账，五条件 0/5 全闭，
+  P0/P1 无，P2 两条（自动启用爆炸半径：配置错员工构造抛错；
+  召回半边未接、真相三份 account_memory+kernels+knowledge），
+  P3 三条（SBOM 在册无落盘证据——上行 SBOM 说法作废，
+  只有 NOTICE/LICENSE-INVENTORY；five_pages 目录口径；
+  显式 config 被忽略——已修：config dict 即启用意图）。
+  销账还差真模型抽取+召回真跑、召回接提示词、前端状态入口、
+  CI SHA 绿、SBOM 口径修正。
+
+### 赢家先装（Hughes 2026-12-31 追加：没有重复也可以装）
+- 25 面赢家盘点：已声明/已装 qdrant/tantivy/mem0/graphiti/
+  hindsight/playwright/markitdown/docling/ollama/llama.cpp/
+  sherpa-onnx/whisper/APScheduler/langfuse/altair/three/
+  esbuild/vite/gitleaks/trivy(CI)/pika/kafka/nats/faststream/
+  duckdb/技能合集；未装待逐家：chrome-devtools-mcp/crawl4ai
+  选一/langgraph(已移除不回装)/litellm/funasr/temporal/
+  promptfoo-deepeval 选一/echarts-chartjs 选一/tauri/
+  keycloak-authentik 选一/infisical/github-mcp 预设/graphify
+  已声明/restic-rclone/biome/polars。功能重复落选不装第二
+  权威，受限找替代学设计；其余 298 中不重复真用得上逐家装。
+- 本批装 biome 2.6.12（MIT OR Apache-2.0，JS 工具链赢家）：
+  frontend devDependency + package-lock 再生 + biome.json +
+  lint:biome 脚本，biome_status 口径同批更新。真跑/CI 终态
+  待验（本机 86MB 二进制不落盘，CI 装），五条件未齐不销账。
