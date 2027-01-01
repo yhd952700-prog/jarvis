@@ -165,6 +165,10 @@ SEED = [
      "Close drift-gate registered exception: indexes declared in ORM, registry shrinks",
      "Registry count down with evidence, drift gate + guards pass",
      "replenish"),
+    ("database", "27 migration-only runtime tables authority disposition", 1, "light",
+     "Each runtime table declared in ORM or registered single authority with owner",
+     "Registry shrinks or per-table authority evidence, drift gate passes",
+     "replenish"),
 ]
 
 
