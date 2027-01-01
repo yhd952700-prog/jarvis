@@ -118,6 +118,17 @@ def _start_goal_thread(thread: threading.Thread) -> None:
         raise
 
 
+def _goal_max_in_flight() -> int:
+    """同时在跑的 Goal 上限（I/J v61）：后台目标每条一条非 daemon 线程
+    跑完整模型/工具链，此前准入无界，慢/挂死目标无限累积线程。"""
+    raw = (os.environ.get("JARVIS_GOAL_MAX_IN_FLIGHT") or "").strip()
+    try:
+        value = int(raw) if raw else 16
+    except ValueError:
+        value = 16
+    return max(1, min(256, value))
+
+
 def _butler_model_planning_enabled() -> bool:
     """Whether the butler path may call the configured default model.
 
@@ -807,6 +818,9 @@ class AIStateManager(SingletonMixin):
             # 并发目标：记录仍在执行的 goal id。只有最后一个结束的目标才能把
             # 员工 agent 标回 idle，否则一个目标收尾会把另一个目标的 agent 说成空闲。
             self._active_goals: Set[str] = set()
+            # Goal 准入登记（I/J v61）：在跑目标数封顶，槽位只在执行
+            # 真正结束时释放，满员在派活副作用前快速失败 503 可重试。
+            self._goal_admission: set[str] = set()
             # 员工级在跑目标：employee stable id -> {goal_id}。
             # 指名派活（pinned）是**独占**的：同一员工已有在跑目标时，第二次
             # 派活直接 409 employee_busy —— 行为固定为"拒绝"，不会两个目标
@@ -2408,6 +2422,11 @@ class AIStateManager(SingletonMixin):
         self._claim_employee_goal(
             employee.stable_id(), goal_id, exclusive=bool(pinned_agent)
         )
+        try:
+            self._claim_goal_admission(goal_id)
+        except BaseException:
+            self._release_employee_goal(goal_id)
+            raise
         employee.record_goal_submitted(goal_id)
         employee.mark_agents_busy()
         employee.record_activity(natural_language, employee.STATUS_RUNNING)
@@ -2417,6 +2436,7 @@ class AIStateManager(SingletonMixin):
             self._save_employee(employee)
         except Exception:
             # 目标还没开始执行：把刚占用的 agent 状态释放掉，别留下假 BUSY。
+            self._release_goal_admission(goal_id)
             self._release_employee_goal(goal_id)
             if self._unregister_active_goal(goal_id):
                 employee.mark_agents_idle()
@@ -2461,6 +2481,7 @@ class AIStateManager(SingletonMixin):
             except GoalPersistError as exc:
                 # 记录没落盘就绝不能让调用方看到 200 running：回滚内存记录、
                 # 释放 agent，并把真实失败原因返回给调用方。
+                self._release_goal_admission(goal_id)
                 with self._goal_lock:
                     self._goals.pop(goal_id, None)
                 self._release_employee_goal(goal_id)
@@ -2480,7 +2501,7 @@ class AIStateManager(SingletonMixin):
             # 落盘成功后才投影：台账写失败不影响已经启动的目标。
             self._project_to_ledger(running_entry)
             t = threading.Thread(
-                target=self._run_bound_goal,
+                target=self._run_goal_admitted,
                 args=(goal_id, natural_language, scope, plan_mode,
                       verification_criteria, True, project_id, pinned_agent, owner),
                 kwargs={
@@ -2500,17 +2521,28 @@ class AIStateManager(SingletonMixin):
             # 个永远不会被清理的线程记录。
             with self._goal_lock:
                 self._goal_threads[goal_id] = t
-            _start_goal_thread(t)
+            try:
+                _start_goal_thread(t)
+            except BaseException:
+                # 线程没起起来：准入/活跃/员工占用全部释放，不留假 running。
+                self._release_goal_admission(goal_id)
+                self._unregister_active_goal(goal_id)
+                self._release_employee_goal(goal_id)
+                raise
             # Register the link immediately (goal id is known up-front).
             self._link_goal_to_project(project_id, goal_id)
             return running_entry
 
-        entry = self._run_bound_goal(
-            goal_id, natural_language, scope, plan_mode, verification_criteria, True,
-            project_id, pinned_agent, owner, raise_on_persist=True,
-            avatar_bot_id=avatar_id, priority=priority_value,
-            dispatched_at=dispatched_at,
-        )
+        try:
+            entry = self._run_bound_goal(
+                goal_id, natural_language, scope, plan_mode,
+                verification_criteria, True,
+                project_id, pinned_agent, owner, raise_on_persist=True,
+                avatar_bot_id=avatar_id, priority=priority_value,
+                dispatched_at=dispatched_at,
+            )
+        finally:
+            self._release_goal_admission(goal_id)
         # Register the link once the goal exists (sync path).
         self._link_goal_to_project(project_id, goal_id)
         return entry
@@ -2527,6 +2559,36 @@ class AIStateManager(SingletonMixin):
         except Exception as exc:  # linking must never break goal creation
             logger.warning("goal->project link failed (%s/%s): %s",
                            project_id, goal_id, exc)
+
+    def _claim_goal_admission(self, goal_id: str) -> None:
+        """Goal 准入（I/J v61）：满员抛 503 goal_busy 可重试，派活前拒绝。"""
+        with self._goal_lock:
+            admission = getattr(self, "_goal_admission", None)
+            if admission is None:
+                admission = self._goal_admission = set()
+            if goal_id in admission:
+                return
+            if len(admission) >= _goal_max_in_flight():
+                raise GoalWorkError(
+                    503, "goal_busy",
+                    "同时在跑的目标已达上限，请稍后重试（目标没有开始执行）",
+                    extra={"retryable": True},
+                )
+            admission.add(goal_id)
+
+    def _release_goal_admission(self, goal_id: str) -> None:
+        with self._goal_lock:
+            admission = getattr(self, "_goal_admission", None)
+            if admission is not None:
+                admission.discard(goal_id)
+
+    def _run_goal_admitted(self, goal_id: str, *args: Any,
+                           **kwargs: Any) -> dict[str, Any]:
+        """后台目标线程体：槽位只在执行真正结束时释放。"""
+        try:
+            return self._run_bound_goal(goal_id, *args, **kwargs)
+        finally:
+            self._release_goal_admission(goal_id)
 
     def _unregister_active_goal(self, goal_id: str) -> bool:
         """移除目标的活跃/线程登记；返回是否已无其它活跃目标。
