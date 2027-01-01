@@ -261,7 +261,7 @@ def read_text_with_retry(
     for attempt in range(_READ_ATTEMPTS):
         try:
             with _open_regular_read(judged) as handle:
-                raw = handle.read(_MAX_READ_BYTES + 1)
+                raw = _read_up_to(handle, _MAX_READ_BYTES + 1)
             if len(raw) > _MAX_READ_BYTES:
                 raise StorageWriteError(
                     f"无法读取「{judged}」：文件过大，拒绝整份读入。")
@@ -550,6 +550,30 @@ def save_ledger_state(store_path: Any, state: Dict[str, Any],
     atomic_write_json(store_path(path), state)
 
 
+def _read_up_to(handle, limit: int) -> bytes:
+    """Read at most ``limit`` bytes without preallocating ``limit``.
+
+    ``BufferedReader.read(n)`` allocates an n-byte buffer up front,
+    so ``read(64MiB + 1)`` on a 100-byte state file transiently
+    allocated the full 64MiB cap on every bounded read (ci40266:
+    streamed backup export peak pinned at ~67MB by the goals /
+    employees bounded reads, defeating the streaming design).
+    Chunked reads keep the same bound and the same bytes; peak is
+    the actual content plus one chunk.
+    """
+    if limit <= 0:
+        return b""
+    chunks: list[bytes] = []
+    remaining = limit
+    while remaining > 0:
+        chunk = handle.read(min(256 * 1024, remaining))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
 def read_bounded_bytes(
     path: str | os.PathLike[str], max_bytes: int = _MAX_READ_BYTES
 ) -> bytes:
@@ -567,7 +591,7 @@ def read_bounded_bytes(
     for attempt in range(_READ_ATTEMPTS):
         try:
             with _open_regular_read(target) as handle:
-                raw = handle.read(max_bytes + 1)
+                raw = _read_up_to(handle, max_bytes + 1)
             if len(raw) > max_bytes:
                 raise StorageWriteError(
                     f"无法读取「{target}」：文件过大，拒绝整份读入。")
@@ -594,7 +618,7 @@ def read_prefix_bytes(path: str | os.PathLike[str], max_bytes: int) -> bytes:
     is the answer. Missing raises ``FileNotFoundError`` unchanged.
     """
     with _open_regular_read(host_path(os.fspath(path))) as handle:
-        return handle.read(max_bytes)
+        return _read_up_to(handle, max_bytes)
 
 
 def read_tail_bytes(path: str | os.PathLike[str], max_bytes: int) -> bytes:
@@ -610,7 +634,7 @@ def read_tail_bytes(path: str | os.PathLike[str], max_bytes: int) -> bytes:
         handle.seek(0, os.SEEK_END)
         size = handle.tell()
         handle.seek(max(0, size - max_bytes))
-        return handle.read(max_bytes)
+        return _read_up_to(handle, max_bytes)
 
 
 def read_bounded_text(

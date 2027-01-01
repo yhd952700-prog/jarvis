@@ -233,7 +233,14 @@ def observe(phase: str, level: int = logging.INFO) -> Callable:
             trace_id = ctx.trace_id or TraceContext.new_trace_id()
             token = _trace_id.set(trace_id)
             start = time.perf_counter()
-            logger.debug("ENTER %s %s", judged_phase, _safe_repr(args, kwargs))
+            # _safe_repr redacts/judges every argument string; computing
+            # it eagerly paid that judgement on every call even with
+            # DEBUG disabled (ci40266: 40k conversation appends timed
+            # out in _safe_repr). Log output is unchanged when DEBUG
+            # is enabled.
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug(
+                    "ENTER %s %s", judged_phase, _safe_repr(args, kwargs))
             try:
                 result = fn(*args, **kwargs)
                 elapsed = (time.perf_counter() - start) * 1000
