@@ -17,6 +17,10 @@ Google / Apple 云日历不作默认、不接线。
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import functools
+import os
+import threading
 from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -25,6 +29,7 @@ from fastapi import (APIRouter, Depends, File, Header, HTTPException, Query,
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from .engine_blocking import run_engine_blocking
 from .idempotency import idempotent_response
 from .account_context import (
     AccountContext,
@@ -43,6 +48,61 @@ from src.calendar_ledger.ledger import (
 )
 from src.common.engines import EngineUnavailableError
 from src.ocr import MAX_IMAGE_BYTES, ocr_image_bytes
+
+# Bounded admission for the sync calendar/ledger phases (ics
+# import DB write, CalDAV network sync, invoice parse IPC): bare
+# to_thread admitted unbounded (probe: 20 concurrent ics imports
+# all admitted, queued in the default executor pinning up to 5MB
+# each, zero refusals; a hung CalDAV server queued every later
+# sync behind it forever).  Full fails fast 503 retryable before
+# touching disk/network, slot released only when the worker
+# thread truly ends so cancel cannot free it early or
+# double-import.  OCR itself shares the engine pool (v41) so the
+# same CPU engine is not double-capped.
+_CALENDAR_BLOCKING_LOCK = threading.Lock()
+_CALENDAR_BLOCKING_INFLIGHT = 0
+_CALENDAR_BLOCKING_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+
+
+def _max_calendar_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_CALENDAR_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
+async def _run_calendar_blocking(code: str, message: str, fn, *args):
+    global _CALENDAR_BLOCKING_INFLIGHT, _CALENDAR_BLOCKING_POOL
+    with _CALENDAR_BLOCKING_LOCK:
+        if _max_calendar_blocking_in_flight() <= \
+                _CALENDAR_BLOCKING_INFLIGHT:
+            raise HTTPException(status_code=503, detail={
+                "code": code, "retryable": True, "message": message})
+        if _CALENDAR_BLOCKING_POOL is None:
+            _CALENDAR_BLOCKING_POOL = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=64,
+                    thread_name_prefix="jarvis-calendar-blocking")
+        _CALENDAR_BLOCKING_INFLIGHT += 1
+        pool = _CALENDAR_BLOCKING_POOL
+
+    def _release(_future):
+        global _CALENDAR_BLOCKING_INFLIGHT
+        with _CALENDAR_BLOCKING_LOCK:
+            _CALENDAR_BLOCKING_INFLIGHT = max(
+                0, _CALENDAR_BLOCKING_INFLIGHT - 1)
+
+    try:
+        future = pool.submit(functools.partial(fn, *args))
+    except BaseException:
+        _release(None)
+        raise
+    future.add_done_callback(_release)
+    return await asyncio.wrap_future(future)
+
 
 calendar_router = APIRouter(prefix="/v1/calendar", tags=["calendar"])
 ledger_router = APIRouter(prefix="/v1/ledger", tags=["ledger"])
@@ -213,9 +273,10 @@ async def import_ics(
     data = await _read_capped_upload(
         file, _ICS_MAX_BYTES, ".ics 文件太大（上限 5MB）。")
     try:
-        count = await asyncio.to_thread(
-            _calendar_store().import_ics, data, "ics-import", context.principal
-        )
+        count = await _run_calendar_blocking(
+            "calendar_import_busy", "日历导入繁忙，稍后再试。",
+            _calendar_store().import_ics, data, "ics-import",
+            context.principal)
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -233,15 +294,17 @@ async def caldav_sync(
 ) -> Dict[str, Any]:
     """从用户自己的 CalDAV 服务拉日程（密码只用于本次连接，不存储）。"""
     try:
-        count = await asyncio.to_thread(
+        count = await _run_calendar_blocking(
+            "caldav_sync_busy", "CalDAV 同步繁忙，稍后再试。",
             sync_caldav, body.url, body.username, body.password,
-            None, context.principal,
-        )
+            None, context.principal)
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
             detail={"message": exc.detail, "install_hint": exc.install_hint},
         ) from exc
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001 - 外部服务错误如实转 502
         raise HTTPException(status_code=502, detail="CalDAV 同步失败。") from exc
     return {"imported": count, "license_note": "caldav 按 Apache-2.0 使用"}
@@ -289,7 +352,9 @@ async def expense_from_image(
     data = await _read_capped_upload(
         file, MAX_IMAGE_BYTES, "图片太大，单张上限 20MB。")
     try:
-        ocr = await asyncio.to_thread(ocr_image_bytes, data, file.filename or "receipt.jpg")
+        ocr = await run_engine_blocking(
+            "ocr_busy", "文字识别繁忙，稍后再试。",
+            ocr_image_bytes, data, file.filename or "receipt.jpg")
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -298,7 +363,9 @@ async def expense_from_image(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # parse_invoice 是同步判定 IPC，async 端点直调会冻结事件循环（CA）。
-    parsed = await asyncio.to_thread(parse_invoice_text, ocr.text)
+    parsed = await _run_calendar_blocking(
+        "ledger_parse_busy", "票据解析繁忙，稍后再试。",
+        parse_invoice_text, ocr.text)
     # 金额不确定的标“待确认”，不编数：amount_cents 为 None 时前端必须让
     # 用户手动填金额才能点确认（ExpenseConfirm 要求 amount_cents > 0）。
     amount_missing = parsed.amount_cents is None

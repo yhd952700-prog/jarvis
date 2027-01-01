@@ -28,6 +28,9 @@ pass; a real viewer must be root/Owner.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import os
+import threading
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -41,6 +44,59 @@ from src.common.sse_value import (
     frame_reason_or_default,
     screenshot_bytes_or_none,
 )
+
+# Bounded admission for sync screenshot fetch in the SSE frame
+# streams: bare to_thread admitted unbounded streams, each frame
+# queued in the default executor pinning a full PNG; a hung
+# capture queued every later frame/stream behind it forever.
+# Full fails fast (stream ends honestly with desktop_frame_busy,
+# client may reconnect) before touching the capture, slot
+# released only when the worker thread truly ends so
+# disconnect/cancel cannot free it early or double-capture.
+_DESKTOP_BLOCKING_LOCK = threading.Lock()
+_DESKTOP_BLOCKING_INFLIGHT = 0
+_DESKTOP_BLOCKING_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+
+
+def _max_desktop_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_DESKTOP_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
+async def _run_desktop_blocking(fn):
+    global _DESKTOP_BLOCKING_INFLIGHT, _DESKTOP_BLOCKING_POOL
+    with _DESKTOP_BLOCKING_LOCK:
+        if _max_desktop_blocking_in_flight() <= \
+                _DESKTOP_BLOCKING_INFLIGHT:
+            raise HTTPException(status_code=503, detail={
+                "code": "desktop_frame_busy", "retryable": True,
+                "message": "桌面画面繁忙，稍后再试。"})
+        if _DESKTOP_BLOCKING_POOL is None:
+            _DESKTOP_BLOCKING_POOL = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=64,
+                    thread_name_prefix="jarvis-desktop-blocking")
+        _DESKTOP_BLOCKING_INFLIGHT += 1
+        pool = _DESKTOP_BLOCKING_POOL
+
+    def _release(_future):
+        global _DESKTOP_BLOCKING_INFLIGHT
+        with _DESKTOP_BLOCKING_LOCK:
+            _DESKTOP_BLOCKING_INFLIGHT = max(
+                0, _DESKTOP_BLOCKING_INFLIGHT - 1)
+
+    try:
+        future = pool.submit(fn)
+    except BaseException:
+        _release(None)
+        raise
+    future.add_done_callback(_release)
+    return await asyncio.wrap_future(future)
 
 
 class SessionStartRequest(BaseModel):
@@ -423,7 +479,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         frames = min(max(int(max_frames), 1), 600)
         for seq in range(frames):
             try:
-                media_type, data, sha = await asyncio.to_thread(fetch)
+                media_type, data, sha = await _run_desktop_blocking(fetch)
+            except HTTPException as exc:  # busy: end honestly, retryable
+                code = (exc.detail.get("code")
+                        if isinstance(exc.detail, dict) else None)
+                yield {"event": "unavailable", "data": _json.dumps(
+                    {"reason": code or "desktop_frame_busy",
+                     "retryable": True}, ensure_ascii=False)}
+                return
             except Exception as exc:  # noqa: BLE001 - stream ends honestly
                 yield {"event": "unavailable", "data": _json.dumps(
                     {"reason": type(exc).__name__}, ensure_ascii=False)}
