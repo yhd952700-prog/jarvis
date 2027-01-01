@@ -185,6 +185,46 @@
   双模式统一经注入传输且 cachetools 冲突解除再评。守卫
   tests/test_litellm_face3_audit.py 4 passed（含双注入防复发
   断言，docstring 过时「无注入点」已修正）。QG 复审待派。
+- Bifrost 替代面评估（litellm QG 关单后补货，2026-12-31）：
+  maximhq/bifrost 官方仓 LICENSE 实读 Apache-2.0（GitHub API
+  spdx 同；企业功能为独立商业构建、仓内无 enterprise 目录、
+  永不拿）；形态是 Go 网关二进制/Docker 镜像（v2.10.0 镜像
+  约125MB、digest 钉版见 scripts/bifrost_guard_poc.py），非
+  Python 库，整套官方用法=config.json providers+OpenAI 兼容
+  /v1/chat/completions（provider/model）+自带 Web UI/管理 API。
+  守卫面源码实读（dev 分支 core/providers/utils ConfigureDialer/
+  checkDialIP、core/network/ssrf.go）：provider dialer 先解析
+  DNS、逐 IP 检查、再拨 IP 字面量（DNS 钉住等价、防 rebinding
+  TOCTOU）；RFC1918 默认拒绝（allow_private_network 显式开才
+  放行）、链路本地/未指定永远拒绝；openai/anthropic/deepseek/
+  ollama 四家均 ConfigureProxy+ConfigureDialer 同一 dialer，
+  chat 路径 MakeRequestWithContext 不跟重定向（跟重定向是
+  独立 FollowRedirects 函数、chat 未用）。与 Jarvis 守卫差：
+  回环任意端口永远放行（Jarvis 仅 Ollama/本地推理端口）、无
+  可信厂商主机名白名单层、无带 Key 只许 https、无 CGNAT/
+  组播全拒口径（checkDialIP 只管未指定/链路本地/私网）、
+  配 proxy 后 dial 检查跳过（代理侧解析）；凭据隔离更差——
+  provider Key 进 Bifrost 进程与 config.db（无 encryption_key
+  即明文）、请求日志/虚拟 Key/预算/自带 UI 皆第二治理面。
+  本地网关形态守出网两条路：①Bifrost 直出（靠其 dialer，
+  口径窄于 net_guard，安全降级）；②各 provider base_url 指
+  Jarvis 本地守卫中继、Bifrost 只持假 Key（守卫不降，但
+  Bifrost 只剩格式转换+重试/故障转移，与 providers.py 的
+  健康/取消/错误分类/故障转移双权威，除非同批整删自研路由
+  并把 Model Hub/每员工 Key/预算/Space 隔离改接 Bifrost
+  config API——那是迁移工程非换面，且 Windows 侧多一个
+  长驻进程/端口/config.db 生命周期与第二控制台形状冲突）。
+  POC 真跑：scripts/bifrost_guard_poc.py 入 tools-verify CI
+  （runner docker 跑 digest 钉版官方镜像+本地 mock 上游，
+  验 openai/deepseek/anthropic 路由、mistral RFC1918 默认
+  拒绝、groq 302 不跟随；本机不装 125MB 镜像），终态以 CI
+  run 为准、未出标 NOT_VERIFIED。裁定预登记：不选作面3
+  替代（守卫口径窄+凭据面扩大+双权威/迁移成本），保留
+  自研路由唯一权威；删自研 0 行，不销账。配套清单（若未来
+  重评采用须同批）：镜像 digest 锁+NOTICE（Apache-2.0）+
+  SBOM（Go 二进制面）+守卫/迁移测试+前端入口（Model Hub
+  改接、隐藏第二 UI）+Windows 进程托管/升级回滚。防复发
+  守卫 tests/test_bifrost_face3_audit.py。QG 验收待派。
 
 ### 面 4：浏览器 DevTools → chrome-devtools-mcp（BSD-3-Clause）2026-12-31
 - 换哪面：Chrome DevTools 检查面（console/network/performance/

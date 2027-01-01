@@ -21,6 +21,7 @@ on:
       - "eval/promptfoo/promptfooconfig.yaml"
       - "src/common/promptfoo_status.py"
       - "scripts/echarts_chart_poc.py"
+      - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
       - "src/ai/tools/oss_tools.py"
       - "frontend/package.json"
@@ -53,6 +54,8 @@ on:
       - "scripts/litellm_guard_poc.py"
       - "packaging/ci-litellm-poc-requirements.txt"
       - "tests/test_litellm_face3_audit.py"
+      - "scripts/bifrost_guard_poc.py"
+      - "tests/test_bifrost_face3_audit.py"
       - "src/common/opensandbox_runtime.py"
       - "tests/test_opensandbox_face.py"
       - "packaging/ci-opensandbox-poc-requirements.txt"
@@ -129,6 +132,9 @@ jobs:
           python -m pip install --require-hashes -r packaging/ci-litellm-poc-requirements.txt
           python scripts/litellm_guard_poc.py
 
+      - name: bifrost whole-gateway guard POC (face 3 alternative)
+        run: python scripts/bifrost_guard_poc.py
+
       - name: chrome-devtools-mcp whole-package MCP POC (face 4)
         run: python scripts/chrome_devtools_mcp_poc.py
 
@@ -178,6 +184,6 @@ jobs:
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: |
-          python -m pip install --require-hashes -r packaging/ci-prometheus-poc-requirements.txt -r packaging/ci-structlog-poc-requirements.txt
+          python -m pip install --require-hashes -r packaging/ci-prometheus-poc-requirements.txt -r packaging/ci-structlog-poc-requirements.txt -r packaging/ci-echarts-poc-requirements.txt
           python scripts/echarts_chart_poc.py
 
