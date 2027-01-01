@@ -503,3 +503,18 @@
   真跑△（manager 真跑✓、四引擎模型推理未证）
   入口✓配套✓CI△（本面步绿、整 run 红 echarts）。
   仍不销账。
+
+## 面 MCP 官方 SDK（2026-12-31，不销账待 CI 终态）
+- 实查：协议/会话/工具发现已 FastMCP 4.1.2（Apache-2.0）+
+  官方 mcp SDK 2.3.0（MIT）整套，2026-12-19 已删第二套
+  注册表/单例/健康检查/手写缓存；本面自研删除 0 行如实报，
+  无手写 JSON-RPC 第二权威（gateway/bridge 均走 FastMCP Client）。
+- 补官方 SDK 客户端真跑：scripts/mcp_official_sdk_poc.py 用
+  mcp.ClientSession+stdio_client 对参考 server 做
+  initialize/tools-list/tools-call(calculate=14) 断言；
+  packaging/ci-mcp-poc-requirements.txt 哈希闭包 70 包抽自
+  uv.lock/requirements.txt；tools-verify 同批加步+路径触发。
+  重活 Actions，本机未装未跑（NOT_VERIFIED 本地）。
+- 配套：pyproject mcp>=2,<3 + fastmcp-slim[client,server]==4.1.2
+  已声明、oss-registry/NOTICE 已登记、前端入口 gateway
+  /v1/mcp/* 已在。五条件：真装✓ 真跑△(待CI) 入口✓ 配套✓ CI△。
