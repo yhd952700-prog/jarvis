@@ -50,7 +50,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<2.16"
           python -m pip install "voxcpm==2.0.3" soundfile
-          python -c "import torch, voxcpm; print(torch.__version__)"
+          # voxcpm deps pull CUDA torchaudio from PyPI (libcudart.so.13
+          # missing on CPU runner, run 53119233974); realign torch +
+          # torchaudio to CPU wheels from the same index.
+          python -m pip install --force-reinstall --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<2.16" torchaudio
+          python -c "import torch, torchaudio, voxcpm; print(torch.__version__, torchaudio.__version__)"
 
       - name: VoxCPM official TTS POC (0.5B weights, CPU)
         run: python scripts/voxcpm_tts_poc.py
