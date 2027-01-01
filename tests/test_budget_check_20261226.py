@@ -63,6 +63,9 @@ def _stub_engine(monkeypatch):
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    # workspace_store_path 优先级 JARVIS_WORKSPACE_ROOT > JARVIS_DATA_DIR：
+    # 前序用例残留的 workspace root 会让预算文件落到共享目录、串扰本文件。
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
     _stub_engine(monkeypatch)
 
 
@@ -123,7 +126,11 @@ def test_stored_release_garbage_capped_not_crash():
                                      "model": "unknown-x"})
     path = budget.default_path()
     doc = json.load(open(path, encoding="utf-8"))
-    rec = next(iter(doc["employees"].values()))
+    # 按名定位 Eve 的记录：共享/残留 store 里第一条未必是 Eve，
+    # 改错记录会让 Eve 的用量没被抬高、exceeded 误判 False。
+    rec = doc["employees"].get("Eve") or next(
+        r for r in doc["employees"].values()
+        if isinstance(r, dict) and r.get("employee_name") == "Eve")
     rec["usage"]["cost"] = 100.0
     rec["releases"] = [
         {"extra_cost": 1e308, "extra_calls": 10 ** 30,

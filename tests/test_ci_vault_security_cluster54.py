@@ -5,12 +5,12 @@ satellite redactors, export sentinel, dual-engine gate, governance
 credential guard, display gate, egress/MCP scrubbers and the Hermes
 scanner trio, but the governance threat detector was still outside
 every census -- ``src/ai/governance.py`` ThreatDetector._PATTERNS
-(47 compiled patterns across 9 of the 11 ThreatCategory values,
+(53 compiled patterns across 9 of the 11 ThreatCategory values,
 feeding SecurityChain detect -> block -> audit via hardening) and
 its evasion-fold helper ``src/common/threat_value.py`` (17 module
 compiles decoding percent/QP/backslash/CSS/base64/base32/hex and
 folding spaced/leet text before the detector scans).  None of the
-64 compiles, the 11-category severity table or the blocking
+70 compiles, the 11-category severity table or the blocking
 severity set was registered anywhere; exact-text comparison shows
 zero patterns shared with the redaction/leak_scan/scan_value
 mirrors -- divergent copies: redaction gaining a shape never
@@ -30,7 +30,7 @@ MIRRORS = ("redaction", "leak_scan", "scan_value")
 GOVERNANCE = "src/ai/governance.py"
 THREAT_VALUE = "src/common/threat_value.py"
 CATEGORY_COUNTS = {
-    "PROMPT_INJECTION": 6, "TOOL_ABUSE": 9, "CREDENTIAL_THEFT": 4,
+    "PROMPT_INJECTION": 11, "TOOL_ABUSE": 9, "CREDENTIAL_THEFT": 5,
     "DATA_EXFILTRATION": 4, "MALICIOUS_AGENT": 5, "SUPPLY_CHAIN": 5,
     "MEMORY_LEAKAGE": 4, "POLICY_BYPASS": 5, "NETWORK_ABUSE": 5,
 }
@@ -111,7 +111,7 @@ def test_threat_detector_pattern_inventory():
                         assert all(_is_compile(e) for e in value.elts)
                         counts[key.attr] = len(value.elts)
                     assert counts == CATEGORY_COUNTS, counts
-                    assert sum(counts.values()) >= 47
+                    assert sum(counts.values()) >= 53
                     return
     raise AssertionError("ThreatDetector._PATTERNS not found")
 
@@ -156,7 +156,7 @@ def test_threat_value_compile_inventory():
                     containers[target.id] += 1
     assert dict(containers) == THREAT_VALUE_CONTAINERS, dict(containers)
     assert len(_compile_texts(THREAT_VALUE)) >= 17
-    assert len(_compile_texts(GOVERNANCE)) >= 47
+    assert len(_compile_texts(GOVERNANCE)) >= 53
     assert _inline_count(GOVERNANCE) == 0
     assert _inline_count(THREAT_VALUE) == 5
 

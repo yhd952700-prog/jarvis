@@ -17,7 +17,7 @@ HEALTH = (ROOT / "src/gateway/health.py").read_text(encoding="utf-8")
 
 def test_k2_health_probe_pure_memory_bounded():
     assert "纯内存路径" in HEALTH
-    assert "timeout=0.5" in HEALTH
+    assert "_PROBE_TIMEOUT_SECONDS = 2.0" in HEALTH
     assert "_PROBE_TIMEOUT_SECONDS" in HEALTH
 
 

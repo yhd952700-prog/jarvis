@@ -158,8 +158,13 @@ def test_a6_ci_imports_are_real_exports():
 
 def test_a7_main_test_job_installs_migrations():
     ci = _read(".github/workflows/ci.yml")
-    # 锁版安装面：uv sync --frozen + tests/migrations extras（不再浮动 pip）。
-    assert "uv sync --frozen --no-dev --extra tests --extra migrations" in ci
+    # 锁版安装面单一权威 scripts/ci/bootstrap-test-env.sh（内含
+    # uv sync --frozen + tests/migrations extras，不再浮动 pip）；
+    # 主 test job 必须走它，脚本本身必须真装 migrations。
+    assert "bash scripts/ci/bootstrap-test-env.sh" in ci
+    bootstrap = _read("scripts/ci/bootstrap-test-env.sh")
+    assert "uv sync --frozen --no-dev --extra tests --extra migrations" \
+        in bootstrap
 
 
 def test_a7_full_suite_workflows_install_migrations():
@@ -170,10 +175,12 @@ def test_a7_full_suite_workflows_install_migrations():
     # 不在此列）；release-readiness.yml --full 真跑全量套件，两 job
     # 同一安装面。
     cicd = _read(".github/workflows/ci-cd.yml")
-    assert "--extra tests --extra migrations" in cicd
+    assert "bash scripts/ci/bootstrap-test-env.sh" in cicd
+    bootstrap = _read("scripts/ci/bootstrap-test-env.sh")
+    assert "--extra tests --extra migrations" in bootstrap
     readiness = _read(".github/workflows/release-readiness.yml")
     assert readiness.count(
-        "uv sync --frozen --no-dev --extra tests --extra migrations"
+        "bash scripts/ci/bootstrap-test-env.sh"
     ) == 2
 
 
