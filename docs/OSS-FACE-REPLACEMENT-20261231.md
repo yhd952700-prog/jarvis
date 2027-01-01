@@ -1218,13 +1218,16 @@
   面台账/哈希闭包 packaging/ci-observability-
   poc-requirements.txt（uv universal 29 包，
   共享依赖钉 shipped 版本）。
-- 真跑：observability-verify Actions POC 已备
-  （prometheus_client 四型指标+exposition+
-  promtool check+server 抓取/PromQL/targets/
-  rules；langfuse SDK span/generation/score 经
-  OTLP protobuf+scores REST 本地捕获字节断言）；
-  终态待回填。真 Langfuse host+密钥/真用户
-  trace、生产 Prometheus 抓取/告警接线
-  NOT_VERIFIED。
-- 五条件：真装✓ 真跑△（POC 终态待）入口✓
-  配套✓ CI△。不销账，QG 独立验收欠。
+- 真跑：observability-verify run 53218960521
+  success（SHA 5d0ddc5b2；首轮 53211176172 红
+  根因 TemporaryDirectory 0700 容器 nobody 读
+  不到配置，chmod 0755 修绿）：prometheus_client
+  四型指标+exposition+promtool check+server
+  抓取/PromQL/targets/rules PASS；langfuse SDK
+  span/generation/score 经 OTLP protobuf+scores
+  REST 本地捕获字节断言 PASS。真 Langfuse
+  host+密钥/真用户 trace、生产 Prometheus
+  抓取/告警接线 NOT_VERIFIED。
+- 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
+  CI△（本 workflow 绿，整仓终态另计）。不销账，
+  QG 独立验收欠。
