@@ -11,7 +11,11 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import functools
 import logging
+import os
+import threading
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -66,6 +70,57 @@ from .space_guard import require_space_context
 router = APIRouter(prefix="/v1/voice", tags=["voice"])
 
 logger = logging.getLogger(__name__)
+
+# Async voice endpoints ran STT/TTS/voiceprint/diarize/translate
+# sync engines via bare asyncio.to_thread: admission was unbounded
+# (probe: 20 concurrent transcribes all admitted, queued in the
+# default executor pinning up to 25MB audio each, zero refusals, a
+# hung engine queued every later request behind it forever).
+# Bounded admission on a dedicated pool shared by all voice faces;
+# full fails fast 503 retryable before touching the engine, and
+# the slot is released only when the worker thread truly ends
+# (cancel of the awaiting request cannot free it early, so a
+# cancelled enroll cannot double-write past the cap).
+_VOICE_BLOCKING_LOCK = threading.Lock()
+_VOICE_BLOCKING_INFLIGHT = 0
+_VOICE_BLOCKING_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+
+
+def _max_voice_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_VOICE_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
+async def _run_voice_blocking(fn, *args):
+    global _VOICE_BLOCKING_INFLIGHT, _VOICE_BLOCKING_POOL
+    with _VOICE_BLOCKING_LOCK:
+        if _max_voice_blocking_in_flight() <= _VOICE_BLOCKING_INFLIGHT:
+            raise HTTPException(status_code=503, detail={
+                "code": "voice_busy", "retryable": True,
+                "message": "语音处理繁忙，稍后再试。"})
+        if _VOICE_BLOCKING_POOL is None:
+            _VOICE_BLOCKING_POOL = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=64,
+                    thread_name_prefix="jarvis-voice-blocking")
+        _VOICE_BLOCKING_INFLIGHT += 1
+        pool = _VOICE_BLOCKING_POOL
+
+    def _release(_future):
+        global _VOICE_BLOCKING_INFLIGHT
+        with _VOICE_BLOCKING_LOCK:
+            _VOICE_BLOCKING_INFLIGHT = max(
+                0, _VOICE_BLOCKING_INFLIGHT - 1)
+
+    future = pool.submit(functools.partial(fn, *args))
+    future.add_done_callback(_release)
+    return await asyncio.wrap_future(future)
+
 
 
 def _enroll_sync(principal: str, uploads: list) -> Dict[str, Any]:
@@ -182,10 +237,9 @@ async def voice_transcribe(
 ) -> Dict[str, Any]:
     data = await _read_capped_audio(file)
     try:
-        result = await asyncio.to_thread(
-            get_stt_provider().transcribe,
-            data, file.filename or "recording.webm", language,
-        )
+        result = await _run_voice_blocking(
+            lambda: get_stt_provider().transcribe(
+                data, file.filename or "recording.webm", language))
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -218,15 +272,15 @@ async def voice_speak(
     space_id = _validated_voice_space_id(context, body.space_id)
     try:
         if space_id:
-            result = await asyncio.to_thread(
+            result = await _run_voice_blocking(
                 lambda: get_tts_provider().synthesize(
                     body.text, body.voice, body.speed, space_id=space_id
                 )
             )
         else:
-            result = await asyncio.to_thread(
-                get_tts_provider().synthesize, body.text, body.voice, body.speed
-            )
+            result = await _run_voice_blocking(
+                lambda: get_tts_provider().synthesize(
+                    body.text, body.voice, body.speed))
     except TtsBudgetExceededError as exc:
         # 成本上限拒绝：429 + 上限/已花/本次预估全数报出，不只说“超了”。
         raise HTTPException(
@@ -434,7 +488,7 @@ async def voiceprint_enroll_endpoint(
         for upload in files
     ]
     try:
-        return await asyncio.to_thread(_enroll_sync, principal, uploads)
+        return await _run_voice_blocking(_enroll_sync, principal, uploads)
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -457,7 +511,7 @@ async def voiceprint_verify_endpoint(
     principal = _require_self(context)
     data = await _read_capped_audio(file)
     try:
-        return await asyncio.to_thread(
+        return await _run_voice_blocking(
             _verify_sync, principal, data,
             file.filename or "recording.wav")
     except EngineUnavailableError as exc:
@@ -555,7 +609,7 @@ async def wake_check_endpoint(file: UploadFile = File(...)) -> Dict[str, Any]:
 
     data = await _read_capped_audio(file)
     try:
-        return await asyncio.to_thread(
+        return await _run_voice_blocking(
             check_recording, data, file.filename or "recording.wav")
     except EngineUnavailableError as exc:
         raise HTTPException(
@@ -591,6 +645,8 @@ def list_voice_turns(
 
 
 def _voice_deep_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, HTTPException):
+        return exc
     if isinstance(exc, EngineUnavailableError):
         return HTTPException(
             status_code=503,
@@ -642,15 +698,15 @@ async def voice_transcribe_segments(
 
     data = await _read_capped_audio(file)
     try:
-        result = await asyncio.to_thread(
+        result = await _run_voice_blocking(
             transcribe_segments, data, file.filename or "recording.webm", language
         )
         segments = segments_container_or_raise(
             getattr(result, "segments", None))
         if diarize:
-            turns = await asyncio.to_thread(diarize_audio, data)
+            turns = await _run_voice_blocking(diarize_audio, data)
             segments = segments_container_or_raise(
-                await asyncio.to_thread(assign_speakers, segments, turns))
+                await _run_voice_blocking(assign_speakers, segments, turns))
         judged_segments = []
         for seg in segments:
             segment_shape_or_raise(seg)
@@ -685,7 +741,7 @@ async def voice_diarize(
 
     data = await _read_capped_audio(file)
     try:
-        turns = await asyncio.to_thread(diarize_audio, data, num_speakers)
+        turns = await _run_voice_blocking(diarize_audio, data, num_speakers)
     except Exception as exc:  # noqa: BLE001
         raise _voice_deep_error(exc) from exc
     judged_turns = []
@@ -730,7 +786,7 @@ async def voice_translate(
 
     _validated_voice_space_id(context, body.space_id)
     try:
-        result = await asyncio.to_thread(
+        result = await _run_voice_blocking(
             translate_text,
             body.text, body.target_language, body.source_language, body.agent_id,
         )
