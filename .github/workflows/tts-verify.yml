@@ -1,6 +1,13 @@
 name: tts-verify
 
 on:
+  push:
+    branches: ["recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/tts-verify.yml"
+      - "scripts/voxcpm_tts_poc.py"
+      - "src/common/voxcpm_tts_status.py"
+      - "tests/test_voxcpm_tts_face.py"
   pull_request:
     paths:
       - ".github/workflows/tts-verify.yml"
