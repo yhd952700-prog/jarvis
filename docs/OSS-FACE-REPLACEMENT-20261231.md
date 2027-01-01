@@ -209,3 +209,8 @@
   oss-registry/status note 口径已同步。销账还差：dispatch
   tools-verify 本 SHA 绿（push 不触发）、SBOM npm 类目、
   剩余评测判定去留、入口能跑套件或明示 status 先例终态。
+- CI 终态：tools-verify run 53089550739 @25d587e3d success，
+  promptfoo 步绿（官方整套真装真跑闭合）。五条件更新：
+  真装✓（CI runner）真跑✓ 入口✓（status 先例，点不到跑
+  套件明示）配套△（SBOM npm 未在册）CI✓。仍不销账，
+  欠 SBOM npm 类目+剩余评测判定去留+入口跑套件。
