@@ -276,3 +276,17 @@
   CI 对应 SHA 待推公开终态。未齐不销账。
 - 还剩：298 队列赢家63/不重复103/落选110/受限22；
   大自研面余持久化/向量余面/语音余面/可观测/安全扫描等。
+- QG 独立验收（05b348a64）：不销账，P1 POC 用 css_first
+  （上游 v0.4 已删）必挂、P2 Fetcher 默认 impersonate/
+  stealthy_headers 与 stealth-off 文案不符。已修
+  060e9f47b：css().first、显式关仿冒/隐身头、版本+普通
+  选择必落空断言、守卫禁 css_first。
+- CI 终态：tools-verify run 53093955212 @ea75f4fab，
+  scrapling 步 success（hash 钉安装+POC 真跑：
+  plain_after_change=False relocated_text='Jarvis Widget'
+  PASS）；整 run failure 因 echarts 步导入链缺 structlog
+  （face6 环境欠账，非本面）。五条件更新：真装✓（CI
+  runner）真跑✓ 入口✓（status 先例）配套△（SBOM 未含、
+  crawl4ai-check 落选入口并存、旧审计 doc 待标
+  superseded）CI△（本面步绿、整 run 红在 echarts）。
+  仍不销账。
