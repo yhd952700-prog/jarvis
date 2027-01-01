@@ -168,8 +168,12 @@ jobs:
             [ "$h" -ge 4 ] && break; sleep 5
           done
           $C ps
-          [ "$($C exec -T postgres psql -U jarvis -d jarvis_ai_os -tAc "SELECT v FROM ci_probe WHERE id=1")" = "persist-me" ]
-          [ "$($C exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning GET ci:probe')" = "persist-me" ]
+          pg_v="$($C exec -T postgres psql -U jarvis -d jarvis_ai_os -tAc "SELECT v FROM ci_probe WHERE id=1")"
+          echo "postgres ci_probe after down/up+restart: [$pg_v]"
+          [ "$pg_v" = "persist-me" ]
+          redis_v="$($C exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning GET ci:probe')"
+          echo "redis ci:probe after down/up+restart: [$redis_v]"
+          [ "$redis_v" = "persist-me" ]
           curl -fsS -X POST http://127.0.0.1:6333/collections/ci_probe/points/search \
             -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
             -d '{"vector":[0.1,0.2,0.3,0.4],"limit":1}' -o /tmp/qdrant-search.json
