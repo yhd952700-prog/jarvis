@@ -1226,10 +1226,12 @@ components:
     import_name: qdrant_client
     license: Apache-2.0
     category: vector-db
-    used: "no"
+    used: "yes"
     risk: low
-    action: 声明了但零引用；若要上 RAG，优先评估 sqlite-vec(MIT/Apache-2.0 双许可)
-      或 LanceDB(Apache-2.0) 这类嵌入式方案，避免额外运维
+    action: 面12 整套官方核销（2026-12-31）：qdrant_status 单出口 +
+      qdrant-check 入口 + 官方嵌入式 POC（must space_id 过滤）；
+      mem0 可选后端默认 qdrant、Docker infra 官方镜像；知识向量
+      索引按 B-12 仍本地 SQLite，不建第二权威
 
   # ---------------- 文档解析（知识库导入） ----------------
   - name: pypdf

@@ -53,6 +53,7 @@ def main() -> int:
         )
         client.upsert(
             collection_name=COLLECTION,
+            wait=True,
             points=[
                 models.PointStruct(
                     id=1, vector=[1.0, 0.0, 0.0, 0.0],
@@ -76,6 +77,7 @@ def main() -> int:
             return 1
         client.delete(
             collection_name=COLLECTION,
+            wait=True,
             points_selector=models.PointIdsList(points=[3]),
         )
         client.close()

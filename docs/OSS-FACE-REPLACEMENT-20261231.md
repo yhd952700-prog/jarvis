@@ -455,10 +455,13 @@
   仅守卫测引用，同步更新 a16/a10 守卫、旧 qdrant audit
   守卫换面12守卫）；payload 过滤真相归官方 Filter/
   FieldCondition，POC 真跑证跨 Space 不漏。
-- 五条件：真装✓（锁/hash/SBOM/NOTICE 齐）真跑△（CI POC
-  终态待验，本机未装 qdrant-client 配额）入口✓
-  （qdrant-check）配套✓ CI 对应 SHA 待推公开终态。
-  未齐不销账。
+- 五条件：真装△（锁/hash/SBOM/NOTICE 登记齐，pyproject
+  仅 >=1.9.0、本机未装、未随包）真跑△（CI POC 终态待验）
+  入口✓（qdrant-check）配套△（oss-registry 行本批更新，
+  SBOM/NOTICE 在册）CI 对应 SHA 待推公开终态。未齐不销账。
+- QG 独立验收：不销账，无 P0/P1；P2 五条件真装/配套过满
+  已降格△+registry 行更新，P3 审计文档 superseded 注记+
+  POC wait=True 已修。
 - 还剩：298 队列赢家63/不重复103/落选110/受限22
   （补扫扩账以最新台账为准）；大自研面逐面换续。
 

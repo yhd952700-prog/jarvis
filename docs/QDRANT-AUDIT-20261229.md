@@ -13,3 +13,5 @@
 逐点嘲讽：人家过滤进图遍历贾维斯连payload判定都没有——已落地；人家量化省97%内存贾维斯磁盘配额天天满——登记未还；三万星真发布 vs CI红/真后端没接/Windows没验/正式包没有——仍欠。
 
 验证：守卫红ImportError后绿4；窄回归 vector/embedding 收集红为稀疏树缺src.knowledge基线，--noconftest标注；ruff F,E9净。未验CI终态/全量conftest/Windows真机/对方运行时。
+
+> superseded（面12，2026-12-31）：judged_payload_filter 判定已删，payload 过滤真相归官方 qdrant-client Filter/FieldCondition，见 docs/OSS-FACE-REPLACEMENT-20261231.md 面12。
