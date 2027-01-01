@@ -617,6 +617,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         #: 在途库写（_db_write 跟踪）：取消等待不取消写本身；run() 停机
         #: 时排空它们再返回，close() 不会撞上半截写（Wave 4 P1(a)）。
         self._inflight_writes: set[asyncio.Task] = set()
+        #: 超时后等遗弃工作线程真结束再写失败的 watcher（v52）。
+        self._timeout_watchers: set[asyncio.Task] = set()
         self._active_ids: set[int] = set()
         #: 运行中 handler 登记（P1 Q2 cancel 真停）：job_id -> (loop, task)。
         #: cancel 可能来自别的线程（网关同步端点在线程池），信号必须
@@ -1940,7 +1942,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             error[:200],
         )
 
-    def _dead_letter(self, job: Dict[str, Any], error: str, attempts: int) -> None:
+    def _dead_letter(self, job: dict[str, Any], error: str, attempts: int) -> None:
         judged = _judged_job(job)
         if judged is None:
             return
@@ -2290,11 +2292,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             terminal["submitted"] = True
             return await self._db_write(fn, *args, **kwargs)
 
+        deferred = False
         try:
             # claim 与启动之间已被 cancel：handler 一步都不跑。
             self.raise_if_cancel_requested(job["id"])
             try:
-                await self._execute_inner(job, _terminal)
+                deferred = await self._execute_inner(job, _terminal)
             except asyncio.CancelledError:
                 if self.is_cancel_requested(job["id"]):
                     # 用户取消（P1 Q2）：DB 已是 cancelled、token 已清。
@@ -2323,13 +2326,17 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 self._cancel_requested.discard(int(job["id"]))
             _CURRENT_LEASE_TOKEN.reset(lease_ctx)
             _CURRENT_JOB_ID.reset(token)
-            self._active_ids.discard(job["id"])
+            if not deferred:
+                self._active_ids.discard(job["id"])
 
     async def _execute_inner(
         self,
         job: Dict[str, Any],
         _terminal: Callable[..., Any],
-    ) -> None:
+    ) -> bool:
+        # True = timeout fail-write deferred to a watcher that
+        # owns _active_ids until the abandoned worker thread
+        # truly ends (v52, no concurrent retry double-run).
         handler = self._handlers.get(job["job_name"])
         if handler is None:
             # 未知 handler 是配置错误：直接死信，不静默卡在 pending。
@@ -2339,7 +2346,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 f"handler not registered: {job['job_name']}",
                 attempts=job["attempts"],
             )
-            return
+            return False
         # handler 真正开始前先落「执行已开始」标记：崩溃恢复据此判断
         # 副作用是否可能已经发生（默认不可重入的任务不会被重跑）。
         # 库写走工作线程，不堵事件循环（Wave 4 P1(a)）。
@@ -2358,24 +2365,50 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 "handler not run",
                 job["id"],
             )
-            return
+            return False
         self.raise_if_cancel_requested(job["id"])
         timeout = _judged_job_timeout(job, self.job_timeout_seconds)
+        from src.tasks.job_blocking import (
+            inflight_futures_for,
+            reset_current_job_key,
+            set_current_job_key,
+        )
+        attempt_key = f"{job['id']}:{job.get('lease_token')}"
+        key_token = set_current_job_key(attempt_key)
         try:
             result = await asyncio.wait_for(
                 handler(**job["payload"]), timeout=timeout
             )
         except asyncio.TimeoutError:
-            await _terminal(
-                self._fail,
-                job,
+            error = (
                 f"TimeoutError: handler exceeded {timeout:g}s "
-                "and was cancelled",
-            )
+                "and was cancelled")
+            abandoned = inflight_futures_for(attempt_key)
+            if abandoned:
+                # Cancellation only abandoned the await; the sync
+                # worker thread is still running the side effects.
+                # Failing now would let the retry run concurrently
+                # with it (probe peak 3).  Keep the row running
+                # and let a watcher write the fail (retry/dead)
+                # only after the thread truly ends.  A hung
+                # thread leaves the job honestly running, never
+                # double-run; fencing still rejects the late
+                # write if the job was cancelled meanwhile.
+                watcher = asyncio.ensure_future(
+                    self._fail_after_abandoned(job, error, abandoned))
+                self._timeout_watchers.add(watcher)
+                watcher.add_done_callback(
+                    self._timeout_watchers.discard)
+                reset_current_job_key(key_token)
+                return True
+            reset_current_job_key(key_token)
+            await _terminal(self._fail, job, error)
         except asyncio.CancelledError:
+            reset_current_job_key(key_token)
             # handler 本身被取消：外层按 terminal 标志决定是否释放。
             raise
         except Exception as exc:  # noqa: BLE001 - 失败必须落 retry/dead，不能吞
+            reset_current_job_key(key_token)
             await _terminal(
                 self._fail, job, f"{type(exc).__name__}: {exc}"
             )
@@ -2383,10 +2416,23 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             # 协作式检查点：handler 吞掉 Task.cancel 跑完时，终态写
             # 前再查一次；即使不查，_complete 的 token fencing 也会
             # 拒绝（cancel 已清 token），状态保持 cancelled。
+            reset_current_job_key(key_token)
             self.raise_if_cancel_requested(job["id"])
             await _terminal(
                 self._complete, job["id"], result, job.get("lease_token")
             )
+        return False
+
+    async def _fail_after_abandoned(
+            self, job: Dict[str, Any], error: str,
+            abandoned: list) -> None:
+        try:
+            await asyncio.gather(
+                *(asyncio.wrap_future(f) for f in abandoned),
+                return_exceptions=True)
+            await self._db_write(self._fail, job, error)
+        finally:
+            self._active_ids.discard(job["id"])
 
     def _shedding_now(self) -> bool:
         """当前是否处于 shedding（信号函数失败按不 shed 计，不杀排程器）。"""
@@ -2548,6 +2594,17 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 await asyncio.gather(
                     *list(self._inflight_writes), return_exceptions=True
                 )
+            if self._timeout_watchers:
+                # Bounded drain: a thread finishing during
+                # shutdown still gets its fail/retry write; a
+                # hung thread must not hang shutdown (the row
+                # stays running for restart recovery, v52).
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(
+                        asyncio.shield(asyncio.gather(
+                            *list(self._timeout_watchers),
+                            return_exceptions=True)),
+                        timeout=2.0)
             with contextlib.suppress(Exception):
                 await self._db_write(self._release_host_lease)
 

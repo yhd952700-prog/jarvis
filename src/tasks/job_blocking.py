@@ -35,6 +35,32 @@ from typing import Any
 _LOCK = threading.Lock()
 _INFLIGHT = 0
 _POOL: concurrent.futures.ThreadPoolExecutor | None = None
+# Per-attempt in-flight registry (v52): the scheduler tags the
+# handler context with an attempt key; every blocking call made
+# under it registers its future here until the worker thread
+# truly ends.  A handler timeout can then tell "pure async,
+# cancellation really stopped it" apart from "a sync thread is
+# still running the side effects" and defer the fail/retry
+# write until that thread finishes -- otherwise the retry runs
+# concurrently with the abandoned attempt (probe: peak 3).
+_CURRENT_JOB_KEY: contextvars.ContextVar[str | None] = (
+    contextvars.ContextVar("jarvis_job_blocking_key", default=None))
+_INFLIGHT_BY_JOB: dict[str, set] = {}
+
+
+def set_current_job_key(key: str) -> contextvars.Token:
+    return _CURRENT_JOB_KEY.set(key)
+
+
+def reset_current_job_key(token: contextvars.Token) -> None:
+    _CURRENT_JOB_KEY.reset(token)
+
+
+def inflight_futures_for(key: str) -> list:
+    """Still-running worker futures registered under ``key``."""
+    with _LOCK:
+        return [f for f in _INFLIGHT_BY_JOB.get(key, ())
+                if not f.done()]
 
 
 class JobBlockingBusy(RuntimeError):
@@ -72,10 +98,23 @@ async def run_job_blocking(fn: Callable[..., Any], *args: Any,
         _INFLIGHT += 1
         pool = _POOL
 
+    job_key = _CURRENT_JOB_KEY.get()
+    released = False
+
     def _release(_future: Any) -> None:
+        nonlocal released
         global _INFLIGHT
         with _LOCK:
+            if released:
+                return
+            released = True
             _INFLIGHT = max(0, _INFLIGHT - 1)
+            if job_key is not None:
+                pending = _INFLIGHT_BY_JOB.get(job_key)
+                if pending is not None:
+                    pending.discard(_future)
+                    if not pending:
+                        del _INFLIGHT_BY_JOB[job_key]
 
     ctx = contextvars.copy_context()
     try:
@@ -84,5 +123,13 @@ async def run_job_blocking(fn: Callable[..., Any], *args: Any,
     except BaseException:
         _release(None)
         raise
+    if job_key is not None:
+        with _LOCK:
+            _INFLIGHT_BY_JOB.setdefault(job_key, set()).add(future)
     future.add_done_callback(_release)
+    if future.done():
+        # Completed before registration: the done callback may
+        # already have run, so clean the registry entry here.
+        if job_key is not None:
+            _release(future)
     return await asyncio.wrap_future(future)
