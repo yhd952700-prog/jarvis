@@ -189,6 +189,16 @@ SEED = [
      "Close NOT_VERIFIED: Go hash engine CLI backup/restore on Actions",
      "Actions run evidence counts/hash, or blocker named honestly",
      "replenish"),
+    # Replenished 2027-01-01 after database-75fd6ae7577c QG pass
+    # (blocker branch): Actions run owed by ci-watch push; census shrink.
+    ("database", "Scripts bare-connect census shrink batch", 1, "light",
+     "Migrate registered scripts bare-connects to sole entry, registry shrinks",
+     "Census count down with per-file authority, guards pass",
+     "replenish"),
+    ("database", "Dual-engine Actions run evidence for CLI backup drill", 2, "heavy",
+     "After ci-watch public push, workflow_dispatch dual-engine on recovery",
+     "Run id + CLI_BACKUP_FULL_MANAGER_EVIDENCE counts/hash in log",
+     "replenish"),
 ]
 
 
