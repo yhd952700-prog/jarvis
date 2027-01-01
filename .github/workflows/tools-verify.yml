@@ -29,6 +29,10 @@ on:
       - "scripts/scrapling_crawl_poc.py"
       - "src/common/scrapling_status.py"
       - "tests/test_scrapling_face7.py"
+      - "scripts/dbos_durable_poc.py"
+      - "packaging/ci-dbos-poc-requirements.txt"
+      - "src/workflow/durable.py"
+      - "tests/test_dbos_face8.py"
   workflow_dispatch:
 
 permissions:
@@ -110,6 +114,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-scrapling-poc-requirements.txt
           python scripts/scrapling_crawl_poc.py
+
+      - name: dbos whole-package durable kill-restart POC (face 8)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-dbos-poc-requirements.txt
+          python scripts/dbos_durable_poc.py
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: |

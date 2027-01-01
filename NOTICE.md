@@ -602,6 +602,15 @@ status entry only; not bundled or redistributed, running a
 crawl needs Hughes approval and own/authorised targets
 only, stealth fetchers off.
 
+DBOS (dbos 3.9.0, MIT, Copyright DBOS, Inc.): optional [dbos]
+extra, sole durable checkpoint face src/workflow/durable.py
+(engine/store stay workflow authority, no double-write);
+JARVIS_DBOS_DURABLE default off, Conductor proprietary piece
+never configured; hard transitive psycopg/psycopg-binary is
+LGPL-3.0-only (dynamic linking, extra not in default payload;
+fulfil LGPL duties before shipping it). Temporal not
+installed (second workflow authority, server cluster).
+
 Crawl4AI (crawl4ai 0.9.7, Apache-2.0, unclecode): optional
 dev-time web crawl preset, pinned, status entry only; not
 bundled or redistributed, running a crawl needs Hughes

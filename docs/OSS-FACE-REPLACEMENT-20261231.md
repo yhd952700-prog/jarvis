@@ -290,3 +290,27 @@
   crawl4ai-check 落选入口并存、旧审计 doc 待标
   superseded）CI△（本面步绿、整 run 红在 echarts）。
   仍不销账。
+
+### 面 8：工作流持久化 → DBOS 3.9.0（MIT）选一 Temporal 落选 2026-12-31
+- 选一证据：Temporal 须常驻 server 集群+第二工作流权威，
+  与单机形态/engine-store 唯一权威冲突；DBOS 官方整套
+  workflow/step checkpoint 嵌入式 SQLite system database，
+  已是唯一 durable checkpoint 面（src/workflow/durable.py，
+  engine 分段接线+Space 隔离+recovery-status 前端入口已在）。
+  Temporal 不装第二权威。删自研 0 行如实报：手写
+  checkpoint.py/试点壳此前已删，本面是整套真装真跑核销+
+  配套补齐，不是新替换；engine/store 业务真相不删。
+- 本批配套补齐：NOTICE 补 DBOS MIT+psycopg LGPL 登记（此前
+  缺）、packaging/ci-dbos-poc-requirements.txt hash 钉版
+  （uv.lock 闭包 12 包）、scripts/dbos_durable_poc.py 硬杀
+  step2 重启续跑 step1 不重跑、tools-verify 步（echarts 步
+  前，防 face6 环境红挡终态）+paths、守卫
+  tests/test_dbos_face8.py 3 passed、ruff 干净。
+- 本机未装 dbos（配额），POC 本地如实 FAIL 未装；整套真跑
+  走 tools-verify CI runner（face5/7 先例）。
+- 五条件：真装△（CI runner hash 钉装）真跑△（CI POC
+  终态待验）入口✓（recovery-status+工作页 island，默认关
+  JARVIS_DBOS_DURABLE 明示）配套△（SBOM 未含可选 extra
+  dbos，如实标）CI 对应 SHA 待推公开终态。未齐不销账。
+- 还剩：298 队列赢家63/不重复103/落选110/受限22；
+  大自研面余向量余面/语音余面/可观测/安全扫描等。
