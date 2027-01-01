@@ -512,7 +512,28 @@ class PreviewServerManager:
         finally:
             scheduler = self._watchdog_scheduler
             if scheduler is not None and not scheduler.cancelled:
-                scheduler.schedule()
+                try:
+                    scheduler.schedule()
+                except Exception:  # noqa: BLE001 - 自续失败不许链死
+                    # Timer start failure here used to propagate out
+                    # of the timer thread: scheduler stayed set with
+                    # nothing pending, legacy loop never started, and
+                    # idle reaping died silently until a new preview
+                    # (probe: tick raised, legacy alive=False). Drop
+                    # the dead scheduler and re-ensure, which retries
+                    # once then falls back to the legacy loop.
+                    logger.warning(
+                        "preview watchdog reschedule failed; "
+                        "falling back via ensure",
+                        exc_info=True,
+                    )
+                    try:
+                        scheduler.cancel()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if self._watchdog_scheduler is scheduler:
+                        self._watchdog_scheduler = None
+                    self._ensure_watchdog()
 
     def _ensure_watchdog(self) -> None:
         with self._watchdog_lock:

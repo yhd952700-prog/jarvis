@@ -10,6 +10,9 @@ Replenished 2026-12-31 (reliability queue empty, done 4): +3 real debts
 from 179 face ledger / G audit — face5 remaining eval judgements
 disposition (P1 light), face1 cachetools frontend entry (P2 light),
 garak Actions true-run NOT_VERIFIED debt (P3 heavy).
+Replenished 2027-01-01 (reliability pending empty, litellm awaiting QG):
+preview watchdog reschedule-failure fallback (P1 light, probe-proven)
++ preview manager singleton double-create race (P2 light, replenish).
 
 ## Route 1 ci — CI修红线
 - CI 26 unique FAILED terminal adjudication (heavy/Actions)

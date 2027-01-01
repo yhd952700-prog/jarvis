@@ -204,6 +204,17 @@ SEED = [
      "Next registered scripts migrate to sole entry, semantics preserved",
      "Census count down per-file authority, guards + real-DB regression pass",
      "replenish"),
+    # Replenished 2027-01-01 reliability pending empty (litellm task
+    # awaiting QG): probe-proven preview watchdog reschedule death.
+    ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
+     "Timer-start failure in tick self-reschedule must not kill idle "
+     "reaping silently; fall back to legacy loop, no fake pending",
+     "Probe before/after + regression tests pass, ruff F,E9 clean",
+     "route"),
+    ("reliability", "Preview manager singleton double-create race", 2, "light",
+     "Concurrent first-use must create exactly one manager, no orphan",
+     "Concurrency probe peak 1 + regression tests pass",
+     "replenish"),
 ]
 
 
