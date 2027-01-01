@@ -236,6 +236,23 @@ SEED = [
      "Census count down or per-file exemption evidence, guards + "
      "real-DB regression pass",
      "replenish"),
+    # Replenished 2027-01-01 after database-63c395c53b0f QG pass:
+    # census 27 registered calls; forensic-probe (5 files/11 calls)
+    # then bench (4 files/5 calls), buffer 2 deep. Entry-body,
+    # drill-exemption and WAL/cross-tree drill faces are terminal
+    # dispositions, not migration targets.
+    ("database", "Scripts bare-connect census shrink batch 7", 1, "light",
+     "Forensic-probe scripts migrate readonly faces to sole entry "
+     "where evidence integrity allows, else disposition with reason",
+     "Census count down or per-file exemption evidence, guards + "
+     "real-DB regression pass",
+     "replenish"),
+    ("database", "Scripts bare-connect census shrink batch 8", 2, "light",
+     "Bench scripts migrate or disposition raw-ceiling faces with "
+     "reason",
+     "Census count down or per-file exemption evidence, guards + "
+     "real-DB regression pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
