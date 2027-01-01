@@ -39,6 +39,6 @@ def invokeai_status() -> dict[str, Any]:
         'evaluated over ComfyUI (GPL-3.0 restricted, design '
         'only); heavy torch + GB model weights + GPU, '
         'Actions POC only, Pollinations/procedural stays '
-        'shipped image authority, authority ruling owed '
+        'shipped image authority, Hughes ruling 2027-01-01 connect entry invokeai-check when used, authority ruling done '
         'before wiring, zero self-built deleted',
         pinned_version='7.0.1')

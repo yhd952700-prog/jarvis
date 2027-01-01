@@ -40,7 +40,7 @@ def pi_harness_status() -> dict[str, Any]:
         'coding-harness winner over cline/aider/gemini-cli '
         '(duplicate losers, design only); heavy npm set, '
         'Actions POC only, Jarvis orchestration stays shipped '
-        'agent authority, approval/Space ruling owed before '
+        'agent authority, Hughes ruling 2027-01-01 approval+Space first, entry pi-check, ruling done before '
         'wiring, zero self-built deleted, model prompt '
         'NOT_VERIFIED',
         pinned_version='1.11.0')

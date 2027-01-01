@@ -323,6 +323,22 @@ _CATALOG = [
      "与 ee 关闭结论，只查状态不启动 Docker、不连账号、"
      "不读密钥）",
      "infisical", "MIT"),
+    ("voxcpm-check", "VoxCPM 语音状态（双轨裁定：日常 Kokoro、克隆/设计声音 VoxCPM，只查状态不合成）",
+     "voxcpm", "Apache-2.0"),
+    ("presidio-check", "Presidio 隐私状态（隔离运行裁定：版本兼容前不进正式包，只查状态）",
+     "presidio-analyzer", "MIT"),
+    ("opensandbox-check", "OpenSandbox 沙箱状态（本地隔离裁定，只查状态不执行命令）",
+     "opensandbox", "Apache-2.0"),
+    ("invokeai-check", "InvokeAI 图像状态（官方整套钉版，只查状态不生成）",
+     "invokeai", "Apache-2.0"),
+    ("activepieces-check", "Activepieces 自动化状态（CE 官方镜像钉版，只查状态不执行流程）",
+     "activepieces", "MIT"),
+    ("pi-check", "Pi 编码状态（官方整套钉版，审批+Space 之后，只查状态不执行）",
+     "@earendil-works/pi-coding-agent", "MIT"),
+    ("feishu-check", "飞书 CLI 状态（官方整套钉版，只查状态不连账号）",
+     "@larksuite/cli", "MIT"),
+    ("channels-check", "三渠道状态（Discord/Slack/Telegram 官方 SDK 钉版，只查状态不连账号）",
+     "discord.py", "MIT"),
     ("hyperframes-check", "视频合成校验（粘贴 HyperFrames 合成 "
      "HTML，用上游校验器查 composition-id/时长/stage 齐不齐；"
      "填 status 查钉版，只校验不渲染不启动浏览器）",
@@ -917,6 +933,14 @@ _EXAMPLES: Dict[str, Any] = {
     "github-mcp-check": ("输入 status 查 GitHub MCP 钉版与只读开关", "status", {}),
     "keycloak-check": ("输入 status 查 Keycloak 钉版与选一结论", "status", {}),
     "infisical-check": ("输入 status 查 Infisical 钉版与 ee 关闭结论", "status", {}),
+    "voxcpm-check": ("输入 status 查voxcpm-check状态与裁定", "status", {}),
+    "presidio-check": ("输入 status 查presidio-check状态与裁定", "status", {}),
+    "opensandbox-check": ("输入 status 查opensandbox-check状态与裁定", "status", {}),
+    "invokeai-check": ("输入 status 查invokeai-check状态与裁定", "status", {}),
+    "activepieces-check": ("输入 status 查activepieces-check状态与裁定", "status", {}),
+    "pi-check": ("输入 status 查pi-check状态与裁定", "status", {}),
+    "feishu-check": ("输入 status 查feishu-check状态与裁定", "status", {}),
+    "channels-check": ("输入 status 查channels-check状态与裁定", "status", {}),
     "hyperframes-check": (
         "粘贴 HyperFrames 合成 HTML，或填 status 查钉版",
         '<html data-composition-id="main" '
@@ -3502,6 +3526,94 @@ def _run_infisical_check(text: str,
     return infisical_status()
 
 
+def _run_voxcpm_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.voxcpm_tts_status import voxcpm_tts_status
+
+    if options:
+        raise _bad("voxcpm-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("voxcpm-check text must be: status")
+    return voxcpm_tts_status()
+
+
+def _run_presidio_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.presidio_pii import presidio_status
+
+    if options:
+        raise _bad("presidio-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("presidio-check text must be: status")
+    return presidio_status()
+
+
+def _run_opensandbox_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.opensandbox_runtime import opensandbox_status
+
+    if options:
+        raise _bad("opensandbox-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("opensandbox-check text must be: status")
+    return opensandbox_status()
+
+
+def _run_invokeai_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.invokeai_status import invokeai_status
+
+    if options:
+        raise _bad("invokeai-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("invokeai-check text must be: status")
+    return invokeai_status()
+
+
+def _run_activepieces_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.activepieces_platform_status import activepieces_platform_status
+
+    if options:
+        raise _bad("activepieces-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("activepieces-check text must be: status")
+    return activepieces_platform_status()
+
+
+def _run_pi_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.pi_harness_status import pi_harness_status
+
+    if options:
+        raise _bad("pi-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("pi-check text must be: status")
+    return pi_harness_status()
+
+
+def _run_feishu_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.feishu_cli_status import feishu_cli_status
+
+    if options:
+        raise _bad("feishu-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("feishu-check text must be: status")
+    return feishu_cli_status()
+
+
+def _run_channels_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.chat_channels_status import chat_channels_status
+
+    if options:
+        raise _bad("channels-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("channels-check text must be: status")
+    return chat_channels_status()
+
+
 def _run_hyperframes_check(text: str,
                            options: Dict[str, Any]
                            ) -> Dict[str, Any]:
@@ -5303,6 +5415,14 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "github-mcp-check": _run_github_mcp_check,
     "keycloak-check": _run_keycloak_check,
     "infisical-check": _run_infisical_check,
+    "voxcpm-check": _run_voxcpm_check,
+    "presidio-check": _run_presidio_check,
+    "opensandbox-check": _run_opensandbox_check,
+    "invokeai-check": _run_invokeai_check,
+    "activepieces-check": _run_activepieces_check,
+    "pi-check": _run_pi_check,
+    "feishu-check": _run_feishu_check,
+    "channels-check": _run_channels_check,
     "hyperframes-check": _run_hyperframes_check,
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,

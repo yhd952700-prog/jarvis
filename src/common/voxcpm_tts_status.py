@@ -35,5 +35,5 @@ def voxcpm_tts_status() -> dict[str, Any]:
         'py3.10 clone+submodule vs Jarvis py3.12); heavy '
         'torch>=2.5,<2.16 + GB weights, Actions POC only, '
         'Kokoro-82M stays shipped TTS authority, authority '
-        'ruling owed before wiring, zero self-built deleted',
+        'Hughes ruling 2027-01-01 dual-track: Kokoro daily, VoxCPM clone/design voice, entry voxcpm-check, zero self-built deleted',
         pinned_version='2.0.3')

@@ -37,6 +37,6 @@ def activepieces_platform_status() -> dict[str, Any]:
         'ee never enabled; heavy Docker platform, Actions POC '
         'only, src/workflow stays shipped workflow authority '
         'and piece-http stays shipped piece execution, '
-        'authority ruling owed before wiring, '
+        'Hughes ruling 2027-01-01 connect entry activepieces-check when used, '
         'zero self-built deleted',
         pinned_version='0.95.0')
