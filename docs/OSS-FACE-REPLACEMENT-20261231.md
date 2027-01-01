@@ -164,6 +164,27 @@
   面可守卫不足以换面，双权威更不可。删自研 0 行，不销账；
   待上游全 provider 统一经注入传输且 cachetools 冲突解除再评。
   质量预检：守卫 tests/test_litellm_face3_audit.py 真跑见 commit。
+- QG P1 返工双注入终态（reliability-c607d7aff51e，上段单注入
+  裁定作废）：POC 改为同时注入 litellm.client_session（sync）+
+  litellm.aclient_session（async）双 MockTransport 守卫，逐
+  provider sync completion + async acompletion 各跑一遍、hits
+  分开计数。tools-verify run 53108938551（head 9587c43f5）CI
+  runner 整套装 litellm==1.116.0+cachetools==7.1.1（hash 钉版），
+  litellm 步 success（整 run failure 系无关 echarts 步，不冒充
+  全绿）。逐 provider hits：openai/gpt-4o-mini sync ok 经
+  client_session（api.openai.com/v1/chat/completions）、async ok
+  经 aclient_session（同 URL）——双注入点均活；deepseek/
+  deepseek-chat sync+async 均零 hits AuthenticationError；
+  anthropic/claude-3-5-sonnet sync+async 均零 hits
+  AuthenticationError；ollama/llama3 sync+async 均零 hits
+  APIConnectionError。后三家双模式均绕过双注入守卫走自有传输
+  真实出网，证据至此完整（非单注入缺证）。裁定维持：不整套
+  采用、保留自研路由唯一权威、litellm 钉版预置 status-only
+  （enterprise/ 永不拿），另 cachetools 须降 8.0.5→7.1.1 与面1
+  TTL 唯一权威冲突。删自研 0 行，不销账；待上游全 provider
+  双模式统一经注入传输且 cachetools 冲突解除再评。守卫
+  tests/test_litellm_face3_audit.py 4 passed（含双注入防复发
+  断言，docstring 过时「无注入点」已修正）。QG 复审待派。
 
 ### 面 4：浏览器 DevTools → chrome-devtools-mcp（BSD-3-Clause）2026-12-31
 - 换哪面：Chrome DevTools 检查面（console/network/performance/
