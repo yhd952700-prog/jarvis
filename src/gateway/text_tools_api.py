@@ -346,6 +346,11 @@ _CATALOG = [
      "如 a,b,a,c，options capacity 填缓存能装几个，"
      "看命中/未命中/谁被淘汰；独立模拟不碰真实缓存）",
      "cachetools", "MIT"),
+    ("ttl-cache-check", "TTL 缓存过期模拟（粘贴逗号分隔的键序列，"
+     "如 supplier,price；options 填 ttl_seconds 存活秒数、"
+     "advance_seconds 模拟快进秒数、max_entries 容量，"
+     "看快进后谁还在、谁已过期；独立模拟不碰真实缓存）",
+     "cachetools", "MIT"),
     ("trash-check", "回收站状态（填 status，查 OS 回收站后端装没装、"
      "版本多少，只查状态绝不移动或删除任何文件）",
      "send2trash", "BSD-3-Clause"),
@@ -934,6 +939,12 @@ _EXAMPLES: Dict[str, Any] = {
     "lru-cache-check": ("粘贴逗号分隔键序列，如 a,b,a,c；"
                         "options capacity 填缓存容量",
                         "a,b,a,c", {"capacity": 2}),
+    "ttl-cache-check": ("粘贴逗号分隔键序列，如 supplier,price；"
+                        "options 填 ttl_seconds/advance_seconds/"
+                        "max_entries",
+                        "supplier,price",
+                        {"ttl_seconds": 60, "advance_seconds": 61,
+                         "max_entries": 10}),
     "trash-check": ("填 status 查回收站状态", "status", {}),
     "fulltext-check": ("填 status 查全文检索引擎状态", "status", {}),
     "fake-data": ("填种子数字，如 42；options count 条数、"
@@ -3961,6 +3972,57 @@ def _run_lru_cache_check(text: str,
     return result
 
 
+def _run_ttl_cache_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    """Keys + ttl/advance -> alive/expired (face1 entry debt).
+
+    Face1 swapped BoundedTtlDict storage to cachetools.TTLCache
+    but Hughes had no clickable surface for that chain (QG P2-3).
+    This runs the same BoundedTtlDict on an isolated fake clock:
+    write keys at t=0, advance, report who survived. No real
+    adapter cache is touched; absent cachetools is honest 503
+    upstream, never a hand-rolled fallback.
+    """
+    __import__("cachetools")  # (absent -> honest 503 upstream)
+    from src.common.ttl_cache import BoundedTtlDict
+
+    if set(options) != {"ttl_seconds", "advance_seconds",
+                        "max_entries"}:
+        raise _bad("ttl-cache-check needs options ttl_seconds, "
+                   "advance_seconds, max_entries")
+    ttl = options["ttl_seconds"]
+    advance = options["advance_seconds"]
+    max_entries = options["max_entries"]
+    if type(ttl) not in (int, float) or not 0 < ttl <= 86400:
+        raise _bad("ttl_seconds must be a number in (0,86400]")
+    if type(advance) not in (int, float) \
+            or not 0 <= advance <= 86400:
+        raise _bad("advance_seconds must be a number in [0,86400]")
+    if type(max_entries) is not int or not 1 <= max_entries <= 1000:
+        raise _bad("max_entries must be an int in 1..1000")
+    keys = [k.strip() for k in text.split(",")]
+    if not 1 <= len(keys) <= 100 or any(
+            not k or len(k) > 64 for k in keys):
+        raise _bad("text must be 1..100 comma-separated keys, "
+                   "each 1..64 chars")
+    now = [0.0]
+    cache = BoundedTtlDict(ttl_seconds=float(ttl),
+                           max_entries=max_entries,
+                           clock=lambda: now[0])
+    for key in keys:
+        cache[key] = key
+    present_before = list(cache.keys())
+    now[0] = float(advance)
+    alive = list(cache.keys())
+    return {"engine": "cachetools.TTLCache via BoundedTtlDict",
+            "ttl_seconds": ttl, "advance_seconds": advance,
+            "max_entries": max_entries, "sequence": keys,
+            "present_before_advance": present_before,
+            "alive_after_advance": alive,
+            "gone_after_advance": [k for k in present_before
+                                   if k not in alive]}
+
+
 def _run_fulltext_check(text: str,
                         options: Dict[str, Any]) -> Dict[str, Any]:
     """Full-text engine status only (patrol-entry-wiring10, tantivy)."""
@@ -5228,6 +5290,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "keyring-check": _run_keyring_check,
     "circuit-breaker-check": _run_circuit_breaker_check,
     "lru-cache-check": _run_lru_cache_check,
+    "ttl-cache-check": _run_ttl_cache_check,
     "trash-check": _run_trash_check,
     "fulltext-check": _run_fulltext_check,
     "fake-data": _run_fake_data,

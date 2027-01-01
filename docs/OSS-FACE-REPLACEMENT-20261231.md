@@ -44,8 +44,11 @@
 ### 面 1：TTL 缓存 → cachetools（MIT）2026-12-31
 - 换哪面：src/common/ttl_cache.py BoundedTtlDict 存储/过期/淘汰，
   integrations 13 个适配器 _cached_* 共用。内部面：
-  网关/前端未引用这 13 个适配器，Hughes 点不到此链，
-  前端入口条件欠账（QG P2-3），不冒充已接通。
+  网关/前端未引用这 13 个适配器；前端入口欠账（QG P2-3）
+  已由 ttl-cache-check 补齐（reliability-ed6d7414c700）：
+  通用工具面板动态列 catalog，Hughes 可点开预填示例真跑
+  同一 BoundedTtlDict 隔离快进模拟，缺 cachetools 诚实
+  503；CI 对应 SHA 未绿前仍不销五条件。
 - 换哪家：cachetools 8.0.5（MIT，已在锁 requirements.txt、
   SBOM/NOTICE 在册，本批 NOTICE/pyproject 注释同批更新）。
 - 删自研：手写 per-entry 时间戳表 _stamps、_prune_expired、
