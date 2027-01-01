@@ -9,8 +9,10 @@ providers; no real keys, no real provider network. Cases:
     keys in config, mock records path + credential header presence;
   mistral -> base_url on RFC1918 10.255.255.1 with
     allow_private_network unset (default off): expect dial refusal;
-  groq -> mock path answering 302 to /landed: expect redirect NOT
-    followed (landed never hit), matching Jarvis no-redirect guard.
+  groq -> mock path answering 302 to /landed: records whether the
+    redirect is followed (landed hit or not) against the Jarvis
+    no-redirect guard. Run 53112113926: followed (landed hit,
+    Authorization stripped on the followed request).
 Exit 0 means the POC itself completed with routing proven live
 (openai case ok); adoption readiness is the printed verdict.
 """

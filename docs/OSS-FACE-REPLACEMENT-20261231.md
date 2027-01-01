@@ -197,9 +197,8 @@
   DNS、逐 IP 检查、再拨 IP 字面量（DNS 钉住等价、防 rebinding
   TOCTOU）；RFC1918 默认拒绝（allow_private_network 显式开才
   放行）、链路本地/未指定永远拒绝；openai/anthropic/deepseek/
-  ollama 四家均 ConfigureProxy+ConfigureDialer 同一 dialer，
-  chat 路径 MakeRequestWithContext 不跟重定向（跟重定向是
-  独立 FollowRedirects 函数、chat 未用）。与 Jarvis 守卫差：
+  ollama 四家均 ConfigureProxy+ConfigureDialer 同一 dialer。
+  与 Jarvis 守卫差：
   回环任意端口永远放行（Jarvis 仅 Ollama/本地推理端口）、无
   可信厂商主机名白名单层、无带 Key 只许 https、无 CGNAT/
   组播全拒口径（checkDialIP 只管未指定/链路本地/私网）、
@@ -214,11 +213,23 @@
   并把 Model Hub/每员工 Key/预算/Space 隔离改接 Bifrost
   config API——那是迁移工程非换面，且 Windows 侧多一个
   长驻进程/端口/config.db 生命周期与第二控制台形状冲突）。
-  POC 真跑：scripts/bifrost_guard_poc.py 入 tools-verify CI
-  （runner docker 跑 digest 钉版官方镜像+本地 mock 上游，
-  验 openai/deepseek/anthropic 路由、mistral RFC1918 默认
-  拒绝、groq 302 不跟随；本机不装 125MB 镜像），终态以 CI
-  run 为准、未出标 NOT_VERIFIED。裁定预登记：不选作面3
+  POC 真跑终态：tools-verify run 53112113926 success（head
+  451b9fe83，含本评估 commit 07f1c75cc；runner docker 跑
+  digest 钉版官方镜像 v2.10.0+本地 mock 上游，本机未装
+  125MB 镜像）：openai/deepseek/anthropic 三家路由 ok
+  （mock 收到 /openai/v1/chat/completions 带 Authorization、
+  /deepseek/chat/completions 带 Authorization、/anthropic/
+  v1/messages 带 x-api-key，假 Key 按 provider 形状发出）；
+  mistral base_url 指向 RFC1918 10.255.255.1 默认拒绝
+  （502「connection to private IP 10.255.255.1 is not
+  allowed」，私网拒绝真跑成立）；groq 上游 302→/landed
+  被跟随（landed 实 hit、回环目标、跟随请求已剥
+  Authorization）——禁重定向不守，源码层 MakeRequestWith
+  Context 未跟随的推断被真跑推翻、以真跑为准（dial 检查
+  仍拦私网/链路本地重定向目标，但公网/回环重定向照跟，
+  与 Jarvis follow_redirects=False 口径不符）。ollama
+  路径、TLS SNI/证书、DNS rebinding 实拨未真跑，标
+  NOT_VERIFIED（源码证据如上）。裁定：不选作面3
   替代（守卫口径窄+凭据面扩大+双权威/迁移成本），保留
   自研路由唯一权威；删自研 0 行，不销账。配套清单（若未来
   重评采用须同批）：镜像 digest 锁+NOTICE（Apache-2.0）+

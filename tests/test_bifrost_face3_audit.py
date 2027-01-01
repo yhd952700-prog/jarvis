@@ -11,9 +11,10 @@ authority unless src/ai/providers.py routing is deleted wholesale
 and the Model Hub rewired to Bifrost's config API. Its provider
 dialer (core/providers/utils ConfigureDialer/checkDialIP, read at
 dev) does resolve-then-dial-IP-literal (DNS-pinning equivalent),
-refuses RFC1918 by default (allow_private_network opt-in), always
-refuses link-local/unspecified, and chat paths use
-MakeRequestWithContext (no redirect following) -- but loopback is
+refuses RFC1918 by default (allow_private_network opt-in) and
+always refuses link-local/unspecified -- but the POC proved a
+302 to a loopback target IS followed (run 53112113926, landed
+hit), loopback is
 always allowed on any port, there is no trusted-vendor hostname
 allowlist, no https-only-with-key rule, and configuring a proxy
 skips the dial checks. That is narrower than src/ai/net_guard.py.
