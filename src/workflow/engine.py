@@ -633,6 +633,45 @@ class WorkflowRuntime:
         # Approvals are human-paced; one lock for the decision path is cheap.
         self._decide_lock = threading.Lock()
         self._cancelled: set[str] = set()
+        # In-flight parallel branch futures per run. A parallel timeout
+        # (or a user cancel) only abandons the wait: branch threads keep
+        # running and must keep seeing the cancellation mark at their
+        # next node / should_stop check, so the mark may only be
+        # discarded once every branch thread has truly finished.
+        self._branch_futures: dict[str, set] = {}
+        self._branch_guard = threading.Lock()
+
+    def _register_branch_futures(self, run_id: str, futures: list) -> None:
+        with self._branch_guard:
+            self._branch_futures.setdefault(run_id, set()).update(futures)
+        for future in futures:
+            future.add_done_callback(
+                lambda done, rid=run_id: self._branch_future_done(rid, done))
+
+    def _branch_future_done(self, run_id: str, future: Any) -> None:
+        with self._branch_guard:
+            pending = self._branch_futures.get(run_id)
+            if pending is not None:
+                pending.discard(future)
+                if pending:
+                    return
+                del self._branch_futures[run_id]
+        # Last branch thread truly finished: the cancellation mark has
+        # done its work. Only discard once the run is terminal, so a
+        # branch finishing early cannot un-cancel a main walk that has
+        # not observed the cancel yet.
+        try:
+            run = self.store.get_run(run_id)
+        except Exception:  # noqa: BLE001 - cleanup must not raise in callback
+            return
+        if run is not None and run["status"] in TERMINAL_RUN_STATUSES:
+            self._cancelled.discard(run_id)
+
+    def _discard_cancelled_if_no_branches(self, run_id: str) -> None:
+        with self._branch_guard:
+            if self._branch_futures.get(run_id):
+                return
+        self._cancelled.discard(run_id)
 
     # ── 对外：启动 / 恢复 / 取消 ──────────────────────────────
 
@@ -888,7 +927,10 @@ class WorkflowRuntime:
                 )
                 self._feed_workflow_retrospective(run_id)
             finally:
-                self._cancelled.discard(run_id)
+                # Abandoned branch threads (parallel timeout / cancel)
+                # must keep seeing the mark until they truly finish;
+                # their done-callback discards it at terminal state.
+                self._discard_cancelled_if_no_branches(run_id)
 
     # ── durable 分段（DBOS checkpoint，store 仍是业务真相） ──
 
@@ -942,6 +984,8 @@ class WorkflowRuntime:
                 ),
             )
             return
+        finally:
+            self._discard_cancelled_if_no_branches(run_id)
 
     def _segment_body_factory(
         self, space_id: str, run_id: str, segment: int, start_node_id: str
@@ -1725,6 +1769,7 @@ class WorkflowRuntime:
                 ]
             else:
                 futures = [pool.submit(self._run_branch, ctx, target) for target in targets]
+            self._register_branch_futures(ctx.run_id, futures)
             if branch_timeout > 0:
                 collected = {}
                 try:
