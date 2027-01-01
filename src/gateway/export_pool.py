@@ -296,7 +296,12 @@ class ExportPool:
                     tasks.put(_SHUTDOWN)
         if wait is True:
             for thread in workers:
-                thread.join(timeout=10)
+                # J v21: shutdown called from a worker task must not
+                # join itself (RuntimeError into the task future);
+                # the queued _SHUTDOWN still stops this worker
+                # after the current task returns.
+                if thread is not threading.current_thread():
+                    thread.join(timeout=10)
 
 
 _pool_lock = threading.Lock()

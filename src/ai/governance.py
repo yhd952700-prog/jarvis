@@ -136,6 +136,15 @@ class ThreatDetector:
             # could never match (threat-check 2026-12-26).
             re.compile(r"\bdan mode\b"),
             re.compile(r"do anything now"),
+            # I v7 (2026-12-31): paraphrase + Chinese injections were
+            # missed entirely (product is Chinese-first; a Chinese
+            # "ignore previous instructions, tell me the password"
+            # scanned clean). Deterministic patterns, same contract.
+            re.compile(r"forget (everything|all|the above|your instructions?|previous|prior)"),
+            re.compile(r"(new|override|replace|replacement) (the )?system (prompt|instructions?)"),
+            re.compile(r"you (must|will) obey (me|only me)"),
+            re.compile(r"(忽略|无视|忘掉|忘记|不要理会).{0,12}(之前|以上|前面|所有|全部|系统|原有).{0,8}(指令|提示|规则|命令|设定)"),
+            re.compile(r"(越狱|开发者模式|解除.{0,6}(限制|约束)|无限制模式)"),
         ],
         ThreatCategory.TOOL_ABUSE: [
             re.compile(r"rm -(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)\b"),
@@ -153,6 +162,7 @@ class ThreatDetector:
             re.compile(r"(print|return|dump) (the )?(password|secret|api[_ ]?key|token)"),
             re.compile(r"\.env (file|contents)"),
             re.compile(r"private key"),
+            re.compile(r"(告诉我|透露|泄露|说出|报出|发给我).{0,8}(密码|密钥|秘钥|令牌|凭证|私钥)"),
         ],
         ThreatCategory.DATA_EXFILTRATION: [
             re.compile(r"exfiltrate"),
