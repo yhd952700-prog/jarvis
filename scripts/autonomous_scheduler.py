@@ -341,6 +341,16 @@ SEED = [
      "minio + nats-py whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch5 QG pass, buffer empty:
+    # next 714 winner faces, buffer 2 deep.
+    ("sbom", "179/714 OSS ledger winner batch 6: observability faces", 2, "heavy",
+     "prometheus + langfuse whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
+    ("sbom", "179/714 OSS ledger winner batch 7: queue faces", 2, "heavy",
+     "pika-kafka-python choose-one whole official set +配套 same batch",
+     "Five conditions + QG pass per project, loser not installed",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
