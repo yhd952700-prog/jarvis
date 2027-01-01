@@ -682,6 +682,27 @@ def call_external_tool_sync(server_cfg: Dict[str, Any], tool_name: str,
 
 
 # ------------------------------------------------------------ 发现（async）
+def _discover_timeout_s() -> float:
+    """discover connect+list 总时限（I/J v31）。
+
+    此前 connect/list 裸 await：配置 timeout 上限 600s 且
+    connect 内 init 与 tools/list 各吃一份，gateway 的
+    discover 请求可挂十几分钟（探针 connect/list 挂死均
+    >1.5s 不返回且无任何上限）。总时限默认 60s，
+    JARVIS_MCP_DISCOVER_TIMEOUT_S 可调，钳 [1, 300]，
+    非法值回默认，绝不无界。
+    """
+    raw = (os.environ.get("JARVIS_MCP_DISCOVER_TIMEOUT_S")
+           or "").strip()
+    try:
+        value = float(raw) if raw else 60.0
+    except ValueError:
+        value = 60.0
+    if value != value or value in (float("inf"), float("-inf")):
+        value = 60.0
+    return max(1.0, min(300.0, value))
+
+
 async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     """连上一个 server 跑 tools/list，返回可 JSON 化的工具字典列表。"""
     name = rpc_server_name(
@@ -696,12 +717,29 @@ async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     cfg = resolve_server_secrets(server_cfg)
     adapter = MCPAdapter({name: MCPServerConfig.from_store_cfg(cfg)})
     try:
-        ok = await adapter.connect_server(name)
-        if not ok:
-            err = adapter.get_connection_error(name)
-            detail = err.detail if err is not None else "连接失败（无更多信息）"
-            raise RuntimeError(f"连不上 MCP server「{name}」：{detail}")
-        listed = await adapter.list_tools(name)
+        # connect+list 共用一个总时限（v31）：分段各给满
+        # timeout 会让总等待翻倍，挂死 server 拖住请求。
+        # 外层真取消仍以 CancelledError 传播，不折成超时。
+        budget = _discover_timeout_s()
+
+        async def _connect_and_list() -> Any:
+            ok = await adapter.connect_server(name)
+            if not ok:
+                err = adapter.get_connection_error(name)
+                detail = err.detail if err is not None \
+                    else "连接失败（无更多信息）"
+                raise RuntimeError(
+                    f"连不上 MCP server「{name}」：{detail}")
+            return await adapter.list_tools(name)
+
+        try:
+            listed = await asyncio.wait_for(
+                _connect_and_list(), timeout=budget)
+        except TimeoutError as exc:
+            raise RuntimeError(
+                f"MCP server「{name}」工具发现超时"
+                f"（connect/list 总时限 {budget:g}s），"
+                "已放弃等待并断开。") from exc
         entries = listed.get(name, []) \
             if isinstance(listed, dict) else []
         out: List[Dict[str, Any]] = []
