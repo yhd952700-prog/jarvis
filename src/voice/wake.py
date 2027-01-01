@@ -862,15 +862,23 @@ def get_listening_enabled() -> bool:
 
 
 def is_listening() -> bool:
-    """监听线程是不是真在跑（开关开了 ≠ 在听：没麦克风时线程起不来）。"""
+    """监听线程是不是真在跑（开关开了 ≠ 在听：没麦克风时线程起不来）。
+
+    已请求停止但线程还挂在音频源里时不算在听（也不许再起第二条，
+    见 start_listener）；句柄保留到它真退出为止。
+    """
     with _LISTENER_LOCK:
         thread = _LISTENER_THREAD
-        return thread is not None and thread.is_alive()
+        return (
+            thread is not None and thread.is_alive()
+            and not _LISTENER_STOPPING
+        )
 
 
 _LISTENER_LOCK = threading.Lock()
 _LISTENER_THREAD: Optional[threading.Thread] = None
 _LISTENER_STOP = threading.Event()
+_LISTENER_STOPPING = False
 _LISTENER_ERROR = ""
 _WAKE_EVENTS: List[Dict[str, Any]] = []
 _LAST_WAKE_AT: Optional[str] = None
@@ -917,52 +925,85 @@ def _mic_chunks(stop: threading.Event) -> Iterable[Any]:
                 continue
 
 
-def _listener_loop(audio_source: Optional[Iterable[Any]], source_label: str) -> None:
-    """监听线程：音频块 → spots 流；检出一次记一笔事件，清流继续听。"""
+def _listener_loop(
+    audio_source: Optional[Iterable[Any]], source_label: str,
+    stop: threading.Event | None = None,
+) -> None:
+    """监听线程：音频块 → spots 流；检出一次记一笔事件，清流继续听。
+
+    stop 是本代监听自己的事件：重启绝不清掉上一代的停止信号
+    （旧实现共用一个全局事件，stop 超时后 start 一 clear，挂死的
+    旧线程醒来继续听，两条监听并行抢麦/重复记唤醒）。
+    """
     global _LISTENER_ERROR
+    if stop is None:
+        stop = _LISTENER_STOP
     try:
         spotter = _get_spotter()
     except Exception as exc:  # noqa: BLE001 - 引擎/模型问题记进状态，不炸网关
         with _LISTENER_LOCK:
-            _LISTENER_ERROR = type(exc).__name__
+            if _LISTENER_STOP is stop:
+                _LISTENER_ERROR = type(exc).__name__
+        return
+    if stop.is_set():
         return
     stream = spotter.create_stream()
     try:
-        source = audio_source if audio_source is not None else _mic_chunks(_LISTENER_STOP)
+        source = audio_source if audio_source is not None else _mic_chunks(stop)
         for chunk in source:
-            if _LISTENER_STOP.is_set():
+            if stop.is_set():
                 break
             if chunk is None or len(chunk) == 0:
                 continue
             stream.accept_waveform(16000, chunk)
             while spotter.is_ready(stream):
+                if stop.is_set():
+                    break
                 spotter.decode_stream(stream)
                 if spotter.get_result(stream) != "":
-                    _record_wake(source_label)
+                    if not stop.is_set():
+                        _record_wake(source_label)
                     spotter.reset_stream(stream)
                     break
     except Exception as exc:  # noqa: BLE001 - 麦克风断了等运行时错误记进状态
         with _LISTENER_LOCK:
-            _LISTENER_ERROR = type(exc).__name__
+            if _LISTENER_STOP is stop:
+                _LISTENER_ERROR = type(exc).__name__
         logger.warning("常驻监听停了：%s", exc)
 
 
 def start_listener(
     audio_source: Optional[Iterable[Any]] = None, source_label: str = "mic"
 ) -> bool:
-    """启动监听线程（已在跑时不重复起）。audio_source 只给测试注入用。"""
-    global _LISTENER_THREAD, _LISTENER_ERROR
+    """启动监听线程（已在跑时不重复起）。audio_source 只给测试注入用。
+
+    上一代已请求停止但还没真退出（挂在音频源里）时同样拒绝：
+    这时起第二条就是两条监听并行。等它真退出后再 start 才起。
+    """
+    global _LISTENER_THREAD, _LISTENER_STOP, _LISTENER_STOPPING
+    global _LISTENER_ERROR
     with _LISTENER_LOCK:
         if _LISTENER_THREAD is not None and _LISTENER_THREAD.is_alive():
+            if _LISTENER_STOPPING:
+                _LISTENER_ERROR = "上一条监听还在停止中，等它真退出后再开。"
             return False
         _LISTENER_ERROR = ""
-        _LISTENER_STOP.clear()
+        stop = threading.Event()
         thread = threading.Thread(
-            target=_listener_loop, args=(audio_source, source_label),
+            target=_listener_loop,
+            args=(audio_source, source_label, stop),
             name="wake-listener", daemon=True,
         )
         _LISTENER_THREAD = thread
-        thread.start()
+        _LISTENER_STOP = stop
+        _LISTENER_STOPPING = False
+        try:
+            thread.start()
+        except Exception as exc:  # noqa: BLE001 - 启动失败如实报，不留假句柄
+            _LISTENER_THREAD = None
+            _LISTENER_ERROR = type(exc).__name__
+            logger.warning("常驻监听线程启动失败：%s", exc)
+            return False
     from ..avatar_state_adapters import notify_listening_started
 
     notify_listening_started("jarvis")
@@ -970,18 +1011,30 @@ def start_listener(
 
 
 def stop_listener() -> bool:
-    """停掉监听线程（没在跑时返回 False）。"""
-    global _LISTENER_THREAD
+    """停掉监听线程（没在跑时返回 False）。
+
+    join 超时（线程挂在音频源里）时保留句柄并标 stopping：
+    start 在它真退出前拒绝，绝不双监听；重复 stop 不重复通知。
+    """
+    global _LISTENER_THREAD, _LISTENER_STOPPING
     with _LISTENER_LOCK:
         thread = _LISTENER_THREAD
-        _LISTENER_THREAD = None
-    if thread is None:
-        return False
-    _LISTENER_STOP.set()
+        if thread is None:
+            return False
+        already_stopping = _LISTENER_STOPPING
+        _LISTENER_STOPPING = True
+        stop = _LISTENER_STOP
+    stop.set()
     thread.join(timeout=2.0)
-    from ..avatar_state_adapters import notify_listening_ended
+    if not thread.is_alive():
+        with _LISTENER_LOCK:
+            if _LISTENER_THREAD is thread:
+                _LISTENER_THREAD = None
+                _LISTENER_STOPPING = False
+    if not already_stopping:
+        from ..avatar_state_adapters import notify_listening_ended
 
-    notify_listening_ended("jarvis")
+        notify_listening_ended("jarvis")
     return True
 
 
