@@ -253,6 +253,19 @@ SEED = [
      "Census count down or per-file exemption evidence, guards + "
      "real-DB regression pass",
      "replenish"),
+    # Replenished 2027-01-01 database batch8 QG pass, buffer empty:
+    # census 14 remaining are terminal dispositions; audit each and
+    # close the census, then scripts verify-engine registration.
+    ("database", "Bare-connect census terminal disposition audit", 1, "light",
+     "Verify each of 14 remaining registered bare connects is a "
+     "terminal disposition with reason, migrate any that is not",
+     "Per-call disposition evidence, guards + real-DB regression pass",
+     "replenish"),
+    ("database", "Scripts verify-engine registration", 2, "light",
+     "Register scripts verify-script SQLAlchemy engines into sole "
+     "connection discipline or disposition with reason",
+     "Registry exact-set guard pass, no second authority",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
