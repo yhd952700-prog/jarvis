@@ -389,6 +389,17 @@ class MCPServerBusyError(RuntimeError):
     retryable = True
 
 
+class MCPRevokedError(PermissionError):
+    """排队期间授权被撤销：锁内复核拒绝，工具确定未执行。
+
+    写类网关路径须把它列入 pause_exceptions 释放 claim（同
+    MCPServerBusyError 口径），重新授权后同一写单可恢复，
+    不因排队期间撤销烧掉批准单。
+    """
+
+    retryable = True
+
+
 def _max_queued_per_server() -> int:
     raw = (os.environ.get("JARVIS_MCP_MAX_QUEUED_PER_SERVER")
            or "").strip()
@@ -435,7 +446,8 @@ class _LoopRunner:
 
     async def _call(self, server_cfg: Dict[str, Any], tool_name: str,
                     arguments: Dict[str, Any], *, agent_id: str = "",
-                    space_id: Optional[str] = None) -> str:
+                    space_id: Optional[str] = None,
+                    authorize: Optional[Callable[[], Any]] = None) -> str:
         name, tool_name, arguments, agent_id, space_id = \
             _judge_call(server_cfg, tool_name, arguments,
                         agent_id, space_id)
@@ -472,6 +484,25 @@ class _LoopRunner:
         self._server_inflight[name] = inflight + 1
         try:
             async with lock:
+                if authorize is not None:
+                    # 排队授权撤销窗口消除（I/J v28）：授权复核
+                    # 不能只在排队前做——排队期间停用/删除/撤销
+                    # 分配后，轮到时仍按旧授权执行即撤销失效。
+                    # 拿到串行锁、真正执行前在 loop 内新鲜复核，
+                    # 撤销即拒且不碰 adapter；执行用复核返回的
+                    # 新鲜配置，非排队前快照。
+                    try:
+                        fresh_cfg = authorize()
+                    except PermissionError as exc:
+                        raise MCPRevokedError(str(exc)) from exc
+                    if type(fresh_cfg) is dict:
+                        fresh_name = rpc_server_name(
+                            fresh_cfg.get("name"))
+                        if fresh_name != name:
+                            raise MCPRevokedError(
+                                "MCP 授权复核返回的 server 与排队"
+                                "调用不一致，拒绝执行（fail-closed）。")
+                        server_cfg = fresh_cfg
                 return await self._call_locked(
                     server_cfg, tool_name, arguments,
                     agent_id=agent_id, space_id=space_id)
@@ -545,14 +576,15 @@ def _runner() -> _LoopRunner:
 def call_external_tool_sync(server_cfg: Dict[str, Any], tool_name: str,
                             arguments: Dict[str, Any], timeout: float = 60.0,
                             *, agent_id: str = "",
-                            space_id: Optional[str] = None) -> str:
+                            space_id: Optional[str] = None,
+                            authorize: Optional[Callable[[], Any]] = None) -> str:
     _judge_call(server_cfg, tool_name, arguments, agent_id, space_id)
     if mcp_timeout_or_none(timeout) is None:
         raise ValueError("MCP 调用 timeout 必须是有限正秒数。")
     return _runner().run(
         lambda: _runner()._call(
             server_cfg, tool_name, arguments,
-            agent_id=agent_id, space_id=space_id),
+            agent_id=agent_id, space_id=space_id, authorize=authorize),
         timeout=timeout)
 
 
@@ -694,7 +726,12 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
                     snapshot=None if persisted else snapshot_cfg)
                 return call_external_tool_sync(
                     cfg, tool_name, dict(kwargs),
-                    agent_id=eff_agent, space_id=eff_space)
+                    agent_id=eff_agent, space_id=eff_space,
+                    # 排队前复核只作快速拒绝；锁内复核才是权威，
+                    # 排队期间撤销即拒（v28 窗口消除）。
+                    authorize=lambda: fresh_authorized_cfg(
+                        server_name, eff_agent, eff_space,
+                        snapshot=None if persisted else snapshot_cfg))
             return fn
 
         tools.append(Tool(

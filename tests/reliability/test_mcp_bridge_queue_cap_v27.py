@@ -145,5 +145,5 @@ def test_cap_env_clamped(monkeypatch):
 def test_gateway_write_busy_releases_claim_guard():
     text = Path("src/gateway/mcp.py").read_text(encoding="utf-8")
     assert "pause_exceptions=(MCPVaultError," in text
-    assert "MCPServerBusyError))" in text
+    assert "MCPServerBusyError," in text
     assert '"code": "mcp_server_busy"' in text

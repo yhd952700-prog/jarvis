@@ -816,9 +816,25 @@ def build_router(
             def _exec(server_: str, tool_: str, arguments_: Dict[str, Any]) -> str:
                 from src.mcp_client.bridge import call_external_tool_sync
 
+                def _authorize() -> Dict[str, Any]:
+                    # 锁内复核（I/J v28）：排队期间停用/删除/撤销
+                    # 分配，轮到执行时即拒，工具不碰 adapter。
+                    _fresh_now = store.get_server(name)
+                    _agent_now = agent_id if agent_id != owner else ""
+                    if _fresh_now is None or \
+                            not store.server_enabled(_fresh_now) or \
+                            not store.server_visible_to(
+                                _fresh_now, _agent_now,
+                                space_id if _agent_now else None):
+                        raise PermissionError(
+                            f"MCP server「{name}」已停用/删除或该员工"
+                            "分配已撤销，写调用拒绝执行，审批单未消费。")
+                    return _fresh_now
+
                 return call_external_tool_sync(
                     cfg, tool_, arguments_,
-                    agent_id=agent_id, space_id=space_id)
+                    agent_id=agent_id, space_id=space_id,
+                    authorize=_authorize)
 
             from src.adapters.mcp.mcp_adapter import MCPVaultError
 
@@ -847,14 +863,17 @@ def build_router(
                 # 调用前解析保险库）：工具确定未执行，claim 释放，
                 # 预检与执行之间保险库被锁/批准被别处消费/过期也
                 # 不丢写单，暂停解除后同一 approval_id 恢复。
-                from src.mcp_client.bridge import MCPServerBusyError
+                from src.mcp_client.bridge import (
+                    MCPRevokedError, MCPServerBusyError)
 
                 outcome = approval_flow.execute_write_call(
                     payload.approval_id, executor=_exec, actor=owner,
-                    # 队列满 busy 与保险库暂停同口径：工具确定未
-                    # 执行，释放 claim，同一写单稍后可重试不烧单。
+                    # 队列满 busy、排队期间撤销与保险库暂停同口径：
+                    # 工具确定未执行，释放 claim，同一写单稍后可
+                    # 重试不烧单。
                     pause_exceptions=(MCPVaultError,
-                                      MCPServerBusyError))
+                                      MCPServerBusyError,
+                                      MCPRevokedError))
             except MCPServerBusyError as exc:
                 _tool_finished(exec_bot, tool_name, False)
                 _audit("mcp.external_call_busy", principal_id=owner,
@@ -866,6 +885,16 @@ def build_router(
                     "code": "mcp_server_busy", "retryable": True,
                     "message": f"{exc}；审批单未消费，可稍后重试。"}) \
                     from exc
+            except MCPRevokedError as exc:
+                _tool_finished(exec_bot, tool_name, False)
+                _audit("mcp.external_call_revoked", principal_id=owner,
+                       outcome="deny",
+                       details={"server": name, "tool": tool_name,
+                                "approval_id": payload.approval_id},
+                       correlation_id="")
+                raise HTTPException(status_code=403, detail={
+                    "code": "mcp_revoked",
+                    "message": f"{exc}"}) from exc
             except MCPVaultError as exc:
                 _tool_finished(exec_bot, tool_name, False)
                 _audit("mcp.external_call_vault_paused",
