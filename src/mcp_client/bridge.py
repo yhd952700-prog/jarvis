@@ -742,42 +742,44 @@ def _discover_release(name: str) -> None:
         _DISCOVER_INFLIGHT.pop(name, None)
 
 
-# 秘钥解析隔离（I/J v33 discover，v34 网关直调读路径同类）：
-# resolve_server_secrets 读保险库是阻塞同步调用，此前在
-# gateway loop 线程内直接执行——探针慢秘钥 1.2s 让整个
-# loop 心跳停摆 1.31s（v34 直调路径复测 1.21s），全部请求
-# 陪堵，且秘钥阶段在总时限之外、挂死保险库即无界等待。
-# 移专用有界线程池（同 v29 口径）：在途满员 fail-fast busy
-# 不碰外部 server，槽位只在线程真正结束时释放，调用方
-# 超时/取消不提前放槽、挂死线程不无界堆积。async 入口
-# 一律走本函数，禁止在 loop 内同步调 store 解析。
+# 阻塞 store 隔离（I/J v33 discover 秘钥、v34 网关直调
+# 秘钥、v35 网关 async 端点 store 读同类）：resolve_server_
+# secrets 读保险库、get_server/load_discovered 读配置文件
+# （上限 64MB 读+JSON 解析）、save_discovered 写发现缓存
+# 都是阻塞同步调用，此前在 gateway loop 线程内直接执行
+# ——探针慢秘钥 1.2s 让 loop 心跳停摆 1.31s（v34 复测
+# 1.21s），v35 慢 store 读 1.2s 心跳停摆 1.22s，全部请求
+# 陪堵，挂死磁盘/写锁即无界等待。移专用有界线程池（同
+# v29 口径）：在途满员 fail-fast busy 不碰外部 server，
+# 槽位只在线程真正结束时释放，调用方超时/取消不提前
+# 放槽、挂死线程不无界堆积。async 入口一律走本组函数，
+# 禁止在 loop 内同步调 store 读/写/解析。
 _DISCOVER_SECRET_POOL: concurrent.futures.ThreadPoolExecutor | None = None
 _DISCOVER_SECRET_INFLIGHT = 0
 
 
-async def resolve_server_secrets_async(
-        server_cfg: dict[str, Any], *,
-        space_id: str | None = None,
-        timeout_s: float | None = None) -> dict[str, Any]:
-    """有界线程池内解析秘钥；timeout_s 给定时限内等待。
+async def _run_store_blocking(fn: Callable[[], Any], *,
+                              timeout_s: float | None,
+                              busy_label: str,
+                              timeout_label: str) -> Any:
+    """有界线程池内跑阻塞 store 调用；timeout_s 时限内等待。
 
     超时抛 TimeoutError（线程未结束槽位不释放），外层真
-    取消以 CancelledError 传播不折成超时，解析错误原样
+    取消以 CancelledError 传播不折成超时，store 错误原样
     上抛 fail-closed，满员 MCPServerBusyError 不碰外部。
     """
     judged = None
     if timeout_s is not None:
         judged = mcp_timeout_or_none(timeout_s)
         if judged is None:
-            raise ValueError("MCP 秘钥解析 timeout 必须是有限正秒数。")
+            raise ValueError(
+                f"MCP {timeout_label} timeout 必须是有限正秒数。")
     global _DISCOVER_SECRET_POOL, _DISCOVER_SECRET_INFLIGHT
-    from .store import resolve_server_secrets
-
     with _DISCOVER_LOCK:
         inflight = _DISCOVER_SECRET_INFLIGHT
         if inflight >= _max_blocking_in_flight():
             raise MCPServerBusyError(
-                "MCP 秘钥解析在途已满"
+                f"MCP {busy_label}在途已满"
                 f"（{inflight}），稍后再试")
         if _DISCOVER_SECRET_POOL is None:
             _DISCOVER_SECRET_POOL = \
@@ -796,13 +798,66 @@ async def resolve_server_secrets_async(
     # 回调挂 concurrent future 本体：await 侧超时/取消只
     # 放弃等待，线程未结束槽位不释放（挂 asyncio 包装
     # future 会在取消瞬间误放槽）。
-    concurrent_future = pool.submit(
-        resolve_server_secrets, server_cfg, space_id=space_id)
+    concurrent_future = pool.submit(fn)
     concurrent_future.add_done_callback(_release)
     wrapped = asyncio.wrap_future(concurrent_future)
     if judged is None:
         return await wrapped
     return await asyncio.wait_for(wrapped, timeout=judged)
+
+
+async def resolve_server_secrets_async(
+        server_cfg: dict[str, Any], *,
+        space_id: str | None = None,
+        timeout_s: float | None = None) -> dict[str, Any]:
+    from . import store
+
+    return await _run_store_blocking(
+        lambda: store.resolve_server_secrets(
+            server_cfg, space_id=space_id),
+        timeout_s=timeout_s, busy_label="秘钥解析",
+        timeout_label="秘钥解析")
+
+
+# store 读默认时限：本地配置文件读正常毫秒级，10s 已是
+# 极宽裕；超时即磁盘/锁异常，fail-fast 503 可重试，不让
+# 一个挂死读拖住全部请求（线程槽位仍占至真结束）。
+_STORE_READ_TIMEOUT_S = 10.0
+
+
+async def get_server_async(
+        name: str, *,
+        timeout_s: float | None = _STORE_READ_TIMEOUT_S,
+) -> dict[str, Any] | None:
+    from . import store
+
+    return await _run_store_blocking(
+        lambda: store.get_server(name),
+        timeout_s=timeout_s, busy_label="配置读取",
+        timeout_label="配置读取")
+
+
+async def load_discovered_async(
+        *, timeout_s: float | None = _STORE_READ_TIMEOUT_S,
+) -> dict[str, Any]:
+    from . import store
+
+    return await _run_store_blocking(
+        store.load_discovered,
+        timeout_s=timeout_s, busy_label="发现缓存读取",
+        timeout_label="发现缓存读取")
+
+
+async def save_discovered_async(
+        name: str, tools: list[dict[str, Any]],
+        manifest: dict[str, Any], *,
+        timeout_s: float | None = _STORE_READ_TIMEOUT_S) -> Any:
+    from . import store
+
+    return await _run_store_blocking(
+        lambda: store.save_discovered(name, tools, manifest),
+        timeout_s=timeout_s, busy_label="发现缓存写入",
+        timeout_label="发现缓存写入")
 
 
 async def discover_server(server_cfg: dict[str, Any]) -> list[dict[str, Any]]:

@@ -299,6 +299,60 @@ def build_router(
             status_code=422, detail={"code": "bad_mcp_config", "message": str(exc)}
         )
 
+    # store 读隔离（I/J v35）：async 端点此前在 loop 内同步
+    # get_server/load_discovered（64MB 上限文件读+JSON 解析，
+    # 慢读探针心跳停摆 1.22s）+ save_discovered 同步写锁。
+    # 改走 bridge 有界线程池（v33/v34 同池同口径）：满员/
+    # 超时 503 retryable 且未碰外部 server、未建审批单、
+    # 未消费 claim；坏配置 422 人话（与同步管理面同口径，
+    # 此前 async 面裸抛 500）。_exec 内的 _authorize 在执行
+    # 线程内同步复核不在 loop 上，保持不变。
+    async def _store_call(owner: str, action: str, coro: Any) -> Any:
+        from src.mcp_client.bridge import MCPServerBusyError
+        from src.mcp_client.store import MCPConfigError
+
+        try:
+            return await coro
+        except MCPServerBusyError as exc:
+            _audit("mcp.store_busy", principal_id=owner,
+                   outcome="deny",
+                   details={"action": action, "error": str(exc)},
+                   correlation_id="")
+            raise HTTPException(status_code=503, detail={
+                "code": "mcp_store_busy", "retryable": True,
+                "message": str(exc)}) from exc
+        except TimeoutError as exc:
+            _audit("mcp.store_busy", principal_id=owner,
+                   outcome="deny",
+                   details={"action": action,
+                            "error": "store 读取超时"},
+                   correlation_id="")
+            raise HTTPException(status_code=503, detail={
+                "code": "mcp_store_busy", "retryable": True,
+                "message": "MCP 配置读取超时，稍后再试。"}) from exc
+        except MCPConfigError as exc:
+            raise _cfg_error(exc) from exc
+
+    async def _get_server_async(name: str, owner: str) -> Any:
+        from src.mcp_client.bridge import get_server_async
+
+        return await _store_call(
+            owner, "get_server", get_server_async(name))
+
+    async def _load_discovered_async(owner: str) -> Any:
+        from src.mcp_client.bridge import load_discovered_async
+
+        return await _store_call(
+            owner, "load_discovered", load_discovered_async())
+
+    async def _save_discovered_async(
+            name: str, tools: Any, manifest: Any, owner: str) -> Any:
+        from src.mcp_client.bridge import save_discovered_async
+
+        return await _store_call(
+            owner, "save_discovered",
+            save_discovered_async(name, tools, manifest))
+
     def _invalidate() -> None:
         # 撤销即失效：增删/启停/发现后清工具缓存，下一轮重建工具面；
         # 执行闸另有新鲜复核，缓存失效只是提示面同步。
@@ -469,7 +523,7 @@ def build_router(
         """连接 server 跑 tools/list，按 V7 技能包清单登记并缓存发现结果。"""
         owner = _require_root(viewer)
         store = _store()
-        cfg = store.get_server(name)
+        cfg = await _get_server_async(name, owner)
         if cfg is None:
             raise HTTPException(status_code=404, detail={
                 "code": "no_such_server",
@@ -499,7 +553,7 @@ def build_router(
             raise HTTPException(status_code=502, detail={
                 "code": "mcp_discover_failed", "message": str(exc)}) from exc
         manifest = build_skill_manifest(name, cfg, tools)
-        store.save_discovered(name, tools, manifest)
+        await _save_discovered_async(name, tools, manifest, owner)
         _invalidate()
         _audit("mcp.server.discover", principal_id=owner, outcome="success",
                details={"server": name, "tools": [t["name"] for t in tools]},
@@ -527,7 +581,7 @@ def build_router(
         暂停响应双单号、恢复只凭写单号（vault-write-order）。"""
         owner = _require_root(viewer)
         store = _store()
-        cfg = store.get_server(name)
+        cfg = await _get_server_async(name, owner)
         if cfg is None:
             raise HTTPException(status_code=404, detail={
                 "code": "no_such_server",
@@ -565,7 +619,7 @@ def build_router(
             # 分配门已过（或机主手动）：再查员工存在，未知仍 422。
             _avatar_bot(payload.bot_id)
         tool_name = (payload.tool or "").strip()
-        discovered = (store.load_discovered().get(name) or {}).get("tools", [])
+        discovered = ((await _load_discovered_async(owner)).get(name) or {}).get("tools", [])
         known = {t.get("name"): t for t in discovered}
         if tool_name not in known:
             raise HTTPException(status_code=422, detail={
@@ -858,7 +912,7 @@ def build_router(
                     "approved", bot_id=exec_bot)
             # 执行前新鲜复核：批准后 server 被停用/删除/撤销分配，
             # 下一次回调即拒且不烧 claim（撤销即失效）。
-            _fresh = store.get_server(name)
+            _fresh = await _get_server_async(name, owner)
             _exec_agent = agent_id if agent_id != owner else ""
             if _fresh is None or not store.server_enabled(_fresh) or \
                     not store.server_visible_to(
