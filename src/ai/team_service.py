@@ -53,7 +53,8 @@ from .providers import (
     DEMO_MODEL_NOT_CONFIGURED_MESSAGE,
     MODEL_NOT_CONFIGURED_MESSAGE,
 )
-from .team_store import STORE_MODULE_IMPORTED_AT, get_team_store
+from .team_store import (
+    STORE_MODULE_IMPORTED_AT, HeldTaskLimitError, get_team_store)
 from src.kernels.audit.state_change import make_state_auditor
 from src.common.state_audit import emit_avatar_event_safe
 from src.common.policy_value import DOT_SEGMENTS
@@ -619,20 +620,27 @@ class TeamService:
                     "status": "failed",
                     "error": "没有接团队持久化，含危险动作的派活不能挂起等批",
                 }
-            record = store.create_held_task(
-                role=role.value, title=task, plan_id=plan_id,
-                step_total=step_total, correlation_id=correlation_id,
-                meta={
-                    "manager_id": self._manager_id,
-                    "agent_id": target.id,
-                    "task": task,
-                    "timeout": timeout,
-                    "step_total": step_total,
-                    "danger_kind": danger_kind,
-                    "space_id": space_id or "",
-                    "child_space_id": child_space_id or "",
-                },
-            )
+            try:
+                record = store.create_held_task(
+                    role=role.value, title=task, plan_id=plan_id,
+                    step_total=step_total, correlation_id=correlation_id,
+                    meta={
+                        "manager_id": self._manager_id,
+                        "agent_id": target.id,
+                        "task": task,
+                        "timeout": timeout,
+                        "step_total": step_total,
+                        "danger_kind": danger_kind,
+                        "space_id": space_id or "",
+                        "child_space_id": child_space_id or "",
+                    },
+                )
+            except HeldTaskLimitError as exc:
+                # 待批满员在建单/落账/消息/头像事件前快速失败；
+                # 队员未标忙（reserve=False），无副作用可重试。
+                return {"status": "failed", "code": "team_held_busy",
+                        "retryable": True, "error": str(exc),
+                        "role": role.value, "agent_id": target.id}
             task_id = record["task_id"]
             _sync_team_task_to_ledger(record, space_id=space_id)
             store.ensure_member(role.value, agent_id=target.id)

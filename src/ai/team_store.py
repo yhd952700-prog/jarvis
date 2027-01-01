@@ -210,6 +210,31 @@ def _row_to_task(row: sqlite3.Row) -> Dict[str, Any]:
     }
 
 
+#: I/J v63: awaiting_approval held tasks are persistent records
+#: (ledger entity + steps + runs, plus a team message per dispatch).
+#: Creation had no admission limit at all -- probe created 60/60 held
+#: tasks with zero rejection, so a looping dispatcher could flood the
+#: approval queue and ledger without bound, and stop_all/recover only
+#: ever scan the first 200. Cap enforced atomically in
+#: create_held_task (count + create under the store lock, counting
+#: persisted awaiting rows so a restart cannot reset the budget);
+#: approving/rejecting/cancelling frees a slot by leaving the status.
+DEFAULT_TEAM_MAX_HELD_TASKS = 32
+_HELD_MAX_ENV = "JARVIS_TEAM_MAX_HELD_TASKS"
+
+
+def _team_max_held_tasks() -> int:
+    try:
+        value = int((os.environ.get(_HELD_MAX_ENV) or "").strip())
+    except (TypeError, ValueError):
+        return DEFAULT_TEAM_MAX_HELD_TASKS
+    return max(1, min(256, value))
+
+
+class HeldTaskLimitError(RuntimeError):
+    """待批挂起任务已达上限：快速失败、可重试，不建单不落账。"""
+
+
 class TeamStore(SqliteCloseMixin):
     """队伍、队员任务与队内消息的 SQLite 存取。"""
 
@@ -945,13 +970,25 @@ class TeamStore(SqliteCloseMixin):
         """含危险动作的派活：只登记、不执行，等批了才跑（7-3 Step 4）。
 
         队员不标忙（还没开始干活），任务状态为 awaiting_approval。
-        执行记录（含审批 meta）只落台账 steps。"""
-        record = self._new_record(
-            role=role, title=title, plan_id=plan_id,
-            step_total=step_total, correlation_id=correlation_id,
-            status=TASK_AWAITING_APPROVAL, meta=meta)
-        self._save_execution(record)
-        return record
+        执行记录（含审批 meta）只落台账 steps。
+
+        待批总数封顶（I/J v63）：计数与建单同锁原子，满员抛
+        HeldTaskLimitError 且不落任何记录；批/拒/取消离开待批状态
+        即释放名额。"""
+        with self._lock:
+            awaiting = sum(
+                1 for t in self._all_executions()
+                if t.get("status") == TASK_AWAITING_APPROVAL)
+            if awaiting >= _team_max_held_tasks():
+                raise HeldTaskLimitError(
+                    "team_held_busy: 待批任务已达上限，"
+                    "请先处理已有待批再派")
+            record = self._new_record(
+                role=role, title=title, plan_id=plan_id,
+                step_total=step_total, correlation_id=correlation_id,
+                status=TASK_AWAITING_APPROVAL, meta=meta)
+            self._save_execution(record)
+            return record
 
     def mark_running(self, task_id: str) -> Dict[str, Any]:
         """待批任务被批了：awaiting_approval → running，队员标忙。"""
