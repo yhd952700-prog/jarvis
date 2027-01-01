@@ -1,0 +1,56 @@
+name: pi-verify
+
+on:
+  push:
+    branches: ["recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/pi-verify.yml"
+      - "scripts/pi_harness_poc.py"
+      - "src/common/pi_harness_status.py"
+      - "tests/test_pi_harness_face.py"
+  pull_request:
+    paths:
+      - ".github/workflows/pi-verify.yml"
+      - "scripts/pi_harness_poc.py"
+      - "src/common/pi_harness_status.py"
+      - "tests/test_pi_harness_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pi:
+    name: pi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Heavy precheck (disk, node, memory)
+        run: |
+          df -h .
+          node --version
+          npm --version
+          free -h
+
+      - name: Install Pi whole official set (npm, ignore-scripts)
+        run: |
+          npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
+          pi --version
+
+      - name: Pi official RPC POC (no model key)
+        run: python3 scripts/pi_harness_poc.py "$(npm prefix -g)/bin/pi"

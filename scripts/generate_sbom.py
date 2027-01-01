@@ -681,6 +681,13 @@ OSS_FACE_COMPONENTS = (
      "[sandbox] extra exact pin, single exit; server not bundled",
      "https://github.com/opensandbox-group/OpenSandbox",
      "sandbox", "optional"),
+    ("pi-coding-agent", "1.11.0", "MIT",
+     "pkg:npm/%40earendil-works/pi-coding-agent@1.11.0",
+     "OSS Pi coding-harness face whole official npm set "
+     "(pi-verify Actions RPC POC, status single exit); "
+     "not bundled",
+     "https://github.com/earendil-works/pi",
+     "agent-harness", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

@@ -885,3 +885,31 @@
   齐，uv.lock/SBOM 未同步 extra 钉版）CI△（本 workflow
   绿，整仓 CI 终态另计）。QG 独立验收无 P0、不销账。
   剩余：权威裁定、前端真入口、lock/SBOM 配套补齐。
+
+## Pi 编码 harness 面（2027-01-01 夜）
+- 选一：Pi 1.11.0 胜出（earendil-works/pi，MIT 整仓：
+  pi-ai 统一 LLM API + pi-agent-core agent loop +
+  pi-coding-agent CLI + pi-tui，npm
+  @earendil-works/pi-coding-agent 钉版，Node >=22.19，
+  官方装法 npm install -g --ignore-scripts）。cline/aider/
+  gemini-cli 重复落选只学设计（补扫台账 1 类候选 pi 已定，
+  余重复）。旧 @mariozechner 作用域 0.73.1 已弃用不用。
+- 现状实查：shipped agent 权威 Jarvis orchestration/
+  agent_runtime（Space 隔离+审批门）；Pi 仅 openclaw
+  vendored NOTICE 提及，未装未声明、无生产调用方。
+- 重活预检：npm 整套约 171MB node_modules，本机 1.5 核
+  不装不跑；专用 pi-verify workflow（Node 24.24.0 钉版，
+  30 分钟超时）整装真跑 scripts/pi_harness_poc.py：
+  --version 钉版 + --help 模式面 + RPC JSONL
+  get_state/get_commands（隔离 HOME、--no-session、
+  PI_SKIP_VERSION_CHECK=1）。无 live key：model prompt 与
+  工具执行 NOT_VERIFIED。
+- 删自研：0 行（如实）。Pi 是第二 agent-loop 权威且上游
+  故意不做权限弹窗，bash/edit/write 裸接会绕 Jarvis 审批；
+  接线须权威裁定（RPC 置于审批+Space 沙箱之后），未裁定
+  不进运行期，仅状态单出口 src/common/pi_harness_status.py
+  + NOTICE/oss-registry/SBOM 登记。
+- 五条件：真装△（Actions 整装待终态）真跑△（同左，
+  prompt NOT_VERIFIED）入口△（status 字段，无生产调用方）
+  配套✓ CI△。剩余：pi-verify 终态、权威裁定、前端真入口、
+  QG 独立验收。不销账。

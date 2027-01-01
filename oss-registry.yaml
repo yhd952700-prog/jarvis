@@ -6246,3 +6246,19 @@ non_python_components:
       text-tools sandbox-check, Actions Docker POC
       scripts/opensandbox_poc.py; fail-closed without official
       server, creation approval-gated.
+  - name: pi-coding-agent
+    version: 1.11.0
+    license: MIT
+    category: agent-harness
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/earendil-works/pi
+    action: >-
+      Pi coding-harness face winner over cline/aider/gemini-cli
+      (duplicate losers, design only): whole official npm set
+      @earendil-works/pi-coding-agent exact pin, status single
+      exit src/common/pi_harness_status.py, Actions RPC POC
+      scripts/pi_harness_poc.py; no permission popups upstream,
+      approval/Space authority ruling owed before wiring, model
+      prompt NOT_VERIFIED.

@@ -50299,6 +50299,34 @@
       "version": "9.0.46"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40earendil-works/pi-coding-agent@1.11.0",
+      "name": "pi-coding-agent",
+      "version": "1.11.0",
+      "description": "OSS Pi coding-harness face whole official npm set (pi-verify Actions RPC POC, status single exit); not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40earendil-works/pi-coding-agent@1.11.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/earendil-works/pi"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L4221",
       "description": "requirements line 4221: pika==1.5.2",
       "externalReferences": [

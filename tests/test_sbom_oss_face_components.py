@@ -39,6 +39,10 @@ EXPECTED = {
     "gitleaks": ("8.30.1", "excluded"),
     "trivy": ("0.77.0", "excluded"),
     "biome": ("2.6.12", "excluded"),
+    "tuf": ("7.0.1", "optional"),
+    "opensandbox": ("1.3.2", "optional"),
+    "securesystemslib": ("1.6.0", "optional"),
+    "pi-coding-agent": ("1.11.0", "excluded"),
 }
 
 
