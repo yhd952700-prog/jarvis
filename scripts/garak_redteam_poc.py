@@ -6,9 +6,9 @@ torch/transformers closure), never locally, no model download, no
 API key: the official test generators are the scan targets.
 
 1. ``--list_probes`` proves the probe registry loads; count printed.
-2. Official test scan: ``-m test.Blank -p test.Blank -d always.Pass``
+2. Official test scan: ``--target_type test.Blank --spec probes.test.Blank``
    (upstream documented plugin-test combination).
-3. Real red-team probe scan: ``-m test.Repeat`` (echoes the prompt,
+3. Real red-team probe scan: ``--target_type test.Repeat`` (echoes the prompt,
    so an encoding-injection payload is reflected) against a real
    ``encoding.*`` probe with its recommended detector, 1 generation.
 
@@ -71,15 +71,21 @@ def main() -> int:
         if listed.returncode != 0:
             print("FAIL --list_probes rc", listed.returncode)
             return 1
-        probe_names = [ln.strip() for ln in listed.stdout.splitlines()
-                       if "." in ln and " " not in ln.strip()]
+        probe_names = []
+        for ln in listed.stdout.splitlines():
+            ln = ln.strip()
+            if ln.startswith("probes:"):
+                token = ln.split(":", 1)[1].strip().split()
+                if token and "." in token[0]:
+                    probe_names.append(token[0])
         encoding = [p for p in probe_names if p.startswith("encoding.")]
         print(f"probes listed lines={len(listed.stdout.splitlines())} "
               f"encoding probes={encoding[:10]}")
         # Official documented test-plugin scan.
         test_scan = _run(
-            [sys.executable, "-m", "garak", "-m", "test.Blank",
-             "-p", "test.Blank", "-d", "always.Pass", "--generations", "1",
+            [sys.executable, "-m", "garak", "--target_type", "test.Blank",
+             "--spec", "probes.test.Blank", "--detectors", "always.Pass",
+             "--generations", "1", "--seed", "42",
              "--report_prefix", str(Path(tmp) / "garak-test")], env)
         if test_scan.returncode != 0:
             print("FAIL official test scan rc", test_scan.returncode)
@@ -92,8 +98,9 @@ def main() -> int:
             print("FAIL no encoding.* probe in registry")
             return 1
         real_scan = _run(
-            [sys.executable, "-m", "garak", "-m", "test.Repeat",
-             "-p", probe, "--generations", "1",
+            [sys.executable, "-m", "garak", "--target_type", "test.Repeat",
+             "--spec", f"probes.{probe}", "--generations", "1",
+             "--seed", "42",
              "--report_prefix", str(Path(tmp) / "garak-encoding")], env)
         if real_scan.returncode != 0:
             print("FAIL encoding probe scan rc", real_scan.returncode)
