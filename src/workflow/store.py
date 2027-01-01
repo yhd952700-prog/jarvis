@@ -1330,6 +1330,7 @@ class WorkflowStore(SqliteTxMixin):
         space_id: str = "",
         agent_id: str = "",
         reusable_matcher: Any = None,
+        max_pending: Any = None,
     ) -> Any:
         """幂等建决策单：查可复用单 + 建 run/step/approval 同一事务。
 
@@ -1392,6 +1393,23 @@ class WorkflowStore(SqliteTxMixin):
                     raise StoreError(
                         500, "reusable_matcher_unknown_id",
                         "reusable_matcher 返回了候选集外的 approval_id")
+            if max_pending is not None:
+                # 待批准入有界（I/J v64）：计数与建单同事务，
+                # 并发/重启不能竞过或重置预算；复用命中已在
+                # 上面返回，不占新槽。已过期 pending 不计数
+                # （批不了的单不该永久堵死新写单）。
+                pending_count = conn.execute(
+                    "SELECT COUNT(*) FROM workflow_approvals"
+                    " WHERE def_id = ? AND status = 'pending'"
+                    " AND (expires_at IS NULL OR expires_at > ?)",
+                    (def_id, now),
+                ).fetchone()[0]
+                if pending_count >= max_pending:
+                    raise StoreError(
+                        503, "mcp_write_pending_busy",
+                        "待批准的 MCP 写单已达上限，"
+                        "请先处理已有待批单后重试",
+                        retryable=True)
             variables = {
                 "input": dict(inputs or {}), "steps": {},
                 "definition": {"name": definition.get("name", "")}}

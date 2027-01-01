@@ -33,6 +33,7 @@ from __future__ import annotations
 from src.common.state_audit import state_change_audit
 
 import logging
+import os
 import time
 import uuid
 from typing import Any, Callable, Dict, Optional, Tuple, Type
@@ -47,6 +48,28 @@ _CLAIM_KEY = "mcp_write_claim"
 
 #: executor 签名：(server, tool, arguments) -> 结果文本。
 Executor = Callable[[str, str, Dict[str, Any]], str]
+
+
+class MCPWritePendingBusyError(RuntimeError):
+    """待批准写单已达上限：快速失败可重试，未建任何新单。"""
+
+    retryable = True
+    code = "mcp_write_pending_busy"
+
+
+def _max_pending_write_calls() -> int:
+    """待批准入上限（I/J v64）：默认 32，钳 [1,256]，垃圾回默认。
+
+    此前不同参数写单建单无上限（探针 60/60 全准入），循环
+    调度可无限刷待批队列+run/step 三行持久记录，并每次建单
+    全量扫 pending/approved 候选（二次方变慢）。
+    """
+    raw = os.environ.get("JARVIS_MCP_MAX_PENDING_WRITE_CALLS", "")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 32
+    return max(1, min(256, value))
 
 
 def _judged():
@@ -207,28 +230,35 @@ def request_write_call(
     st = _store(store)
     inputs = {"title": title, "operation": operation,
               "reason": reason, **extra_inputs}
-    created_new, approval = st.create_decision_approval_once(
-        definition={"name": title, "nodes": [
-            {"id": DECISION_NODE_ID, "type": "approval",
-             "name": "等机主拍板"}], "edges": []},
-        def_id=MCP_WRITE_DEF_ID,
-        node_id=DECISION_NODE_ID,
-        node_name="等机主拍板",
-        title=title, operation=operation, reason=reason,
-        inputs=inputs,
-        approvers=[submitted_by],
-        submitted_by=submitted_by,
-        owner_account_id=owner_account_id,
-        timeout_seconds=DECISION_TIMEOUT_SECONDS,
-        space_id=space_id or "",
-        agent_id=agent_id,
-        reusable_matcher=lambda candidates: _match_reusable_write_call(
-            candidates, server=server, tool=tool,
-            arguments=arguments,
+    try:
+        created_new, approval = st.create_decision_approval_once(
+            definition={"name": title, "nodes": [
+                {"id": DECISION_NODE_ID, "type": "approval",
+                 "name": "等机主拍板"}], "edges": []},
+            def_id=MCP_WRITE_DEF_ID,
+            node_id=DECISION_NODE_ID,
+            node_name="等机主拍板",
+            title=title, operation=operation, reason=reason,
+            inputs=inputs,
+            approvers=[submitted_by],
             submitted_by=submitted_by,
-            owner_account_id=owner_account_id, bot_id=bot_id,
-            agent_id=agent_id, space_id=space_id),
-    )
+            owner_account_id=owner_account_id,
+            timeout_seconds=DECISION_TIMEOUT_SECONDS,
+            space_id=space_id or "",
+            agent_id=agent_id,
+            reusable_matcher=lambda candidates: _match_reusable_write_call(
+                candidates, server=server, tool=tool,
+                arguments=arguments,
+                submitted_by=submitted_by,
+                owner_account_id=owner_account_id, bot_id=bot_id,
+                agent_id=agent_id, space_id=space_id),
+            max_pending=_max_pending_write_calls())
+    except Exception as exc:
+        if getattr(exc, "code", "") == "mcp_write_pending_busy":
+            raise MCPWritePendingBusyError(
+                "待批准的 MCP 写单已达上限，"
+                "请先处理已有待批单后重试") from exc
+        raise
     if not isinstance(approval, dict):
         raise ValueError("invalid MCP write call")
     approval_id = mv.mcp_identity_or_none(approval.get("approval_id"))
@@ -519,6 +549,7 @@ async def execute_write_call_async(
 
 
 __all__ = [
+    "MCPWritePendingBusyError",
     "MCP_WRITE_DEF_ID",
     "decide_write_call",
     "execute_write_call",

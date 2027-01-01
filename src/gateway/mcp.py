@@ -363,10 +363,20 @@ def build_router(
     # 不折成 busy（map_timeout=False）。
     async def _write_call(owner: str, action: str, coro: Any,
                           *, map_timeout: bool = True) -> Any:
+        from src.mcp_client.approval_flow import MCPWritePendingBusyError
         from src.mcp_client.bridge import MCPServerBusyError
 
         try:
             return await coro
+        except MCPWritePendingBusyError as exc:
+            _audit("mcp.write_pending_busy", principal_id=owner,
+                   outcome="deny",
+                   details={"action": action, "error": str(exc)},
+                   correlation_id="")
+            raise HTTPException(status_code=503, detail={
+                "code": "mcp_write_pending_busy", "retryable": True,
+                "message": f"{exc}；未建新单，可稍后重试。"}) \
+                from exc
         except MCPServerBusyError as exc:
             _audit("mcp.write_busy", principal_id=owner,
                    outcome="deny",
