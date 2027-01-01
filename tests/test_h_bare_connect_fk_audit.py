@@ -46,7 +46,15 @@ seed writer + index-stats probe) -- 3 calls, total 14; the two
 remaining bench faces stay bare by disposition: bench_audit_chain's
 raw-batch ceiling and measure_coldstart_fsync's raw journal/
 synchronous matrix are raw-ceiling measurements whose bare-sqlite
-shape is the measurement definition itself. Any new
+shape is the measurement definition itself; after
+database-0840cb322792 terminal-disposition-audited all 14: the
+chaos-drill holder had no short-timeout need and migrated to the
+sole entry (14 -> 13), the other 13 are terminal (entry bodies x4,
+chaos writer short-timeout, scheduler stdlib own-DB, bench raw
+ceilings x2, forensics NEVER-imports-src, db_migration WAL face
+x2, upgrade_drill cross-tree stdlib-only x3), each pinned in
+source and proven on real DBs in
+test_terminal_disposition_audit_real_db. Any new
 file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
@@ -88,7 +96,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 BARE_CONNECT_REGISTRY = {
     "src/common/sqlite_connection.py": (2, "entry-body"),
     "src/common/sqlite_no_mmap.py": (1, "entry-body"),
-    "src/reliability/chaos_drill.py": (2, "drill-exemption"),
+    "src/reliability/chaos_drill.py": (1, "drill-exemption"),
     "scripts/autonomous_scheduler.py": (1, "entry-body"),
     "scripts/bench_audit_chain.py": (1, "bench"),
     "scripts/forensics_evidence_store_pollution.py": (1, "forensic-probe"),
@@ -133,7 +141,7 @@ def test_bare_connect_census_exactly_registered():
     harness = (ROOT / "scripts/acceptance/backup_migration_e2e.py").read_text()
     assert '"sitecustomize.py"' in harness
     assert "_sqlite3.connect = connect" in harness
-    assert sum(expected.values()) == 14
+    assert sum(expected.values()) == 13
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
@@ -200,6 +208,11 @@ def test_bare_connect_census_exactly_registered():
     # (PERSIST/TRUNCATE faces cannot ride the DELETE-forcing entry),
     # both disposition-pinned below; db_migration_drill WAL face,
     # upgrade_drill cross-tree, forensics never-imports-src.
+    # Batch 9 (database-0840cb322792): terminal disposition audit
+    # of all 14 -- chaos holder migrated (no short-timeout need),
+    # 14 -> 13; remaining 13 terminal, per-call reasons pinned in
+    # source + real-DB proven in
+    # test_terminal_disposition_audit_real_db below.
     assert cats == {"entry-body": 3, "drill-exemption": 1,
                     "bench": 2, "forensic-probe": 1,
                     "drill": 2}, cats
@@ -1296,3 +1309,182 @@ def test_batch8_bench_faces_real_db(tmp_path):
         "PERSIST/FULL", "TRUNCATE/FULL"}
     for dist in result["raw_sqlite_delete"].values():
         assert dist["n"] == 3 and dist["p50_ms"] >= 0
+
+
+def test_terminal_disposition_audit_real_db(tmp_path):
+    # database-0840cb322792: every one of the 13 remaining bare
+    # connects is a terminal disposition with its reason pinned in
+    # source; the one non-terminal call found (chaos holder) was
+    # migrated to the sole entry in the same diff (14 -> 13).
+    # Per-call table (file, count, terminal reason):
+    # - sqlite_connection x2: readonly + backup-target entry
+    #   bodies themselves; migrating is recursion.
+    # - sqlite_no_mmap x1: underlying writer entry body that
+    #   connect_sqlite delegates to.
+    # - chaos_drill x1: writer short timeout=0.2 lock contention;
+    #   entry busy_timeout would mask the busy classification.
+    # - autonomous_scheduler x1: stdlib-only own-DB entry body
+    #   mirroring the same pragmas inline.
+    # - bench_audit_chain / measure_coldstart_fsync x1+1: raw
+    #   ceiling / raw journal-synchronous matrix definitions.
+    # - forensics_evidence_store_pollution x1: NEVER-imports-src
+    #   evidence contract on a throwaway byte-copy.
+    # - db_migration_drill x2: concurrent-WAL face; writer entry
+    #   forces journal DELETE and destroys the WAL under test.
+    # - upgrade_drill x3: cross-tree stdlib-only drill of any
+    #   checkout incl. old-form trees predating the sole entry;
+    #   throwaway drill copies only, never a live store.
+    import ast
+
+    from src.common.atomic_write import is_database_busy
+    from src.common.sqlite_connection import (
+        connect_sqlite,
+        connect_sqlite_backup_target,
+        connect_sqlite_readonly,
+    )
+    from src.common.sqlite_no_mmap import connect_no_mmap
+
+    pins = {
+        "src/reliability/chaos_drill.py":
+            "Terminal disposition (census batch 9 audit",
+        "scripts/autonomous_scheduler.py":
+            "Registered entry body for its own DB",
+        "scripts/bench_audit_chain.py":
+            "Deliberately bare (census batch 8 disposition",
+        "scripts/forensics_evidence_store_pollution.py":
+            "Deliberately bare (census batch 7 disposition",
+        "scripts/measure_coldstart_fsync.py":
+            "Deliberately bare (census batch 8 disposition",
+        "scripts/ops/db_migration_drill.py":
+            "Deliberately bare (census batch 6 disposition",
+        "scripts/upgrade_drill.py":
+            "Deliberately bare (census batch 9 terminal disposition",
+    }
+    for rel, pin in pins.items():
+        source = (ROOT / rel).read_text()
+        assert pin in source, rel
+        assert len(_CONNECT_RE.findall(source)) == \
+            BARE_CONNECT_REGISTRY[rel][0], rel
+    # Entry bodies: sole-entry definition, not a bypass.
+    entry = (ROOT / "src/common/sqlite_connection.py").read_text()
+    assert "唯一入口" in entry
+    assert "def connect_sqlite_readonly" in entry
+    assert "def connect_sqlite_backup_target" in entry
+    no_mmap = (ROOT / "src/common/sqlite_no_mmap.py").read_text()
+    assert "def connect_no_mmap" in no_mmap
+    assert "from src.common.sqlite_no_mmap import connect_no_mmap" \
+        in entry
+
+    # Entry bodies truly run with discipline read back.
+    db = tmp_path / "entry.db"
+    conn = connect_no_mmap(str(db))
+    try:
+        conn.execute("CREATE TABLE t (v TEXT)")
+        conn.execute("INSERT INTO t VALUES ('x')")
+        conn.commit()
+        assert str(conn.execute(
+            "PRAGMA journal_mode").fetchone()[0]).lower() == "delete"
+        assert conn.execute("PRAGMA mmap_size").fetchone()[0] == 0
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 10000
+    finally:
+        conn.close()
+    conn = connect_sqlite_readonly(db)
+    try:
+        assert conn.execute("SELECT v FROM t").fetchall() == [("x",)]
+        assert conn.execute("PRAGMA query_only").fetchone()[0] == 1
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        with pytest.raises(sqlite3.Error):
+            conn.execute("INSERT INTO t VALUES ('y')")
+    finally:
+        conn.close()
+    missing = tmp_path / "missing.db"
+    with pytest.raises(sqlite3.Error):
+        connect_sqlite_readonly(missing)
+    assert not missing.exists()
+    target = tmp_path / "target.db"
+    src_conn = connect_sqlite(str(db))
+    dst_conn = connect_sqlite_backup_target(target)
+    try:
+        assert dst_conn.execute(
+            "PRAGMA busy_timeout").fetchone()[0] == 10000
+        assert dst_conn.execute("PRAGMA mmap_size").fetchone()[0] == 0
+        src_conn.backup(dst_conn)
+    finally:
+        src_conn.close()
+        dst_conn.close()
+    conn = connect_sqlite_readonly(target)
+    try:
+        assert conn.execute("SELECT v FROM t").fetchall() == [("x",)]
+    finally:
+        conn.close()
+
+    # Chaos face truly run (extracted; module import pulls the TS
+    # judgement contract): holder via sole entry, writer bare
+    # short-timeout still classified busy, recovery rows intact.
+    chaos_source = (ROOT / "src/reliability/chaos_drill.py").read_text()
+    assert "holder = connect_sqlite(str(db), timeout=5)" in chaos_source
+    assert "writer = sqlite3.connect(str(db), timeout=0.2)" \
+        in chaos_source
+    tree = ast.parse(chaos_source)
+    funcs = [n for n in tree.body
+             if isinstance(n, ast.FunctionDef)
+             and n.name == "_drill_db_lock"]
+    assert len(funcs) == 1
+    checks = []
+    ns = {
+        "Path": pathlib.Path,
+        "Dict": dict,
+        "Any": object,
+        "sqlite3": sqlite3,
+        "connect_sqlite": connect_sqlite,
+        "is_database_busy": is_database_busy,
+        "_check": lambda method, params, messages: checks.append(
+            (method, params)),
+        "_num_fact": lambda value: {"kind": "int", "num": str(value)},
+    }
+    exec(compile(ast.Module(body=funcs, type_ignores=[]),
+                 "chaos_drill.py", "exec"), ns)
+    result = ns["_drill_db_lock"](tmp_path / "chaos")
+    assert result["classified_busy"] is True
+    assert result["rows_after_recovery"] == 2
+    assert result["integrity_check"] == "ok"
+    assert [c[0] for c in checks] == ["db_busy", "db_recovered"]
+    assert all(c[1].get("busy", True) for c in checks)
+
+    # upgrade_drill truly run on a synthetic old-form DB: stdlib
+    # only (no src import), seed/sql/revision/integrity faces work
+    # bare exactly as the cross-tree contract requires.
+    upgrade_source = (ROOT / "scripts/upgrade_drill.py").read_text()
+    assert "from src" not in upgrade_source
+    assert "import src" not in upgrade_source
+    spec = importlib.util.spec_from_file_location(
+        "upgrade_drill_b9", ROOT / "scripts/upgrade_drill.py")
+    drill = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(drill)
+    old_db = tmp_path / "old.db"
+    conn = connect_sqlite(str(old_db))
+    try:
+        conn.execute("CREATE TABLE alembic_version "
+                     "(version_num VARCHAR(32) NOT NULL)")
+        conn.execute("INSERT INTO alembic_version VALUES ('006')")
+        conn.execute("CREATE TABLE rbac_users (id TEXT PRIMARY KEY, "
+                     "username TEXT, email TEXT, password_hash TEXT, "
+                     "is_active INTEGER, is_superuser INTEGER, "
+                     "metadata TEXT)")
+        conn.execute("CREATE TABLE goals (id TEXT PRIMARY KEY, "
+                     "title TEXT, description TEXT, status TEXT)")
+        conn.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, "
+                     "goal_id TEXT, description TEXT, task_type TEXT, "
+                     "status TEXT, depends_on TEXT, metadata TEXT)")
+        conn.commit()
+    finally:
+        conn.close()
+    counts = drill.seed(old_db)
+    assert counts == {"rbac_users": 1, "goals": 1, "tasks": 1}
+    assert drill.revision_of(old_db) == "006"
+    assert drill.integrity_ok(old_db) is True
+    assert drill.row_counts(old_db, counts) == counts
+    assert drill.sql(
+        old_db,
+        "SELECT username FROM rbac_users WHERE id='DRILL-user-1'"
+    ) == [("drill_admin",)]

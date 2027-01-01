@@ -43,6 +43,7 @@ from typing import Any, Callable, Dict, List
 from src.common.atomic_write import atomic_write_text, is_database_busy, load_json_file
 from src.common.disk_pressure import is_disk_full_error, probe_write
 from src.common.redaction import contains_secret, redact_text
+from src.common.sqlite_connection import connect_sqlite
 from src.common.simulation_value import (
     CHAOS_SCENARIOS, chaos_error_text,
     chaos_passed_evidence_or_none, chaos_text_or_none,
@@ -338,9 +339,12 @@ def _drill_db_lock(work: Path) -> Dict[str, Any]:
     """临时库独占锁 -> 写被拒且分类为 busy -> 释放后写成功、完整性 ok。"""
     work.mkdir(parents=True)
     db = work / "drill.db"
-    # 路线H登记不迁: 本演练故意裸连接短 timeout=0.2 制造锁竞争,
-    # 单入口 busy_timeout=10000 会掩盖 busy 分类, 迁入即毁演练目的。
-    holder = sqlite3.connect(str(db), timeout=5)
+    # Terminal disposition (census batch 9 audit, database-0840cb322792):
+    # the holder has no short-timeout need, so it rides the sole
+    # connection entry; only the writer stays deliberately bare --
+    # 路线H登记不迁: 短 timeout=0.2 制造锁竞争, 单入口
+    # busy_timeout=10000 会掩盖 busy 分类, 迁入即毁演练目的。
+    holder = connect_sqlite(str(db), timeout=5)
     writer = sqlite3.connect(str(db), timeout=0.2)
     try:
         holder.execute("CREATE TABLE t (v TEXT)")

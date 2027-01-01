@@ -75,6 +75,17 @@ def alembic(repo: Path, python: str, db: Path, *args: str) -> subprocess.Complet
         cwd=str(repo), env=env, capture_output=True, text=True, timeout=600)
 
 
+# Deliberately bare (census batch 9 terminal disposition,
+# database-0840cb322792): all 3 connects in this script (sql()
+# read probe, seed() sentinel writer, failure-sim revision stamp)
+# stay bare because this drill is cross-tree stdlib-only by
+# design -- --repo drills any checkout, including old-form trees
+# that predate src.common.sqlite_connection, so importing the
+# sole connection entry from the drilled or own tree would break
+# the contract the drill exists to verify. Every DB touched is a
+# throwaway drill copy under --work-dir, never a live store, so
+# no dual-write authority is created. Registered as drill in
+# tests/test_h_bare_connect_fk_audit.py.
 def sql(db: Path, q: str, args=()):
     con = sqlite3.connect(str(db))
     try:
