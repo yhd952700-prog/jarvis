@@ -551,7 +551,48 @@ def read_corpus(root: pathlib.Path):
     return corpus
 
 
-def classify(mod: str, self_path: pathlib.Path, corpus, root: pathlib.Path, targets=None) -> str:
+def build_reference_index(corpus, targets, wanted):
+    """One-pass ``module -> referencing paths`` index.
+
+    classify() used to regex-scan the whole corpus once per
+    module (modules x corpus), which timed out at 300s on the
+    real tree (ci40266). The index preserves its exact
+    reference shapes: a dotted token references itself and
+    every dotted prefix (``src.ai.live`` references
+    ``src.ai``), a ``src/ai/live.py`` / ``.../__init__.py``
+    path references exactly that module, and import targets
+    reference exactly themselves.
+    """
+    roots = {name.split(".", 1)[0] for name in wanted}
+    root_alt = "|".join(
+        re.escape(r) for r in sorted(roots, key=len, reverse=True))
+    dotted_re = re.compile(
+        rf"(?<![\w.])((?:{root_alt})(?:\.[A-Za-z_]\w*)*)")
+    path_re = re.compile(
+        rf"(?<![\w/])((?:{root_alt})(?:/[A-Za-z_]\w*)+)"
+        r"(?:/__init__)?\.py(?!\w)")
+    index: dict[str, set] = {}
+    for path, text in corpus:
+        for match in dotted_re.finditer(text):
+            token = match.group(1)
+            parts = token.split(".")
+            for cut in range(1, len(parts) + 1):
+                name = ".".join(parts[:cut])
+                if name in wanted:
+                    index.setdefault(name, set()).add(path)
+        for match in path_re.finditer(text):
+            name = match.group(1).replace("/", ".")
+            if name.endswith(".__init__"):
+                name = name[: -len(".__init__")]
+            if name in wanted:
+                index.setdefault(name, set()).add(path)
+        for name in (targets or {}).get(path, ()):
+            if name in wanted:
+                index.setdefault(name, set()).add(path)
+    return index
+
+
+def classify(mod: str, self_path: pathlib.Path, corpus, root: pathlib.Path, targets=None, index=None) -> str:
     """Return ``"prod"``, ``"tests"`` or ``"none"`` for ``mod``'s reachability."""
     short = mod.rsplit(".", 1)[-1]
     if short == "__main__":
@@ -559,6 +600,19 @@ def classify(mod: str, self_path: pathlib.Path, corpus, root: pathlib.Path, targ
         # Every package has one, so the short-name heuristic below would
         # also "reference" all of them from any single ``__main__`` import.
         return "prod"
+    if index is not None:
+        seen_tests_only = False
+        for path in index.get(mod, ()):
+            if path == self_path:
+                continue
+            try:
+                is_test = "tests" in path.relative_to(root).parts
+            except ValueError:
+                is_test = False
+            if not is_test:
+                return "prod"
+            seen_tests_only = True
+        return "tests" if seen_tests_only else "none"
     # Word-boundary the dotted name: a bare substring search counted
     # ``src.ai.enoch_extra`` / ``src.ai.enoch2`` as references to a dead
     # ``src.ai.enoch`` (orphan cluster29, same masking shape as the
@@ -678,9 +732,11 @@ def find_orphans(root: pathlib.Path):
     corpus = read_corpus(root)
     targets = {path: import_targets(path, text, root) for path, text in corpus}
     modules = list(iter_modules(root))
+    index = build_reference_index(
+        corpus, targets, {name for name, _path in modules})
     orphans, test_only = [], []
     for name, path in modules:
-        verdict = classify(name, path, corpus, root, targets)
+        verdict = classify(name, path, corpus, root, targets, index=index)
         if verdict == "none":
             orphans.append(name)
         elif verdict == "tests":

@@ -59,6 +59,13 @@ def send_to_trash(path: object) -> bool:
             xdg = os.environ.get("XDG_DATA_HOME")
             base = xdg if xdg else str(
                 Path.home() / ".local" / "share")
+            # plat_other actually reads the bytes pair
+            # XDG_DATA_HOME / HOMETRASH_B (bound at import);
+            # refreshing only the str HOMETRASH left the move
+            # going to the import-time home's trash.
+            plat_other.XDG_DATA_HOME = os.fsencode(base)
+            plat_other.HOMETRASH_B = os.path.join(
+                os.fsencode(base), b"Trash")
             plat_other.HOMETRASH = os.path.join(base, "Trash")
         except Exception:
             pass

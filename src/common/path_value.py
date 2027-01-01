@@ -121,11 +121,24 @@ def topic_segment(part: str) -> bool:
     return True
 
 
+_GENERATED_ID_SEGMENT = re.compile(
+    r"(?:\d{8}T\d{6}Z-[0-9a-f]{8}"
+    r"|(?:sp|co)-[0-9a-f]{16}"
+    r"|(?:space|stask|bot|group|chat)-[0-9a-f]{12})\Z")
+
+
 def topic_probe_path(text: str) -> str:
     """Path with topic segments neutralised for secret-shape
-    probing; a real secret elsewhere still rides the probe."""
+    probing; a real secret elsewhere still rides the probe.
+
+    Store-generated id segments (upgrade backup
+    ``<timestamp>-<hex8>``, Space/Bot hex ids) are identifiers,
+    not credential values: their random hex tail randomly
+    read as a labelled secret across neighbouring segments
+    and refused the whole backup path (ci40266)."""
     return "/".join(
-        "topic" if topic_segment(part) else part
+        "topic" if topic_segment(part)
+        or _GENERATED_ID_SEGMENT.fullmatch(part) else part
         for part in text.replace("\\", "/").split("/"))
 
 

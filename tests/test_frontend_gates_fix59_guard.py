@@ -76,8 +76,11 @@ def test_named_file_loaders_round17_are_collected():
     assert GUARD._js_literal_refs(
         "map.setGlyphs('gone/{fontstack}/{range}.pbf');"
         ) == []
+    # Decoder directory paths are collected since fix60/61/66
+    # (three-style setDecoderPath); the fix59 unjudged spelling
+    # contradicted those later rounds on the identical input.
     assert GUARD._js_literal_refs(
-        "draco.setDecoderPath('gone/draco/');") == []
+        "draco.setDecoderPath('gone/draco/');") == ["gone/draco/"]
     assert GUARD._js_literal_refs(
         "tinymce.init({skin_url:'gone/skins'});") == []
     assert GUARD._js_literal_refs(

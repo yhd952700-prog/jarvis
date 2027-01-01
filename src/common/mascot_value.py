@@ -501,9 +501,27 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
     # joined by [-_] and the rest is one value token.
     spans = [(m.group(), m.start(), m.end())
              for m in re.finditer(r"[^-_ ]+", text)]
-    for cut in range(1, len(tokens)):
+    # Only two cut shapes can return True below: the value
+    # token right after the prefix (allowing an is/was
+    # connector) carries a digit, or the final cut leaves a
+    # single joined alpha rest. Every other cut was pure
+    # O(n^2) prefix/rest joining on long evidence text
+    # (99k-char blob timed out at 300s, ci40266); candidate
+    # cuts judge identically.
+    def _value_has_digit(cut: int) -> bool:
+        idx = cut
+        while idx < len(tokens) and tokens[idx].casefold().strip(
+                ":=") in ("is", "was"):
+            idx += 1
+        return idx < len(tokens) and any(
+            ch.isdigit() for ch in tokens[idx])
+
+    candidate_cuts = [
+        cut for cut in range(1, len(tokens))
+        if cut == len(tokens) - 1 or _value_has_digit(cut)]
+    for cut in candidate_cuts:
         prefix = "_".join(tokens[:cut])
-        rest = "".join(tokens[cut:])
+        rest = tokens[cut] if cut == len(tokens) - 1 else ""
         from src.common.profile_value import _name_only_topic_prefix
         if _name_only_topic_prefix(tokens[:cut]):
             continue

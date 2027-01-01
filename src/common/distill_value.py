@@ -22,7 +22,8 @@ def _re_labelled_stem(text: str) -> bool:
     opposed to a pure split-secret token phrase."""
     return bool(_re.search(
         r"(?i)(?<![a-z])(?:pin|bank|passport|ssn|credit|account|"
-        r"magic)(?![a-z])|身份证|银行卡|护照|账号|账户|验证码",
+        r"magic|national|ssh|passw0rd|password)(?![a-z])"
+        r"|身份证|银行卡|护照|账号|账户|验证码|信用分",
         text))
 
 

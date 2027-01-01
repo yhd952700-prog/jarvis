@@ -498,7 +498,10 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
             _pend_own.get("agent_id"))
     # 先兑换、成功才建 provider：兑换失败零孤儿。token 束先落
     # staging 键，建号后搬到账号 credential_ref 并删 staging。
-    staging_name = f"model_hub:oauth-staging:{uuid.uuid4().hex}"
+    # Secret-name judgement reads ``oauth-<hex>`` as a labelled
+    # credential value and refuses it, so the staging key must
+    # not carry the oauth label beside the random suffix.
+    staging_name = f"model_hub:staging:{uuid.uuid4().hex}"
     try:
         result = _oauth.exchange_code(
             preset_id=preset_id, custom=_custom_cfg(pending["custom"]),

@@ -213,7 +213,14 @@ def _namespace_leet_labelled(text: str, *, labelled: bool = True) -> bool:
     from src.common.mascot_value import (
         _labelled_bad_text, _leet_reserved)
 
-    if labelled is not False and _labelled_bad_text(text):
+    # Judge the whole member with separators folded to spaces:
+    # the raw slash form fabricates a labelled value across
+    # segments (sidecar/src/name-clean-judgement.ts read as
+    # ``name`` + a long alpha value), while a genuinely
+    # cross-segment labelled value (bank_account/123456)
+    # still refuses in the folded copy.
+    if labelled is not False and _labelled_bad_text(
+            text.replace("/", " ")):
         return True
     for part in re.split(r"[/\s]+", text):
         if not part or part in ("*", "**"):

@@ -719,6 +719,12 @@ class BackupCommandManager:
             raise ValueError("恢复源选择无效，无法恢复；现有数据未被改动。")
         if password is not None and not isinstance(password, str):
             raise ValueError("口令无效，无法恢复；现有数据未被改动。")
+        # A container target is garbage on shape alone and must
+        # refuse before the manager is built; only a string
+        # target's path judgement waits until after decrypt
+        # (secret-shaped tmp path ordering below).
+        if target is not None and type(target) is not str:
+            raise ValueError("恢复目标无效，无法恢复；现有数据未被改动。")
         started = time.perf_counter()
         manager = self._get_manager()
         meta = manager.get_backup(backup_id)

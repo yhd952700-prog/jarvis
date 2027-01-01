@@ -206,6 +206,17 @@ def http_transport_or_raise(transport: Any) -> Any:
     for name in ("handle_request", "close", "__enter__", "__exit__"):
         for klass in mro:
             if name in klass.__dict__:
+                # A method inherited from httpx's own
+                # BaseTransport/MockTransport is the library's
+                # shape, whatever descriptor form that release
+                # uses; only a user subclass redefining it must
+                # present a plain function (descriptor hooks in
+                # the subclass still refuse, never run).
+                if klass.__module__.split(".")[0] in (
+                        "httpx", "httpx2") and klass.__name__ in (
+                        "BaseTransport", "AsyncBaseTransport",
+                        "MockTransport"):
+                    break
                 if type(klass.__dict__[name]) is not _types.FunctionType:
                     raise TypeError("invalid http transport")
                 break

@@ -972,7 +972,13 @@ def space_id_or_none(value: Any) -> Optional[str]:
     # hot (every Space resolve re-judges them); the full shadow/
     # secret battery cost ~70ms/id and broke the 5ms decision
     # budget. Exact generated shape only, no widening.
-    if type(value) is str and re.fullmatch(r"(?:sp|co)-[0-9a-f]{16}", value):
+    if type(value) is str and re.fullmatch(
+            r"(?:sp|co)-[0-9a-f]{16}|(?:space|stask)-[0-9a-f]{12}",
+            value):
+        # Legacy SpaceStore-generated space-/stask- hex12 ids are
+        # the same exact generated shape; the full battery
+        # randomly refused some hex suffixes as secret-shaped,
+        # dropping real Spaces from list_spaces (ci40266).
         return value
     text = unicodedata.normalize("NFKC", str.__str__(value)).strip()
     ident = member_space_id_or_none(text)

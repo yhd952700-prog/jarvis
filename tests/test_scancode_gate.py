@@ -263,21 +263,20 @@ def test_ci_workflow_shards_cover_repo_and_stay_nonblocking():
     top_dirs = {p.split("/")[0] for p in tracked if "/" in p}
     # git 对非 ASCII 路径加引号转义，顶层名带引号的是文件不是目录
     top_dirs = {d for d in top_dirs if not d.startswith('"')}
-    # Screenshot evidence dirs are excluded from the public snapshot
-    # sync, so they are not shard targets (PNG evidence, no licence
-    # surface); every other tracked top-level dir must be covered.
-    sync_excluded = {"w2-frontend-shots", "w3-frontend-shots",
-                     "w4-frontend-shots", "shots-fe-cmd-20261219",
-                     "shots-fe-cmd-merge-20261219"}
-    # click-audit-bNNN dirs are the same screenshot-evidence class
-    # (PNG only, excluded from the public snapshot sync).
-    sync_excluded |= {d for d in top_dirs
-                      if d.startswith("click-audit-")}
-    assert not (targets & sync_excluded)
-    missing = top_dirs - targets - sync_excluded
+    # The rest shard carries glob targets (click-audit-*,
+    # shots-fe-cmd-*, w*-frontend-shots) that expand in the
+    # workflow shell, so coverage and existence are judged by
+    # glob match, not literal path: every tracked top-level
+    # dir (screenshot evidence included) must be covered, and
+    # every target pattern must match at least one real path
+    # (a glob matching nothing stays literal in the workflow
+    # and scancode errors instead of skipping quietly).
+    import fnmatch
+    missing = {d for d in top_dirs
+               if not any(fnmatch.fnmatch(d, t) for t in targets)}
     assert not missing, f"scancode shards miss top-level dirs: {missing}"
     for t in targets:
-        assert (ROOT / t).exists(), f"shard target gone: {t}"
+        assert list(ROOT.glob(t)), f"shard target gone: {t}"
 
 
 def test_ci_scancode_requirements_hashed_and_pinned():

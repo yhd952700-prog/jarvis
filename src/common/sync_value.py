@@ -303,9 +303,18 @@ def envelope_parts(value: Any, version: int):
     if type(judged_v) is not int or type(version) is not int \
             or judged_v != version:
         return None
-    pub = label_or_none(dict.get(value, "pub"), 4096)
+    # pub is X25519 key material, not an identity label: the
+    # secret-shaped label judgement randomly refused ~2% of
+    # well-formed public keys (same root as transport proof
+    # material, ci43), so a sealed response intermittently
+    # read as a malformed envelope. Exact bounded base64
+    # charset only; the key exchange itself judges the bytes.
+    pub = dict.get(value, "pub")
+    if type(pub) is not str or not pub or len(pub) > 4096 \
+            or not crdt_b64_ok(pub):
+        return None
     ct = dict.get(value, "ct")
-    if pub is None or type(ct) is not str or not ct \
+    if type(ct) is not str or not ct \
             or len(ct) > MAX_CT_B64 or not crdt_b64_ok(ct):
         return None
     return pub, ct
