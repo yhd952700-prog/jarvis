@@ -6,6 +6,7 @@ token-bucket 映射与语义迁移见 rate_counting 模块头。
 """
 
 import functools
+import os
 import threading
 import time
 import uuid
@@ -108,6 +109,21 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
         self._key = f"resilience:{name}:{uuid.uuid4().hex}"
         self._metrics = RateLimiterMetrics()
         self._lock = threading.Lock()
+        self._waiters = 0
+
+    @property
+    def config(self) -> RateLimiterConfig:
+        return self._judged_config()
+
+    @staticmethod
+    def _max_waiters() -> int:
+        raw = (os.environ.get(
+            "JARVIS_RATE_LIMIT_MAX_WAITERS") or "").strip()
+        try:
+            value = int(raw) if raw else 64
+        except ValueError:
+            value = 64
+        return max(1, min(4096, value))
 
     @property
     def metrics(self) -> RateLimiterMetrics:
@@ -160,25 +176,46 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
         start = time.monotonic()
         with self._lock:
             self._metrics.total_requests += 1
-        while True:
-            hit = self._hit(tokens)
-            if hit.allowed:
-                with self._lock:
-                    self._metrics.allowed_requests += 1
-                    waited = time.monotonic() - start
-                    self._metrics.total_wait_time += waited
-                    self._metrics.max_wait_time = max(
-                        self._metrics.max_wait_time, waited)
-                return True
-            wait = max(0.001, hit.reset_time - time.time())
-            if timeout is not None:
-                remaining = timeout - (time.monotonic() - start)
-                if remaining <= 0:
+        # Bounded waiters (I/J v74): acquire() admitted every
+        # caller into the poll loop without limit (probe: 20/20
+        # waiting on an exhausted bucket), so a stalled refill
+        # piled caller threads without bound.  The first hit is
+        # free; only a caller that must actually wait takes a
+        # waiter slot, and a full queue fails fast (False,
+        # counted rejected) instead of joining the pile.  The
+        # slot is released on every exit.
+        slot_held = False
+        try:
+            while True:
+                hit = self._hit(tokens)
+                if hit.allowed:
                     with self._lock:
-                        self._metrics.rejected_requests += 1
-                    return False
-                wait = min(wait, remaining)
-            time.sleep(min(wait, 0.05))
+                        self._metrics.allowed_requests += 1
+                        waited = time.monotonic() - start
+                        self._metrics.total_wait_time += waited
+                        self._metrics.max_wait_time = max(
+                            self._metrics.max_wait_time, waited)
+                    return True
+                if not slot_held:
+                    with self._lock:
+                        if self._waiters >= self._max_waiters():
+                            self._metrics.rejected_requests += 1
+                            return False
+                        self._waiters += 1
+                        slot_held = True
+                wait = max(0.001, hit.reset_time - time.time())
+                if timeout is not None:
+                    remaining = timeout - (time.monotonic() - start)
+                    if remaining <= 0:
+                        with self._lock:
+                            self._metrics.rejected_requests += 1
+                        return False
+                    wait = min(wait, remaining)
+                time.sleep(min(wait, 0.05))
+        finally:
+            if slot_held:
+                with self._lock:
+                    self._waiters = max(0, self._waiters - 1)
 
     def wait_time(self, tokens: float = 1.0) -> float:
         self._check_tokens_fit(tokens)
@@ -205,7 +242,10 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
 
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            self.acquire()
+            if not self.acquire():
+                # Waiter queue full (v74): never run the target
+                # unthrottled over a refused acquire.
+                raise RateLimitExceededError(name=self._config.name)
             return rv.reject_awaitable(
                 func(*args, **kwargs), "rate-limited target")
         return wrapper
@@ -237,7 +277,8 @@ def rate_limited(
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             if blocking:
-                limiter.acquire()
+                if not limiter.acquire():
+                    raise RateLimitExceededError(name=name)
             elif not limiter.try_acquire():
                 raise RateLimitExceededError(
                     name=name,

@@ -663,6 +663,10 @@ class SidecarSupervisor:
         # ensure_running 当前等待者数（CB3 上限 _ENSURE_WAIT_LIMIT）：
         # 只在真正进入恢复等待时占名额，RUNNING 直返不计数。
         self._ensure_waiters = 0
+        # start/restart 在 lifecycle 锁后排队数（I/J v74 上限
+        # _lifecycle_wait_limit）：只在真正排队时占名额，
+        # 立即拿到锁（含同线程重入）不计数。
+        self._lifecycle_waiters = 0
 
     @property
     def _orphan_reap_interval_s(self) -> float:
@@ -2253,6 +2257,16 @@ class SidecarSupervisor:
         if self._lifecycle_level() > prior:
             self._lifecycle_lock.release()
 
+    @staticmethod
+    def _lifecycle_wait_limit() -> int:
+        raw = (os.environ.get(
+            "JARVIS_DUAL_MAX_LIFECYCLE_WAITERS") or "").strip()
+        try:
+            value = int(raw) if raw else 16
+        except ValueError:
+            value = 16
+        return max(1, min(256, value))
+
     def _acquire_lifecycle_queued(
             self, cancel_event: threading.Event | None, *,
             latch_on_global_estop: bool,
@@ -2296,48 +2310,74 @@ class SidecarSupervisor:
         refuses promptly, while a restart entered after the
         latch (generation already includes it) still queues
         as the manual recovery."""
-        while not self._lifecycle_lock.acquire(timeout=0.05):
-            if cancel_event is not None and cancel_event.is_set():
-                raise SidecarCancelled()
-            if self._global_estop_active():
-                if latch_on_global_estop:
-                    self._latch_emergency_stop()
-                self._raise_if_global_estop()
-                # The stop cleared between the check and the
-                # latch: this caller was still queued under
-                # it, so refuse retryable instead of spawning
-                # on a stale queue decision (53B _refuse tail
-                # twin); the caller re-issues after the clear.
+        # Bounded queue (I/J v74): start/restart callers queued
+        # behind a hung lifecycle holder without limit (probe:
+        # 20/20 queued, entrants 20, zero refusals), piling
+        # caller threads for as long as the holder hung.  Only
+        # a caller that must actually queue takes a slot; a
+        # full queue fails fast retryable.  stop/emergency do
+        # not take this path and are never shed by this cap.
+        if self._lifecycle_lock.acquire(timeout=0):
+            return
+        with self._lock:
+            if self._lifecycle_waiters >= self._lifecycle_wait_limit():
+                waiters = self._lifecycle_waiters
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
-                    "sidecar_emergency_stopped: global emergency "
-                    "stop active; 先解除急停，再重启双引擎",
+                    "sidecar lifecycle wait queue full "
+                    f"(waiters={waiters}, "
+                    f"limit={self._lifecycle_wait_limit()}); "
+                    "retry later",
                     retryable=True,
                 )
+            self._lifecycle_waiters += 1
+        try:
+            while not self._lifecycle_lock.acquire(timeout=0.05):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise SidecarCancelled()
+                if self._global_estop_active():
+                    if latch_on_global_estop:
+                        self._latch_emergency_stop()
+                    self._raise_if_global_estop()
+                    # The stop cleared between the check and the
+                    # latch: this caller was still queued under
+                    # it, so refuse retryable instead of spawning
+                    # on a stale queue decision (53B _refuse tail
+                    # twin); the caller re-issues after the clear.
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: global emergency "
+                        "stop active; 先解除急停，再重启双引擎",
+                        retryable=True,
+                    )
+                with self._lock:
+                    emergency_requested = (
+                        self._emergency_generation
+                        != emergency_generation_at_entry)
+                    stop_requested = (
+                        self._stop_generation
+                        != stop_generation_at_entry)
+                if emergency_requested:
+                    # Latch landed after this entry queued (72B):
+                    # estop before plain stop, as everywhere; the
+                    # queued emergency_stop performs the kill and
+                    # a restart entered after it recovers.
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: restart required",
+                        retryable=True,
+                    )
+                if stop_requested:
+                    raise _SpawnAbortedByStop(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_stopped: stop requested while "
+                        "queued; manual restart required",
+                        retryable=True,
+                    )
+        finally:
             with self._lock:
-                emergency_requested = (
-                    self._emergency_generation
-                    != emergency_generation_at_entry)
-                stop_requested = (
-                    self._stop_generation
-                    != stop_generation_at_entry)
-            if emergency_requested:
-                # Latch landed after this entry queued (72B):
-                # estop before plain stop, as everywhere; the
-                # queued emergency_stop performs the kill and
-                # a restart entered after it recovers.
-                raise SidecarError(
-                    ErrorCode.SIDECAR_UNAVAILABLE,
-                    "sidecar_emergency_stopped: restart required",
-                    retryable=True,
-                )
-            if stop_requested:
-                raise _SpawnAbortedByStop(
-                    ErrorCode.SIDECAR_UNAVAILABLE,
-                    "sidecar_stopped: stop requested while "
-                    "queued; manual restart required",
-                    retryable=True,
-                )
+                self._lifecycle_waiters = max(
+                    0, self._lifecycle_waiters - 1)
 
     def _land_state(self, state: SupervisorState) -> bool:
         """Land ``state`` without notifying; True when it
