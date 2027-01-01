@@ -184,7 +184,7 @@ def test_006_ddl_translates_sqlite_idioms_for_postgresql():
 
 
 def test_no_fk_targets_a_non_unique_column():
-    """Every FK in 001-010 must target a PK/unique column (PostgreSQL
+    """Every FK in 001-011 must target a PK/unique column (PostgreSQL
     rejects the rest; SQLite silently allowed agent_capabilities ->
     agent_sessions.agent_id until the P0 ephemeral-DB gate, 2026-12-18)."""
     import ast
@@ -232,9 +232,9 @@ def test_revision_chain_has_exactly_one_head():
     assert "006" in revisions, "the runtime baseline revision is missing"
     downs = {down for down in revisions.values() if down}
     heads = set(revisions) - downs
-    # 010（FK ondelete/索引）叠在 009 之上，是当前唯一 head；
+    # 011（db_only runtime-ALTER 列）叠在 010 之上，是当前唯一 head；
     # 006 的 baseline 地位由本文件其他断言继续钉住。
-    assert heads == {"010"}, (
+    assert heads == {"011"}, (
         "alembic requires a single head for `upgrade head`; got %s" % sorted(heads))
     for rev, down in revisions.items():
         if down is not None:

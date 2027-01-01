@@ -392,3 +392,45 @@ def test_migrated_batch6_benchmark_and_drill_exemption():
         "src/common/sqlite_no_mmap.py",
         "src/reliability/chaos_drill.py",
     })
+
+
+def test_db_only_runtime_alter_columns_covered_by_alembic_chain():
+    # 26表登记后续第二轮 (011): owner 连接期 ALTER ADD COLUMN
+    # 普查, 补列必须全在 006+009+011 链内。实测曾漏 5 列
+    # (audit_events.link_hash/chain_state.last_link_hash/
+    # conversation_turns.owner_principal/status/attachments)
+    # 只靠 owner 打开自愈, head 新库漂移且只读探针报错。
+    from src.integrations.db_only_tables import DB_ONLY_TABLE_OWNERS
+    chain = _create_columns(
+        (ROOT / "alembic/versions/006_runtime_state_baseline.py")
+        .read_text())
+    for fname in ("009_db_only_owner_columns.py",
+                  "011_db_only_runtime_alter_columns.py"):
+        text = (ROOT / "alembic/versions" / fname).read_text()
+        for table, block in re.findall(
+                r'"(\w+)": \[(.*?)\n    \]', text, re.S):
+            chain.setdefault(table, []).extend(
+                re.findall(r'\("(\w+)",', block))
+    # 动态补列元组: model_config legacy 迁移三元组 +
+    # human_identities _SQLITE_ADDED_COLUMNS, 字面普查抓不到,
+    # 显式登记进普查集 (新增动态补列须同步此处+迁移链)。
+    dynamic = {
+        "ai_model_configs": {"credential_ref", "owner_principal",
+                             "last_verified_at"},
+        "human_identities": {"trust_score", "integrity"},
+    }
+    seen = 0
+    for table, owner in DB_ONLY_TABLE_OWNERS.items():
+        text = (ROOT / owner).read_text(errors="ignore")
+        # 多行字符串拼接的 ALTER 先缝合再普查
+        flat = re.sub(r'"\s*\n\s*"', "", text)
+        alter_cols = set(re.findall(
+            r"ALTER TABLE " + table +
+            r"\s+ADD COLUMN (?:IF NOT EXISTS )?(\w+)",
+            flat, re.I)) | dynamic.get(table, set())
+        seen += len(alter_cols)
+        missing = sorted(c for c in alter_cols
+                         if c not in chain.get(table, []))
+        assert not missing, (table, missing)
+    # 普查下限: 正则失效时不许假绿 (2026-12-31 实测 19 列次)
+    assert seen >= 19, seen
