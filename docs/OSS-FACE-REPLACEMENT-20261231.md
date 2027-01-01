@@ -839,3 +839,10 @@
   执行 NOT_VERIFIED）入口△（status 字段，无生产调用方）
   配套✓ CI△。剩余：automation-verify 终态、权威裁定、
   前端真入口、QG 独立验收。不销账。
+- CI 终态：automation-verify run 53124677633 success（首轮
+  即绿，1m8s，官方镜像整拉 + 单容器 POC health
+  {"status":"Healthy"}、root HTTP 200，PASS；flow 执行与
+  Compose 生产路线 NOT_VERIFIED）。五条件更新：真装✓
+  真跑✓（平台服务面）入口△ 配套✓ CI△（本 workflow 绿，
+  整仓 CI 终态另计）。不销账待权威裁定 + 前端真入口 +
+  QG 独立验收。
