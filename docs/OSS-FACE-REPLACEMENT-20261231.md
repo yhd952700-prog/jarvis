@@ -166,3 +166,34 @@
   CI 对应 SHA 待推公开终态。未齐不销账。
 - 还剩：大自研面 8 项（含面3 litellm 未闭）；298 队列
   赢家63/不重复103/落选110/受限22 逐家装载。
+
+### 面 5：评测断言 → promptfoo（MIT）选一 deepeval 落选 2026-12-31
+- 选一证据：promptfoo 确定性断言（contains/is-json/regex/
+  equals）官方 config+CLI 整套可无模型真跑、零花费、MIT、
+  预置钉版 0.128.0+前端 promptfoo-check 入口+NOTICE 已在册；
+  deepeval 指标以 LLM-as-judge 为主（无真模型跑不了整套，
+  judge 默认面与无默认模型规矩反着）、36 依赖含 posthog、
+  云平台默认面——落选登记不装第二评测权威，维持 status-only
+  预置。真模型评测/garak 仍 NOT_VERIFIED。
+- 换哪面：自研加权断言集判定 eval_value.judged_assertion_set/
+  assertion_set_may_pass（零生产调用方）整块删除 77 行，
+  审计守卫测同步换成面5守卫（删符号断言+套件形状），不留
+  第二权威。断言权威归 promptfoo 官方整套：
+  eval/promptfoo/promptfooconfig.yaml（echo provider、3 例
+  确定性断言、无 llm-rubric/g-eval、无模型 provider）+
+  scripts/promptfoo_eval_poc.py（钉版 PRESET_ARGS+遥测硬关
+  单一权威，解析 promptfoo 自报 successes/failures）。
+- 真跑：本机 npx 装 promptfoo 两次被挡如实记——npm cache 放
+  /tmp tmpfs 吃内存 OOM 137；改 workspace cache 撞用户配额
+  Errno 122 腐蚀安装，已清缓存。整套真跑走 tools-verify CI
+  runner（litellm/biome 同先例），本地未绿不冒充。
+- 配套同批：config+POC+tools-verify 步与 paths+NOTICE+
+  promptfoo_status 面注+守卫测同批；SBOM 为 Python 面生成，
+  npm 包不在册如实标 △。
+- 五条件：真装△（CI runner 装，本地配额装不下）真跑△
+  （CI POC 终态待验）入口✓（promptfoo-check 已在）
+  配套△（SBOM npm 未在册）CI 对应 SHA 待推公开终态。
+  未齐不销账。
+- 还剩：大自研面 7 项（模型网关未闭/浏览器爬取/持久化/
+  图表/向量余面/语音余面/可观测/安全扫描——评测面本批
+  换毕待 CI）；298 队列赢家63/不重复103/落选110/受限22。

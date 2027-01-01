@@ -5,8 +5,10 @@ from the official npm tarball; unpacked 36,522,845 bytes, 73 npm
 dependencies) is the dev-time LLM evaluation/red-team CLI. It is
 invoked via pinned npx, not bundled or redistributed, and is not a
 second runtime evaluation authority: garak stays the dev red-team
-scanner, this preset only runs when Hughes approves an evaluation
-against his own/authorised targets. Telemetry is hard-off via
+scanner. Face 5 (2026-12-31): promptfoo is the deterministic
+assertion-evaluation authority (eval/promptfoo suite, echo
+provider, no model); model-graded runs still need Hughes
+approval, a Hughes-chosen grader, own/authorised targets. Telemetry is hard-off via
 PROMPTFOO_DISABLE_TELEMETRY=1 (verified in the shipped telemetry
 bundle) before any invocation. This exit only reports status: it
 never runs an evaluation, never calls a model, and never echoes

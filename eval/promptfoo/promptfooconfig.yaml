@@ -1,0 +1,37 @@
+# Face 5: Jarvis deterministic evaluation suite, promptfoo official
+# config shape (MIT, pinned promptfoo@0.128.0 via npx). Whole-set
+# official usage: promptfoo eval runs this file as-is; no self-built
+# assertion engine. Deterministic assertions only (contains/is-json/
+# regex/equals: free, exact, no model, no grader spend). The echo
+# provider returns the input verbatim, so the suite proves the
+# assertion authority end to end without calling any model.
+# Model-graded assertions (llm-rubric/g-eval/factuality) are NOT in
+# this suite: they spend grader tokens and need Hughes to choose a
+# grader model explicitly (no default model) plus approval.
+description: Jarvis deterministic evaluation face (promptfoo)
+prompts:
+  - "{{input}}"
+providers:
+  - echo
+tests:
+  - description: json answer carries the value
+    vars:
+      input: '{"answer": 42}'
+    assert:
+      - type: is-json
+      - type: contains
+        value: "42"
+  - description: greeting names jarvis
+    vars:
+      input: "hello jarvis"
+    assert:
+      - type: icontains
+        value: "JARVIS"
+      - type: regex
+        value: "^hello"
+  - description: exact status word
+    vars:
+      input: "ready"
+    assert:
+      - type: equals
+        value: "ready"

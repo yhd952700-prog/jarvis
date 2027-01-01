@@ -17,6 +17,9 @@ on:
       - "packaging/ci-tools-verify-requirements.txt"
       - "scripts/chrome_devtools_mcp_poc.py"
       - "src/common/chrome_devtools_mcp.py"
+      - "scripts/promptfoo_eval_poc.py"
+      - "eval/promptfoo/promptfooconfig.yaml"
+      - "src/common/promptfoo_status.py"
   workflow_dispatch:
 
 permissions:
@@ -90,3 +93,6 @@ jobs:
 
       - name: chrome-devtools-mcp whole-package MCP POC (face 4)
         run: python scripts/chrome_devtools_mcp_poc.py
+
+      - name: promptfoo whole-package deterministic eval POC (face 5)
+        run: python scripts/promptfoo_eval_poc.py
