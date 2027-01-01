@@ -881,6 +881,7 @@
   cpu，llamafactory-cli train tiny random Llama CPU LoRA
   2 步 train_loss 10.3、adapter_model.safetensors 落盘，
   PASS；真 GPU 微调 NOT_VERIFIED）。五条件更新：真装✓
-  真跑✓（训练环面）入口△ 配套✓ CI△（本 workflow 绿，
-  整仓 CI 终态另计）。不销账待权威裁定 + 前端真入口 +
-  QG 独立验收。
+  真跑✓（训练环面）入口△ 配套△（QG 实核：NOTICE/守卫
+  齐，uv.lock/SBOM 未同步 extra 钉版）CI△（本 workflow
+  绿，整仓 CI 终态另计）。QG 独立验收无 P0、不销账。
+  剩余：权威裁定、前端真入口、lock/SBOM 配套补齐。
