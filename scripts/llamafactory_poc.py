@@ -60,7 +60,6 @@ learning_rate: 1.0e-4
 num_train_epochs: 1.0
 max_steps: 2
 lr_scheduler_type: constant
-warmup_ratio: 0.0
 bf16: false
 fp16: false
 pure_bf16: false
