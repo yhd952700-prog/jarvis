@@ -1161,6 +1161,27 @@ OSS_FACE_COMPONENTS = (
      "frame/interrupt judgement, not bundled",
      "https://github.com/PansaLegrand/open-source-skydive",
      "desktop-agent", "excluded"),
+    ("pendulum", "3.3.0", "MIT",
+     "pkg:pypi/pendulum@3.3.0",
+     "OSS time/profile batch 39 pendulum preset "
+     "proven whole in Actions POC (wheel sha256 "
+     "pinned, timezone/UTC/ISO/duration/diff, single "
+     "exit pendulum_status, pendulum-check entry); "
+     "queue class-2 preset only, date_parse/iso_time "
+     "sole date/ISO parsing authority, not bundled",
+     "https://github.com/sdispater/pendulum",
+     "datetime", "excluded"),
+    ("pyinstrument", "5.1.4", "BSD-3-Clause",
+     "pkg:pypi/pyinstrument@5.1.4",
+     "OSS time/profile batch 39 pyinstrument preset "
+     "proven whole in Actions POC (wheel sha256 "
+     "pinned, Profiler busy function text+HTML "
+     "reports, single exit pyinstrument_status, "
+     "pyinstrument-check entry); queue class-2 preset "
+     "only, shipped performance gates sole performance "
+     "judgement, not bundled",
+     "https://github.com/joerick/pyinstrument",
+     "profiler", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

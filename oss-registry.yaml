@@ -6420,6 +6420,20 @@ non_python_components:
     shipped: false
     source: https://github.com/PansaLegrand/open-source-skydive
     evidence: PansaLegrand/open-source-skydive Apache-2.0 read 2027-01-02 (LICENSE verbatim Apache License Version 2.0 January 2004 plus NOTICE Copyright 2026 Open Source Skydive contributors at pinned commit 13652944c9f6f952f48d8b3a8271e5cabafc69a3, package.json open-source-skydive 0.7.3-dev.14 license Apache-2.0); pinned preset single exit src/common/pansalegrand_status.py, status entry pansalegrand-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 38 division - proven whole in Actions POC (462 files fetched whole at pin, 220 Rust files, 3 crates, official Node gate/align tests 17 pass, no desktop action executed, no screen/mic/account touched), shipped approval gate stays sole execution authority and screen_value/interrupt judgement stays sole frame/interrupt authority, unapproved routine action execution and unsigned developer-preview distribution never taken, queue class 2, real desktop wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: pendulum
+    version: 3.3.0
+    license: MIT
+    category: datetime
+    shipped: false
+    source: https://github.com/sdispater/pendulum
+    evidence: sdispater/pendulum MIT read 2027-01-02 (wheel licenses/LICENSE verbatim Copyright (c) 2015 Sebastien Eustace plus Permission is hereby granted, cp312 manylinux x86_64 wheel sha256 73d4e6cdc93ac6492445bd495303b79227ea4f7e97001a69dbcf49008a942afa pinned); pinned preset single exit src/common/pendulum_status.py, status entry pendulum-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 39 division - proven whole in Actions POC (timezone-aware construct America/Tijuana, UTC convert, ISO parse, duration/diff arithmetic, format, invalid parse rejects), shipped date_parse/iso_time (python-dateutil) stays sole date/ISO parsing authority, queue class 2, real datetime wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: pyinstrument
+    version: 5.1.4
+    license: BSD-3-Clause
+    category: profiler
+    shipped: false
+    source: https://github.com/joerick/pyinstrument
+    evidence: joerick/pyinstrument BSD-3-Clause read 2027-01-02 (wheel licenses/LICENSE verbatim Copyright (c) 2014-2020, Joe Rickerby and contributors plus redistribution clauses, cp312 manylinux x86_64 wheel sha256 28adc576b56eda4ce3fd9c5773769744002c698540bb73a38f2dd295efc62d6e pinned); pinned preset single exit src/common/pyinstrument_status.py, status entry pyinstrument-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 39 division - proven whole in Actions POC (Profiler start/stop over busy function, text report names it with Samples, HTML report renders), shipped performance/observability gates stay sole performance judgement authority, no profiling of shipped code paths, queue class 2, real profiler wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

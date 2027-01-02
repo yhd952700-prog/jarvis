@@ -1188,6 +1188,30 @@ stays sole execution authority, screen_value/
 interrupt stays sole frame/interrupt judgement,
 queue class 2, not repaid QG owed.
 
+pendulum (sdispater/pendulum, MIT verbatim wheel
+LICENSE Copyright (c) 2015 Sebastien Eustace,
+wheel sha256 pinned in batch 39 POC): pinned
+datetime preset 3.3.0, status entry pendulum-check
+only; not bundled, src zero import. SBOM winner
+batch 39 division: proven whole in Actions POC
+(timezone-aware construct, UTC convert, ISO parse,
+duration/diff arithmetic, invalid parse rejects),
+shipped date_parse/iso_time (python-dateutil) stays
+sole date/ISO parsing authority, queue class 2,
+not repaid QG owed.
+
+pyinstrument (joerick/pyinstrument, BSD-3-Clause
+verbatim wheel LICENSE Copyright (c) 2014-2020,
+Joe Rickerby and contributors, wheel sha256 pinned
+in batch 39 POC): pinned profiler preset 5.1.4,
+status entry pyinstrument-check only; not bundled,
+src zero import. SBOM winner batch 39 division:
+proven whole in Actions POC (Profiler over busy
+function, text report with Samples, HTML report),
+shipped performance/observability gates stay sole
+performance judgement authority, queue class 2,
+not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

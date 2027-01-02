@@ -89,6 +89,8 @@ EXPECTED = {
     "obsidian-skills": ("1.2.4", "excluded"),
     "open-code-review": ("1.15.7", "excluded"),
     "pansalegrand": ("0.7.3-dev.14", "excluded"),
+    "pendulum": ("3.3.0", "excluded"),
+    "pyinstrument": ("5.1.4", "excluded"),
 }
 
 

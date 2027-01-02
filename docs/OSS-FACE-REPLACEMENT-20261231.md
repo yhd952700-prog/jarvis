@@ -2668,3 +2668,56 @@
 - 五条件：真装✓（CI 钉版 fetch）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
   另计）。不销账，送 QG。
+
+## 时间/剖析面分工（2027-01-02，SBOM赢家批次39，不销账）
+- 许可证先行逐家核原文：pendulum MIT
+  （sdispater/pendulum 3.3.0，wheel licenses/LICENSE
+  逐字 Copyright (c) 2015 Sebastien Eustace +
+  Permission is hereby granted，cp312 manylinux
+  x86_64 wheel sha256 73d4e6cd 钉版）、pyinstrument
+  BSD-3-Clause（joerick/pyinstrument 5.1.4，wheel
+  licenses/LICENSE 逐字 Copyright (c) 2014-2020,
+  Joe Rickerby and contributors + redistribution
+  条款，cp312 manylinux x86_64 wheel sha256
+  28adc576 钉版）。两家皆四类队列 2 类，种子查
+  重复：批次1-38 各面已做、两家无登记/入口，
+  parse/pathvalidate/phonenumbers/pint/py3langid/
+  pycryptodome/pygments 已登记声明跳过。
+- 分工裁定防第二权威：pendulum 整套官方真跑证明
+  （哈希核验装入、America/Tijuana 时区构造转
+  UTC、ISO parse、duration/diff 算术、format、
+  坏日期 parse 拒绝）后钉版预置单出口
+  pendulum_status + 可点入口 pendulum-check
+  状态-only，date_parse/iso_time（python-dateutil）
+  留唯一日期/ISO 解析权威，不作第二日期时间
+  权威，src 零 import；pyinstrument 整套官方真跑
+  证明（哈希核验装入、Profiler busy 函数
+  start/stop、text 报告含 busy 与 Samples、HTML
+  报告渲染）后单出口 pyinstrument_status + 入口
+  pyinstrument-check，随包性能/可观测门留唯一
+  性能判定权威，不剖析随包代码路径。真日期
+  时间/真剖析接线 NOT_VERIFIED。
+- 删自研 0 行（如实）：解析/性能判定面已是唯一
+  权威，无手写余面可删，本批只补两家整套真跑
+  证明与单出口/入口、SBOM 缺口（两家均未登记，
+  excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（pendulum+
+  pyinstrument 批次39 登记）/SBOM（两家 excluded
+  组件缺口补齐 regen+--check）/守卫
+  tests/test_pendulum_pyinstrument_batch39.py/
+  四类队列（pendulum/pyinstrument 留2类分工
+  登记）/tools-verify 步（双 wheel sha256 钉版）。
+  缓冲 upcoming 空，批次40 textual+watchdog
+  种子已补（scheduler SEED，核重复：批次1-39
+  各面已做、两家皆 2 类无登记/入口，pymongo/
+  pypinyin/python-barcode/python-ulid/pytimeparse2/
+  rapidfuzz/ruamel-yaml/send2trash/python-slugify/
+  python-snappy 已登记声明，跳过）。
+- 真跑：本地 POC 绿（PENDULUM_POC version=3.3.0
+  tz=America/Tijuana->UTC parse=iso duration_h=51
+  diff_d=2 invalid=rejected + PYINSTRUMENT_POC
+  version=5.1.4 profile=busy + BATCH39_POC_OK）；
+  tools-verify 终态待推恢复分支后回填。真日期
+  时间/真剖析接线 NOT_VERIFIED。
+- 五条件：真装✓（wheel 哈希钉版）真跑✓（POC 面）
+  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。

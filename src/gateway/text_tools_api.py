@@ -362,6 +362,14 @@ _CATALOG = [
      "Apache-2.0，只查状态不运行不执行桌面动作，"
      "审批门仍是唯一执行权威、screen_value/interrupt 仍是唯一发帧/打断判定权威）", "pansalegrand",
      "Apache-2.0"),
+    ("pendulum-check", "日期时间预置状态（pendulum 钉版预置、"
+     "MIT，只查状态不运行不解析日期，"
+     "date_parse/iso_time 仍是唯一日期/ISO 解析权威）", "pendulum",
+     "MIT"),
+    ("pyinstrument-check", "性能剖析预置状态（pyinstrument 钉版预置、"
+     "BSD-3-Clause，只查状态不运行不剖析随包代码，"
+     "随包性能门仍是唯一性能判定权威）", "pyinstrument",
+     "BSD-3-Clause"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -1045,6 +1053,8 @@ _EXAMPLES: Dict[str, Any] = {
     "obsidian-skills-check": ("输入 status 查 obsidian-skills 笔记技能预置状态", "status", {}),
     "open-code-review-check": ("输入 status 查 open-code-review 代码审查预置状态", "status", {}),
     "pansalegrand-check": ("输入 status 查 pansalegrand 桌面副驾预置状态", "status", {}),
+    "pendulum-check": ("输入 status 查 pendulum 日期时间预置状态", "status", {}),
+    "pyinstrument-check": ("输入 status 查 pyinstrument 性能剖析预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3876,6 +3886,29 @@ def _run_pansalegrand_check(text: str,
     return pansalegrand_status()
 
 
+def _run_pendulum_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.pendulum_status import pendulum_status
+
+    if options:
+        raise _bad("pendulum-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("pendulum-check text must be: status")
+    return pendulum_status()
+
+
+def _run_pyinstrument_check(text: str,
+                            options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.pyinstrument_status import (
+        pyinstrument_status)
+
+    if options:
+        raise _bad("pyinstrument-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("pyinstrument-check text must be: status")
+    return pyinstrument_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5999,6 +6032,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "obsidian-skills-check": _run_obsidian_skills_check,
     "open-code-review-check": _run_open_code_review_check,
     "pansalegrand-check": _run_pansalegrand_check,
+    "pendulum-check": _run_pendulum_check,
+    "pyinstrument-check": _run_pyinstrument_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

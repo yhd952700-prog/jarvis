@@ -146,6 +146,10 @@ on:
       - "src/common/open_code_review_status.py"
       - "src/common/pansalegrand_status.py"
       - "tests/test_open_code_review_pansalegrand_batch38.py"
+      - "scripts/pendulum_pyinstrument_poc.py"
+      - "src/common/pendulum_status.py"
+      - "src/common/pyinstrument_status.py"
+      - "tests/test_pendulum_pyinstrument_batch39.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -466,3 +470,6 @@ jobs:
 
       - name: open-code-review + pansalegrand whole-official POC (batch 38)
         run: python scripts/open_code_review_pansalegrand_poc.py
+
+      - name: pendulum + pyinstrument whole-official POC (batch 39)
+        run: python scripts/pendulum_pyinstrument_poc.py

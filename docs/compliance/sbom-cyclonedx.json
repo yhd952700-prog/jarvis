@@ -51402,6 +51402,34 @@
       "version": "2024.8.26"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pendulum@3.3.0",
+      "name": "pendulum",
+      "version": "3.3.0",
+      "description": "OSS time/profile batch 39 pendulum preset proven whole in Actions POC (wheel sha256 pinned, timezone/UTC/ISO/duration/diff, single exit pendulum_status, pendulum-check entry); queue class-2 preset only, date_parse/iso_time sole date/ISO parsing authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/pendulum@3.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/sdispater/pendulum"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L4215",
       "description": "requirements line 4215: phonenumberslite==9.0.46",
       "externalReferences": [
@@ -54831,6 +54859,34 @@
       "purl": "pkg:pypi/pygrok@1.0.0",
       "type": "library",
       "version": "1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyinstrument@5.1.4",
+      "name": "pyinstrument",
+      "version": "5.1.4",
+      "description": "OSS time/profile batch 39 pyinstrument preset proven whole in Actions POC (wheel sha256 pinned, Profiler busy function text+HTML reports, single exit pyinstrument_status, pyinstrument-check entry); queue class-2 preset only, shipped performance gates sole performance judgement, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/pyinstrument@5.1.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/joerick/pyinstrument"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L5061",
