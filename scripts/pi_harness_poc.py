@@ -25,7 +25,12 @@ def run(pi: str, args: list[str], env: dict, cwd: str,
 
 
 def main() -> int:
+    # Resolve before chdir: run() executes with cwd=tmp, so a relative
+    # bin path (packaging/ci-npm-pi/node_modules/.bin/pi) would not be
+    # found there (run 53307613053 FileNotFoundError).
     pi = sys.argv[1] if len(sys.argv) > 1 else "pi"
+    if "/" in pi:
+        pi = str(Path(pi).resolve())
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ)
         env["HOME"] = tmp

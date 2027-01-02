@@ -26,6 +26,9 @@ def test_heavy_poc_on_actions_only():
     assert "get_state" in poc
     assert "NOT_VERIFIED" in poc
     assert "PI_SKIP_VERSION_CHECK" in poc
+    # Relative bin path must be resolved before run(cwd=tmp)
+    # (run 53307613053 FileNotFoundError).
+    assert "Path(pi).resolve()" in poc
 
 
 def test_registered_not_runtime():
