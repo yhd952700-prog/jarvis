@@ -134,6 +134,25 @@ dom.window.HTMLCanvasElement.prototype.getContext =
 dom.window.HTMLCanvasElement.prototype.toDataURL =
   () => 'data:image/png;base64,';
 globalThis.Path2D = class { addPath() {} };
+globalThis.FontFace = class {
+  constructor(family, source, descriptors) {
+    this.family = family; this.source = source;
+    Object.assign(this, descriptors || {});
+    this.status = 'loaded';
+    this.loaded = Promise.resolve(this);
+  }
+  load() { return Promise.resolve(this); }
+};
+const fontSet = { add() {}, delete() { return false; },
+  clear() {}, has() { return false; },
+  check() { return true; },
+  load: () => Promise.resolve([]),
+  ready: Promise.resolve(), status: 'loaded',
+  forEach() {}, [Symbol.iterator]: function* () {} };
+try {
+  Object.defineProperty(dom.window.document, 'fonts',
+    { value: fontSet, configurable: true });
+} catch (e) { /* jsdom may already provide fonts */ }
 const assert = (cond, msg) => {
   if (!cond) throw new Error('ASSERT ' + msg);
 };
