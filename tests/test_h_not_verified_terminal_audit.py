@@ -332,3 +332,18 @@ def test_list_warmup_backfill_pinned():
     assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+
+
+def test_tantivy_third_pass_backfill_pinned():
+    text = _text()
+    assert "database-6b7a49c9c0c1" in text
+    assert "53321810507" in text and "50895.9" in text
+    assert "53322501751" in text and "45937.4" in text
+    assert "30344.1" in text and "slow_count=0" in text
+    # Honest runner-variance disclosure: absolute margin vs
+    # the faster baseline runner is not claimed.
+    assert "absolute margin vs" in text
+    assert "53321752707" in text
+    assert "Seven-debt repayment is not claimed" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text

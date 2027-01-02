@@ -933,3 +933,32 @@ database-0fdfe311e9cc list warmup cold margin now
 closed VERIFIED (QG-passed, run `53320641205`,
 list_warmup_ms 481.1 was 1929.1, bg_status=pending,
 chat_step_ms=None, slow_count=0).
+
+Tantivy cold-build third pass (database-6b7a49c9c0c1,
+awaiting QG): chosen over titles participant judgement
+(smaller residual, titles 155.4ms/50 local) because
+tantivy_build_ms=30344.1 run `53320641205` remained the
+largest disclosed cold cost. Two bounded terms landed
+(semantics/2000ms gate unchanged, no cost moving):
+cached-verdict segment replay in search_tokens
+(local 20k segment 864->523-618ms) and long-string regex
+control scan in index_value (local 20k bodies
+367->163ms, full-codepoint equivalence zero mismatches
+except variation selectors, VS neighbour fallback kept).
+Actions session-scale run `53321810507` success @88e8a2a01
+tantivy_build_ms=50895.9 and run `53322501751` success
+@ba9a15f31 tantivy_build_ms=45937.4 (-9.7% between the two
+code states on the same slow-runner band: mount_warmup
+1734.7->1696.5ms, list_warmup 761.0->750.0ms,
+bg_status=pending, chat_step_ms=None, search_mode=
+tantivy-bigram search_total=500000, slow_count=0,
+check_fail_count=0, steady p95 max 1035.2ms vs unchanged
+2000ms gate). Honest residual: both runners were
+uniformly ~1.6x slower than the 30344.1 baseline run
+(mount_warmup 1109.3ms there), so an absolute margin vs
+30344.1 is NOT proven by these runs and is not claimed;
+the residual cold cost remains disclosed, titles
+participant judgement remains the next disclosed
+residual. Cross-version 0/4 PINNED and whole-CI owed
+unchanged (latest ci.yml queued `53321752707`).
+Seven-debt repayment is not claimed.
