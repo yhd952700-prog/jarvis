@@ -165,7 +165,7 @@ def test_cold_path_pins_in_source():
     # Warmup exercises the list read path, and the baseline
     # discloses whether warmup finished before the first list
     # (cold-path attribution, not hidden in p95).
-    assert "list_session_ids(None, [], True)" in chat
+    assert "probe_limit=50" in chat
     script_text = (ROOT / "scripts/acceptance"
                    / "session_scale_baseline.py").read_text(
                        encoding="utf-8")
@@ -303,7 +303,7 @@ def test_warmup_imports_overlap_store_probes(monkeypatch):
     import_waited = []
 
     class _FakeStore:
-        def list_session_ids(self, principal, known, legacy):
+        def list_session_ids(self, principal, known, legacy, **kw):
             probe_ran.set()
             return []
 
@@ -345,7 +345,7 @@ def test_warmup_import_failure_still_fails_step(monkeypatch):
     monkeypatch.setenv("JARVIS_SEARCH_INDEX_WARMUP", "0")
 
     class _FakeStore:
-        def list_session_ids(self, principal, known, legacy):
+        def list_session_ids(self, principal, known, legacy, **kw):
             return []
 
         def load_message_page(self, *args, **kwargs):
@@ -444,3 +444,23 @@ def test_chat_breakdown_pins_in_source():
     assert "chat_step_detail" in script
     assert '"src/gateway/main.py"' in workflow
     assert '"src/gateway/startup_profile.py"' in workflow
+
+
+def test_list_probe_limit_bounds_warmup(tmp_path):
+    """database-8f41da3e0bf1: probes were 1745.3ms of
+    chat_step 1941.2ms run 53307722604 (imports 176.3ms,
+    store 187.2ms) because the list probe pre-judged all
+    1000 persisted keys. probe_limit bounds it to a page;
+    full list semantics unchanged, garbage limit = full."""
+    store = _store(tmp_path)
+    _seed_turns(store, [
+        (f"jarvis-owner-s{i:02d}", 1, 100.0 + i, "owner")
+        for i in range(20)])
+    full = store.list_session_ids(None, [], True)
+    assert len(full) == 20
+    bounded = store.list_session_ids(
+        None, [], True, probe_limit=5)
+    assert bounded == full[:5]
+    for garbage in (0, -1, "5", 5.0, True, None):
+        assert store.list_session_ids(
+            None, [], True, probe_limit=garbage) == full

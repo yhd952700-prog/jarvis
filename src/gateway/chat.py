@@ -407,10 +407,15 @@ def warmup() -> Dict[str, float]:
         # probe failure is logged, never fails warmup -- the
         # list endpoint itself degrades to in-memory sessions.
         try:
-            store.list_session_ids(None, [], True)
+            store.list_session_ids(
+                None, [], True, probe_limit=50)
         except Exception:  # noqa: BLE001 - 预热探针失败不拖垮预热
             logger.warning(
                 "session list warmup probe failed", exc_info=True)
+
+        _timings["list_probe_ms"] = (
+            time.perf_counter() - _probe_started) * 1000
+        _mount_started = time.perf_counter()
 
         # Exercise the mount history-page path once here
         # (database-3ad5ed52bcf7): the frontend mount reads
@@ -431,6 +436,8 @@ def warmup() -> Dict[str, float]:
             logger.warning(
                 "session mount warmup probe failed", exc_info=True)
 
+        _timings["mount_probe_ms"] = (
+            time.perf_counter() - _mount_started) * 1000
         _timings["probes_ms"] = (
             time.perf_counter() - _probe_started) * 1000
         # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，

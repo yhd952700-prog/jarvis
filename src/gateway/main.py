@@ -2953,7 +2953,9 @@ async def lifespan(app: FastAPI):
         return (
             f"imports={_timings.get('imports_ms', -1):.1f}ms "
             f"store={_timings.get('store_ms', -1):.1f}ms "
-            f"probes={_timings.get('probes_ms', -1):.1f}ms")
+            f"probes={_timings.get('probes_ms', -1):.1f}ms "
+            f"list_probe={_timings.get('list_probe_ms', -1):.1f}ms "
+            f"mount_probe={_timings.get('mount_probe_ms', -1):.1f}ms")
 
     def _warm_roster_employees() -> None:
         from ..ai.roster_payload import prewarm_roster_payload

@@ -2485,6 +2485,8 @@ class ConversationStore:
         principal: Optional[str],
         known_principals: Sequence[str] = (),
         allow_legacy: bool = False,
+        *,
+        probe_limit: Optional[int] = None,
     ) -> List[str]:
         """从持久库解析出会话名（重启后仍有列表，不再依赖进程内存）。
 
@@ -2503,6 +2505,24 @@ class ConversationStore:
             # DISTINCT walks all 500k idx_conv_principal entries
             # (~1s list p50); MIN-seek per distinct key returns
             # the identical set in one index seek per session.
+            # probe_limit (database-8f41da3e0bf1) bounds the
+            # warmup probe to one list page of keys: the full
+            # probe pre-judged every persisted key (1000
+            # judgement-chain calls) inside the background chat
+            # step -- probes were 1745.3ms of chat_step
+            # 1941.2ms run 53307722604, imports 176.3ms and
+            # store 187.2ms -- i.e. warmup cost grew with
+            # library size to warm caches for ids the first
+            # page never shows. Bounded probe still warms the
+            # skip-scan pages, judgement machinery and caches;
+            # remaining ids judge once on the first real list
+            # and memoise (steady list p95 gate unchanged).
+            # Only a positive int bounds; anything else is the
+            # full list, exactly as before.
+            _probe = probe_limit if (
+                type(probe_limit) is int and probe_limit > 0
+            ) else None
+            _limit_sql = f" LIMIT {_probe}" if _probe else ""
             rows = self._conn.execute(
                 "WITH RECURSIVE ids(x) AS ("
                 " SELECT MIN(principal_id) FROM conversation_turns"
@@ -2511,6 +2531,7 @@ class ConversationStore:
                 " FROM conversation_turns WHERE principal_id > x)"
                 " FROM ids WHERE x IS NOT NULL)"
                 " SELECT x FROM ids WHERE x IS NOT NULL"
+                + _limit_sql
             ).fetchall()
         ids: set[str] = set()
         if principal is None:
