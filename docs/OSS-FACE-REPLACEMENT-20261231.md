@@ -2659,8 +2659,12 @@
   pin=1781368811e4 files=1530 go=658 go_tests=409
   skills=2 node_tests=pass2 + PANSALEGRAND_POC
   pin=13652944c9f6 files=462 rs=220 crates=3
-  node_tests=pass17 + BATCH38_POC_OK）；tools-verify
-  终态待推恢复分支后回填。真审查/真桌面接线
-  NOT_VERIFIED。
-- 五条件：真装✓（钉版 fetch）真跑✓（POC 面）
-  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。
+  node_tests=pass17 + BATCH38_POC_OK）；推恢复分支
+  b9888621f 后 tools-verify run 53312878466 success
+  @b9888621f，批次38步绿，日志同上三行。守卫直跑
+  12 passed（批次38+SBOM面+批次37，--noconftest）
+  + SBOM regen/--check 绿（1280→1282 组件）。
+  真审查/真桌面接线 NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版 fetch）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
+  另计）。不销账，送 QG。
