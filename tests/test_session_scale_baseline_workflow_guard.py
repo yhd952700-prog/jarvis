@@ -41,6 +41,11 @@ TRIGGER_PATHS = (
     "tests/test_session_search_scan_p95_hardening_guard.py",
     "tests/test_session_search_deep_offset_merged_guard.py",
     "tests/test_session_search_deep_pagination_p95_guard.py",
+    "src/ai/observability.py",
+    "src/common/sqlite_no_mmap.py",
+    "src/common/expiry.py",
+    "src/common/atomic_write.py",
+    "src/logging_config.py",
     "pyproject.toml",
     "uv.lock",
 )

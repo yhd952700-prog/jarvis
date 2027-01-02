@@ -69,14 +69,72 @@ __all__ = ["apply_no_mmap", "connect_no_mmap", "journal_mode"]
 _DEFAULT_BUSY_TIMEOUT_MS = 10_000
 
 
+# Deterministic-verdict memo (database-a05b79bc5eea): every
+# connect_sqlite re-ran the staged pragma judgement over IPC
+# (journal probe/row/initial/final/connect/apply phases), and
+# per-thread revocation read connections connect on the auth
+# path of every history read -- the 20-concurrent mount paid
+# dozens of identical IPCs for a finite boolean/enum fact
+# space. The verdict is a pure function of the exact params;
+# memoise by (client identity, frozen params), resolving the
+# client first so core-unavailable still fails closed, never
+# cache failures, hold the client ref so its id cannot be
+# reused, and copy verdicts in/out. A cached "raise" verdict
+# still raises this call's captured error below. Bounded.
+_VERDICT_CACHE: dict = {}
+_VERDICT_CACHE_MAX = 256
+
+
+def _freeze_params(params: dict[str, Any]):
+    frozen = []
+    for key, item in params.items():
+        if type(key) is not str:
+            return None
+        if item is not None and type(item) not in (str, int, bool):
+            return None
+        frozen.append((key, item))
+    return tuple(sorted(frozen))
+
+
+def _copy_verdict(verdict: dict[str, Any]):
+    copied = {}
+    for key, item in verdict.items():
+        if type(item) is list:
+            if not all(type(entry) is str for entry in item):
+                return None
+            copied[key] = list(item)
+        elif item is None or type(item) in (str, int, bool):
+            copied[key] = item
+        else:
+            return None
+    return copied
+
+
 def _judge(params: dict[str, Any],
            errors: dict[str, BaseException]) -> dict[str, Any]:
     from src.dual_engine.sqlite_no_mmap_judgement import (
         GLOBAL_SPACE,
+        default_client,
         judge,
     )
 
-    verdict = judge("sqlite_no_mmap", GLOBAL_SPACE, params)
+    client = default_client()
+    frozen = _freeze_params(params)
+    cache_key = None
+    verdict = None
+    if frozen is not None:
+        cache_key = (id(client), frozen)
+        entry = _VERDICT_CACHE.get(cache_key)
+        if entry is not None:
+            verdict = _copy_verdict(entry[1])
+    if verdict is None:
+        verdict = judge("sqlite_no_mmap", GLOBAL_SPACE, params)
+        if cache_key is not None and type(verdict) is dict:
+            copied = _copy_verdict(verdict)
+            if copied is not None:
+                if len(_VERDICT_CACHE) >= _VERDICT_CACHE_MAX:
+                    _VERDICT_CACHE.clear()
+                _VERDICT_CACHE[cache_key] = (client, copied)
     if verdict.get("action") == "raise":
         source = str(verdict.get("source"))
         if source in errors:

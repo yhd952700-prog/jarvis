@@ -55,20 +55,59 @@ def _probe_epoch(value: Any) -> tuple[str, Optional[str]]:
     return "finite", repr(parsed)
 
 
+# Deterministic-verdict memo for time-free facts only
+# (database-a05b79bc5eea): finite_epoch is a pure function of
+# (state, epoch string), and epoch_expired/not_yet_valid/
+# iso_expired with unset/invalid/naive state carry no now
+# fact at all (e.g. a token with no nbf re-ran the unset
+# judgement over IPC twice per request). Any facts carrying
+# now/leeway/now_micros are never memoised. Same pattern as
+# pagination: resolve the client first so core-unavailable
+# still fails closed, never cache failures, hold the client
+# ref, copy verdicts in/out, bounded clear-on-full.
+_FINITE_CACHE: dict = {}
+_FINITE_CACHE_MAX = 512
+
+
 def _judge(method: str, facts: dict) -> dict:
-    from src.dual_engine.expiry_judgement import judge
+    from src.dual_engine.expiry_judgement import (
+        default_client, judge)
+
+    cache_key = None
+    client = None
+    if not ({"now", "leeway", "now_micros"} & set(facts)):
+        client = default_client()
+        frozen = tuple(sorted(
+            (key, item) for key, item in facts.items()
+            if type(key) is str
+            and (item is None or type(item) is str)))
+        if len(frozen) == len(facts):
+            cache_key = (id(client), method, frozen)
+            entry = _FINITE_CACHE.get(cache_key)
+            if entry is not None:
+                return dict(entry[1])
 
     # 纯判定幂等：sidecar 瞬时不可用（冷启动/请求超时，CI 负载
     # 下实测把未过期单误判 expired、vault/回调误杀）退避重试；
     # 领域拒绝不重试，持续不可用照旧上抛，调用方 fail-closed 不变。
+    verdict = None
     for delay in (0.2, 0.5, 1.0):
         try:
-            return judge(method, "global_legacy", facts)
+            verdict = judge(method, "global_legacy", facts)
+            break
         except Exception as exc:
             if type(exc).__name__ != "SidecarUnavailableError":
                 raise
             time.sleep(delay)
-    return judge(method, "global_legacy", facts)
+    if verdict is None:
+        verdict = judge(method, "global_legacy", facts)
+    if cache_key is not None and type(verdict) is dict and all(
+            item is None or type(item) in (str, int, bool)
+            for item in verdict.values()):
+        if len(_FINITE_CACHE) >= _FINITE_CACHE_MAX:
+            _FINITE_CACHE.clear()
+        _FINITE_CACHE[cache_key] = (client, dict(verdict))
+    return verdict
 
 
 def finite_epoch(value: Any) -> Optional[float]:

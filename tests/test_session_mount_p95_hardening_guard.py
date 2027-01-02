@@ -414,3 +414,218 @@ def test_mount_second_pass_exact_scalar_params_equivalence():
     assert failure_params_or_none(
         secretish, scan_secrets=False) == secretish
     assert failure_params_or_none(secretish) == {}
+
+
+def test_mount_third_pass_sqlite_no_mmap_verdict_memo(monkeypatch):
+    # database-a05b79bc5eea: staged pragma judgement IPCs per
+    # connect memoised by (client identity, exact params);
+    # verdicts copied, failures never cached, a swapped/dead
+    # client never serves a cached verdict.
+    import src.common.sqlite_no_mmap as mod
+    import src.dual_engine.sqlite_no_mmap_judgement as contract
+
+    calls = []
+
+    class FakeClient:
+        pass
+
+    fake = FakeClient()
+
+    def fake_judge(method, space, params):
+        calls.append(dict(params))
+        if params.get("phase") == "boom":
+            raise RuntimeError("core down")
+        return {"action": "continue", "pragmas": ["mmap_size"]}
+
+    monkeypatch.setattr(contract, "default_client", lambda: fake)
+    monkeypatch.setattr(contract, "judge", fake_judge)
+    mod._VERDICT_CACHE.clear()
+    params = {"phase": "journal_probe", "is_sqlite_error": False,
+              "error_source": None}
+    first = mod._judge(params, {})
+    second = mod._judge(params, {})
+    assert first == second == {"action": "continue",
+                               "pragmas": ["mmap_size"]}
+    assert len(calls) == 1
+    # Caller mutation cannot poison the cached verdict.
+    first["pragmas"].append("evil")
+    assert mod._judge(params, {})["pragmas"] == ["mmap_size"]
+    assert len(calls) == 1
+    # Different facts are a different verdict.
+    mod._judge({**params, "is_sqlite_error": True}, {})
+    assert len(calls) == 2
+    # Failures are never cached.
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            mod._judge({"phase": "boom"}, {})
+    assert len(calls) == 4
+    # A client that cannot be resolved fails closed even with
+    # a warmed cache.
+    def _boom():
+        raise RuntimeError("no client")
+
+    monkeypatch.setattr(contract, "default_client", _boom)
+    with pytest.raises(RuntimeError, match="no client"):
+        mod._judge(params, {})
+    mod._VERDICT_CACHE.clear()
+
+
+def test_mount_third_pass_expiry_finite_memo(monkeypatch):
+    # Pure finite face memoised; now-carrying faces are not.
+    import src.common.expiry as mod
+    import src.dual_engine.expiry_judgement as contract
+
+    calls = []
+
+    class FakeClient:
+        pass
+
+    fake = FakeClient()
+
+    def fake_judge(method, space, facts):
+        calls.append((method, dict(facts)))
+        if method == "finite":
+            return {"epoch": facts.get("epoch")}
+        return {"expired": False, "not_yet": False}
+
+    monkeypatch.setattr(contract, "default_client", lambda: fake)
+    monkeypatch.setattr(contract, "judge", fake_judge)
+    mod._FINITE_CACHE.clear()
+    assert mod.finite_epoch(1700000000.0) == 1700000000.0
+    assert mod.finite_epoch(1700000000.0) == 1700000000.0
+    assert len(calls) == 1
+    assert mod.finite_epoch("garbage") is None
+    assert mod.finite_epoch("garbage") is None
+    assert len(calls) == 2
+    # epoch_expired carries a fresh now: never memoised.
+    assert mod.epoch_expired(4102444800.0) is False
+    assert mod.epoch_expired(4102444800.0) is False
+    assert len(calls) == 4
+    # Time-free facts (unset nbf) are memoised: one IPC total.
+    assert mod.epoch_not_yet_valid(0) is False
+    assert mod.epoch_not_yet_valid(None) is False
+    assert len(calls) == 5
+    mod._FINITE_CACHE.clear()
+
+
+def test_mount_third_pass_ensured_dir_recreates(tmp_path):
+    # Ensured-dir memo must not lose the recreate-after-delete
+    # outcome for the log lock/append paths.
+    import shutil
+
+    from src.common.atomic_write import exclusive_file_lock
+    from src.logging_config import _append_log_text
+
+    directory = tmp_path / "logs"
+    log_file = directory / "app.log"
+    _append_log_text(str(directory), str(log_file), "utf-8", "one\n")
+    with exclusive_file_lock(str(log_file) + ".lock"):
+        pass
+    shutil.rmtree(directory)
+    _append_log_text(str(directory), str(log_file), "utf-8", "two\n")
+    assert log_file.read_text(encoding="utf-8") == "two\n"
+    shutil.rmtree(directory)
+    with exclusive_file_lock(str(log_file) + ".lock"):
+        pass
+    assert directory.is_dir()
+
+
+def test_mount_third_pass_history_json_response_shape(monkeypatch):
+    # Direct JSONResponse: same wire payload as the dict face,
+    # no jsonable_encoder re-walk.
+    import json
+
+    from fastapi.responses import JSONResponse
+
+    import src.gateway.chat as chat
+    from src.gateway.account_context import AccountContext
+    from src.kernels.identity import _accounts
+
+    node = _accounts.AccountNode(
+        principal="owner", parent_id=None, depth=0,
+        root_id="owner", permissions=frozenset(),
+        source="standalone")
+    context = AccountContext(
+        principal="owner", node=node, subtree=("owner",),
+        standalone=True)
+    monkeypatch.setattr(
+        chat, "_session_owner_candidate_for_read",
+        lambda ctx, sid: ("owner", "jarvis-owner-s1"))
+    payload = {"session_id": "s1", "history": [
+        {"turn": 1, "role": "user", "content": "你好",
+         "created_at": 1700000000.0, "status": "completed",
+         "attachments": [], "seq": 7}],
+        "count": 1, "total": 1, "has_more": False}
+    monkeypatch.setattr(
+        chat, "read_history", lambda *a, **k: payload)
+    response = chat.chat_history(
+        session_id="s1", limit=None, offset=0, page_size=200,
+        before=None, around_seq=None, space_id=None,
+        context=context)
+    assert isinstance(response, JSONResponse)
+    assert json.loads(response.body) == payload
+    # Empty-history branch keeps the same neutral shape.
+    monkeypatch.setattr(
+        chat, "_session_owner_candidate_for_read",
+        lambda ctx, sid: (None, None))
+    empty = chat.chat_history(
+        session_id="nope", limit=200, offset=0, page_size=None,
+        before=None, around_seq=None, space_id=None,
+        context=context)
+    body = json.loads(empty.body)
+    assert body["history"] == [] and body["total"] == 0
+
+
+def test_mount_third_pass_getter_observe_debug():
+    # Singleton getter EXIT log is DEBUG, not INFO per call.
+    import logging
+    from pathlib import Path
+
+    store = Path(__file__).resolve().parents[1] / \
+        "src/ai/conversation_store.py"
+    text = store.read_text(encoding="utf-8")
+    assert '@observe("conversation.get_conversation_store", ' \
+        'level=logging.DEBUG)' in text
+    assert logging.DEBUG < logging.INFO
+
+
+def test_mount_third_pass_lock_handle_cache_semantics(tmp_path):
+    # Cached lock handle: nested same-thread still times out,
+    # another thread is excluded until release, and a deleted
+    # lock file is recreated on the next acquisition.
+    import threading
+
+    from src.common.atomic_write import exclusive_file_lock
+
+    lock_path = str(tmp_path / "app.log.lock")
+    with exclusive_file_lock(lock_path, timeout=1.0):
+        with pytest.raises(TimeoutError):
+            with exclusive_file_lock(lock_path, timeout=0.1):
+                pass
+    entered = []
+    release = threading.Event()
+
+    def hold():
+        with exclusive_file_lock(lock_path, timeout=2.0):
+            entered.append("holder")
+            release.wait(2.0)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    try:
+        for _ in range(100):
+            if entered:
+                break
+            release.wait(0.01)
+        assert entered == ["holder"]
+        with pytest.raises(TimeoutError):
+            with exclusive_file_lock(lock_path, timeout=0.1):
+                pass
+    finally:
+        release.set()
+        thread.join(2.0)
+    import os
+    os.remove(lock_path)
+    with exclusive_file_lock(lock_path, timeout=1.0):
+        pass
+    assert os.path.exists(lock_path)

@@ -40,6 +40,8 @@ from functools import partial
 from .common.env_parse import env_int
 from .common.atomic_write import (
     atomic_write_text,
+    ensure_directory,
+    forget_directory,
     exclusive_file_lock,
     read_bounded_bytes,
 )
@@ -527,10 +529,20 @@ def _append_log_text(
             or type(text) is not str:
         raise ValueError("invalid log append arguments")
     encoding = judged_encoding_or_none(encoding)
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    with open(base_filename, "a", encoding=encoding, newline="") as handle:
-        handle.write(text)
+    # Ensured-dir memo (database-a05b79bc5eea): makedirs stat
+    # chain per emitted record; a deleted directory evicts
+    # and recreates on the retry, same outcome as before.
+    ensure_directory(directory)
+    try:
+        with open(base_filename, "a", encoding=encoding,
+                  newline="") as handle:
+            handle.write(text)
+    except OSError:
+        forget_directory(directory)
+        ensure_directory(directory)
+        with open(base_filename, "a", encoding=encoding,
+                  newline="") as handle:
+            handle.write(text)
 
 
 class MultiProcessRotatingFileHandler(logging.Handler):
@@ -607,22 +619,28 @@ class MultiProcessRotatingFileHandler(logging.Handler):
         except Exception:  # noqa: BLE001 - 格式化失败由 logging 自己上报
             self.handleError(record)
             return
-        filename = self._effective()[0]
+        # One _effective() judgement per emit, threaded through
+        # (database-a05b79bc5eea): it re-judged path/max/count/
+        # encoding four times per record on the request path.
+        effective = self._effective()
+        filename = effective[0]
         try:
             with exclusive_file_lock(filename + ".lock", description="日志"):
-                self._write_locked(message)
+                self._write_locked(message, effective)
         except Exception:  # noqa: BLE001 - 锁超时/轮转失败：宁可超限也不丢记录
-            self._write_unlocked(message)
+            self._write_unlocked(message, effective)
 
-    def _write_locked(self, message: str) -> None:
-        incoming = len(message.encode(self._effective()[3]))
-        if self._needs_rollover(incoming):
-            self._rollover()
-        self._append(message)
+    def _write_locked(self, message: str, effective=None) -> None:
+        if effective is None:
+            effective = self._effective()
+        incoming = len(message.encode(effective[3]))
+        if self._needs_rollover(incoming, effective):
+            self._rollover(effective)
+        self._append(message, effective)
 
-    def _write_unlocked(self, message: str) -> None:
+    def _write_unlocked(self, message: str, effective=None) -> None:
         try:
-            self._append(message)
+            self._append(message, effective)
         except Exception:  # noqa: BLE001 - 磁盘满/权限等，记录确实落不下
             # 刻意不调 ``handleError``：stdlib 会打出整段 "--- Logging error ---"
             # traceback 刷屏（实测单实例 314 次）。只提示一次，保留可诊断性。
@@ -632,16 +650,16 @@ class MultiProcessRotatingFileHandler(logging.Handler):
                     f"[log] 无法写入 {self._effective()[0]}（文件锁超时或磁盘/权限问题）\n"
                 )
 
-    def _append(self, message: str) -> None:
-        filename, _, _, encoding = self._effective()
+    def _append(self, message: str, effective=None) -> None:
+        filename, _, _, encoding = effective or self._effective()
         _append_log_text(os.path.dirname(filename), filename, encoding, message)
 
-    def _needs_rollover(self, incoming: int) -> bool:
-        filename, max_bytes, _, _ = self._effective()
+    def _needs_rollover(self, incoming: int, effective=None) -> bool:
+        filename, max_bytes, _, _ = effective or self._effective()
         return _rollover_needed(filename, max_bytes, incoming)
 
-    def _rollover(self) -> None:
-        filename, _, count, _ = self._effective()
+    def _rollover(self, effective=None) -> None:
+        filename, _, count, _ = effective or self._effective()
         rotate_backups(filename, count)
 
 

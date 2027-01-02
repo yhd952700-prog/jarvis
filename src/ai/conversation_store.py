@@ -3657,7 +3657,13 @@ _conversation_store: Optional[ConversationStore] = None
 _store_lock = threading.Lock()
 
 
-@observe("conversation.get_conversation_store")
+# Singleton getter, called several times per history read: an
+# INFO EXIT line per call paid a synchronous multi-process
+# file-log append (lock file + makedirs + redaction) on the
+# mount path (database-a05b79bc5eea stack sample: ~7ms/read).
+# DEBUG keeps ENTER/EXIT available, ERROR and the recent-traces
+# ring buffer are unchanged.
+@observe("conversation.get_conversation_store", level=logging.DEBUG)
 def get_conversation_store() -> ConversationStore:
     """获取或创建全局会话存储实例（线程安全，只打开一次）。
 

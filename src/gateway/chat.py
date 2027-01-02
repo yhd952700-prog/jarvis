@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator
 from sse_starlette.sse import EventSourceResponse
 
@@ -3287,7 +3288,7 @@ def chat_history(
         None, ge=0, description="上游 around：以该 seq 为中心半窗"),
     space_id: Optional[str] = Query(default=None, max_length=128, description="realfix2-B：会话须属该 Space，否则中性 404"),
     context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, object]:
+) -> JSONResponse:
     """返回某会话的历史消息（按可读范围读，跨后端重启有效）。
 
     无权与不存在必须**完全同形**：账号树里省略 ``limit`` 时一律中性 404；
@@ -3315,14 +3316,21 @@ def chat_history(
             raise _neutral_not_found()
     if owner is None:
         if context.standalone or limit is not None or page_size is not None:
-            return _empty_history_payload(
+            return JSONResponse(content=_empty_history_payload(
                 session_id, context.principal, limit, offset
-            )
+            ))
         raise _neutral_not_found()
-    return read_history(session_id, owner, limit=limit, offset=offset,
-                        page_size=page_size, before=before,
-                        around_seq=around_seq,
-                        history_principal=history_candidate)
+    # Direct JSONResponse (database-a05b79bc5eea): the payload
+    # is already plain JSON types (judged stored rows + TS
+    # message skeletons), so FastAPI's jsonable_encoder walk
+    # over 400 row dicts per read (~7ms local, mount x20) was
+    # pure re-judgement of values that cannot be anything
+    # else. Wire shape/bytes are the encoder's own output.
+    return JSONResponse(content=read_history(
+        session_id, owner, limit=limit, offset=offset,
+        page_size=page_size, before=before,
+        around_seq=around_seq,
+        history_principal=history_candidate))
 
 
 def _search_in_scope(

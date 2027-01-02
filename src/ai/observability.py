@@ -232,9 +232,20 @@ def observe(phase: str, level: int = logging.INFO) -> Callable:
     judged_level = _tv.level_or_default(level, logging.INFO)
 
     def decorator(fn: Callable) -> Callable:
+        # Resolve the logger once per decorated function, not per
+        # call: get_logger re-judges the name and rescans filters
+        # on every invocation, and hot getters run several times
+        # per history read (database-a05b79bc5eea). The logger
+        # object is the same one get_logger would return each
+        # time (logging registry singleton per name).
+        _logger_box: List[Optional[logging.Logger]] = [None]
+
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            logger = get_logger(fn.__module__.split(".")[-1])
+            logger = _logger_box[0]
+            if logger is None:
+                logger = get_logger(fn.__module__.split(".")[-1])
+                _logger_box[0] = logger
             ctx = TraceContext.current()
             trace_id = ctx.trace_id or TraceContext.new_trace_id()
             token = _trace_id.set(trace_id)

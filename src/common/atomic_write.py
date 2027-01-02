@@ -24,6 +24,7 @@ from contextlib import contextmanager
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator
@@ -58,6 +59,87 @@ from .retry_value import read_attempts_or_default
 #: 重试耗尽后仍然抛出，绝不把"没写进去"伪装成成功。
 _REPLACE_ATTEMPTS = 8
 _REPLACE_RETRY_DELAY = 0.05
+
+# Ensured-directory cache (database-a05b79bc5eea): the log
+# handler takes exclusive_file_lock per emitted record and
+# every acquisition paid os.makedirs (stat chain) for a
+# directory that already exists -- several ms per history
+# read across the request's log lines. Remember directories
+# this process already ensured; a later open failure evicts
+# the entry and retries with a real makedirs, so a directory
+# deleted mid-run is recreated exactly as before. Bounded.
+_ENSURED_DIRS: set = set()
+_ENSURED_DIRS_MAX = 256
+
+
+def ensure_directory(directory: str) -> None:
+    """os.makedirs(exist_ok=True) with a per-process memo."""
+    if not directory or directory in _ENSURED_DIRS:
+        return
+    os.makedirs(directory, exist_ok=True)
+    if len(_ENSURED_DIRS) >= _ENSURED_DIRS_MAX:
+        _ENSURED_DIRS.clear()
+    _ENSURED_DIRS.add(directory)
+
+
+def forget_directory(directory: str) -> None:
+    _ENSURED_DIRS.discard(directory)
+
+
+# Lock-handle cache (database-a05b79bc5eea): the log handler
+# takes exclusive_file_lock per emitted record; open+fdopen+
+# close per record sat on the request path (event-loop
+# logging middleware included). Cache one handle per lock
+# path in-process, serialised by a per-path threading lock
+# (flock alone cannot exclude threads sharing one fd), and
+# verify the path still names the cached inode per
+# acquisition so a deleted/recreated lock file reopens.
+# Nested same-thread acquisition still times out: the
+# threading lock is non-reentrant and shares the deadline.
+_LOCK_HANDLES: dict = {}
+_LOCK_HANDLES_MAX = 64
+_LOCK_HANDLES_GUARD = threading.Lock()
+
+
+def _open_lock_handle(lock_path: str, directory: str):
+    ensure_directory(directory)
+    try:
+        fd = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+    except OSError:
+        # Ensured-dir memo may be stale (directory deleted
+        # after first ensure): evict, recreate, retry once.
+        forget_directory(directory)
+        ensure_directory(directory)
+        fd = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+    return os.fdopen(fd, "a+b")
+
+
+def _cached_lock_handle(lock_path: str, directory: str):
+    """(thread_lock, handle, cached) for lock_path."""
+    key = os.path.abspath(lock_path)
+    with _LOCK_HANDLES_GUARD:
+        entry = _LOCK_HANDLES.get(key)
+        if entry is not None:
+            # Staleness (lock file deleted/replaced) is
+            # rechecked by the caller after it holds the
+            # thread lock, never here: closing the handle
+            # while another thread holds the lock would pull
+            # it from under the holder.
+            return entry[0], entry[1], True
+        handle = _open_lock_handle(lock_path, directory)
+        if len(_LOCK_HANDLES) >= _LOCK_HANDLES_MAX:
+            return threading.Lock(), handle, False
+        thread_lock = threading.Lock()
+        _LOCK_HANDLES[key] = (thread_lock, handle)
+        return thread_lock, handle, True
 _REPLACE_RETRY_CAP = 0.5
 
 #: 跨实例写锁的默认等待上限（秒）。超时抛 ``TimeoutError``，不静默续写。
@@ -340,19 +422,44 @@ def exclusive_file_lock(
     lock_path = os.fspath(judged_path)
     directory = os.path.dirname(os.path.abspath(lock_path))
     try:
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        # 符号链接锁路径会把占位字节写进链接目标；O_NOFOLLOW 拒绝。
-        fd = os.open(
-            lock_path,
-            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
-            0o600,
-        )
-        handle = os.fdopen(fd, "a+b")
+        # 符号链接锁路径会把占位字节写进链接目标；O_NOFOLLOW 拒绝
+        # (in _open_lock_handle).
+        thread_lock, handle, cached = _cached_lock_handle(
+            lock_path, directory)
     except OSError as exc:
         raise StorageWriteError(describe_storage_failure(exc, lock_path)) from exc
     acquired = False
+    thread_acquired = False
     try:
+        # In-process serialisation on the shared handle, same
+        # deadline as the OS lock below (nested same-thread
+        # acquisition times out exactly as the separate-fd
+        # flock did).
+        if not thread_lock.acquire(timeout=timeout):
+            raise TimeoutError(
+                f"{description}写锁等待超时（{timeout:.0f}s）：{lock_path}")
+        thread_acquired = True
+        if cached:
+            # Recheck the cached handle still names the lock
+            # path (deleted/replaced while waiting): reopen
+            # under the thread lock so no holder loses its
+            # handle mid-yield.
+            try:
+                _path_stat = os.stat(os.path.abspath(lock_path))
+                _fd_stat = os.fstat(handle.fileno())
+                _stale = (_path_stat.st_ino, _path_stat.st_dev) != \
+                    (_fd_stat.st_ino, _fd_stat.st_dev)
+            except OSError:
+                _stale = True
+            if _stale:
+                try:
+                    handle.close()
+                except Exception:
+                    pass
+                handle = _open_lock_handle(lock_path, directory)
+                with _LOCK_HANDLES_GUARD:
+                    _LOCK_HANDLES[os.path.abspath(lock_path)] = \
+                        (thread_lock, handle)
         # Windows 的 region lock 也阻止**读**被锁的字节：不能在持锁期间用
         # ``read(1)`` 判断文件是否为空（另一个进程持锁时这里会直接抛
         # PermissionError）。用 fstat 看大小，必要时抢占写入一个占位字节；
@@ -384,7 +491,10 @@ def exclusive_file_lock(
                 portalocker.unlock(handle)
             except (portalocker.LockException, OSError):
                 pass
-        handle.close()
+        if thread_acquired:
+            thread_lock.release()
+        if not cached:
+            handle.close()
 
 
 def fsync_directory(directory: Path) -> None:
