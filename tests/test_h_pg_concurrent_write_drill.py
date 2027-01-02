@@ -58,7 +58,7 @@ def test_drill_script_carries_evidence_and_invariants():
     assert "PG_DRILL_EVIDENCE" in text
     assert "hash_set_equal" in text
     assert "ForeignKeyViolation" in text
-    assert "ON CONFLICT (space_id, seq) DO NOTHING" in text
+    assert "ON CONFLICT DO NOTHING" in text  # no arbiter: PK too
     # Single PG driver authority: psycopg v3, never psycopg2.
     assert "import psycopg" in text
     assert "psycopg2" not in text.replace("no psycopg2", "")

@@ -115,12 +115,17 @@ def _writer(url: str, worker: int, barrier, queue) -> None:
                 conn.rollback()
                 result["fk_rejected"] = 1
             # Same-key race across all workers: exactly one winner.
+            # No arbiter index: PG ON CONFLICT (space_id, seq) only
+            # arbitrates that index, so the loser's identical PK
+            # still raised UniqueViolation (run 53246757693). Bare
+            # DO NOTHING covers every unique constraint, matching
+            # the SQLite face's one-winner semantics.
             with conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO pg_drill_items"
                     "(id, space_id, seq, payload)"
                     " VALUES ('race-row', %s, -1, 'race')"
-                    " ON CONFLICT (space_id, seq) DO NOTHING",
+                    " ON CONFLICT DO NOTHING",
                     (SPACES[0],))
                 result["race_won"] = cur.rowcount
             conn.commit()
