@@ -1,0 +1,9 @@
+{
+  "name": "ci-npm-feishu-cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CI-only locked install manifest (zizmor adhoc-packages remediation); not shipped.",
+  "dependencies": {
+    "@larksuite/cli": "1.0.102"
+  }
+}

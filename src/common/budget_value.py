@@ -34,6 +34,7 @@ Former Python numeric verdicts deleted.
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from decimal import Decimal
 from fractions import Fraction
@@ -342,7 +343,32 @@ def period_or_none(value: Any) -> Optional[str]:
     return None
 
 
+_TASK_ID_CACHE: dict = {}
+_PLAIN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
+
+
 def task_id_or_none(value: Any) -> Optional[str]:
+    # shard19: pure id judgement re-run for every record of
+    # every budget-store scan (agent_id ambiguity check),
+    # serialised behind the process write lock; the
+    # 20-concurrent x 10-round closure test timed out at
+    # 300s. Success-only memo for plain ids, bounded
+    # (label-cache precedent); refused/secret-shaped text
+    # is never retained, semantics unchanged.
+    if type(value) is str and _PLAIN_ID_RE.match(value):
+        hit = _TASK_ID_CACHE.get(value)
+        if hit is not None:
+            return hit
+        result = _task_id_or_none_uncached(value)
+        if result is not None:
+            if len(_TASK_ID_CACHE) >= 8192:
+                _TASK_ID_CACHE.clear()
+            _TASK_ID_CACHE[value] = result
+        return result
+    return _task_id_or_none_uncached(value)
+
+
+def _task_id_or_none_uncached(value: Any) -> Optional[str]:
     """Single-line task id within cap, else None.
 
     A list id used to str()-ify into a repr key and an

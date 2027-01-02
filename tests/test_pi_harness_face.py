@@ -17,7 +17,9 @@ def test_status_honest():
 
 def test_heavy_poc_on_actions_only():
     wf = (ROOT / ".github/workflows/pi-verify.yml").read_text()
-    assert "@earendil-works/pi-coding-agent@1.11.0" in wf
+    assert "npm ci --ignore-scripts --prefix packaging/ci-npm-pi" in wf
+    manifest = (ROOT / "packaging/ci-npm-pi/package.json").read_text()
+    assert '"@earendil-works/pi-coding-agent": "1.11.0"' in manifest
     assert "--ignore-scripts" in wf
     assert "24.24.0" in wf
     poc = (ROOT / "scripts/pi_harness_poc.py").read_text()

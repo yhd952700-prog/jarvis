@@ -8,12 +8,14 @@ on:
       - "scripts/pi_harness_poc.py"
       - "src/common/pi_harness_status.py"
       - "tests/test_pi_harness_face.py"
+      - "packaging/ci-npm-pi/**"
   pull_request:
     paths:
       - ".github/workflows/pi-verify.yml"
       - "scripts/pi_harness_poc.py"
       - "src/common/pi_harness_status.py"
       - "tests/test_pi_harness_face.py"
+      - "packaging/ci-npm-pi/**"
   workflow_dispatch:
 
 permissions:
@@ -47,10 +49,10 @@ jobs:
           npm --version
           free -h
 
-      - name: Install Pi whole official set (npm, ignore-scripts)
+      - name: Install Pi whole official set (locked npm ci, ignore-scripts)
         run: |
-          npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
-          pi --version
+          npm ci --ignore-scripts --prefix packaging/ci-npm-pi
+          packaging/ci-npm-pi/node_modules/.bin/pi --version
 
       - name: Pi official RPC POC (no model key)
-        run: python3 scripts/pi_harness_poc.py "$(npm prefix -g)/bin/pi"
+        run: python3 scripts/pi_harness_poc.py packaging/ci-npm-pi/node_modules/.bin/pi

@@ -489,3 +489,54 @@ updates:
       sdk-swift-major:
         patterns: ["*"]
         update-types: [major]
+
+  # CI-only locked npm installs (zizmor adhoc-packages remediation,
+  # 2027-01-02): pins mirror the face status modules; a bump PR must
+  # update the status module/NOTICE/SBOM pin in the same change.
+  - package-ecosystem: npm
+    directory: /packaging/ci-npm-feishu-cli
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      ci-npm-feishu-cli-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      ci-npm-feishu-cli-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /packaging/ci-npm-pi
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      ci-npm-pi-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      ci-npm-pi-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /packaging/ci-npm-tauri-cli
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      ci-npm-tauri-cli-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      ci-npm-tauri-cli-major:
+        patterns: ["*"]
+        update-types: [major]

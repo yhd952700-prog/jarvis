@@ -1,0 +1,9 @@
+{
+  "name": "ci-npm-tauri-cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CI-only locked install manifest (zizmor adhoc-packages remediation); not shipped.",
+  "dependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}
