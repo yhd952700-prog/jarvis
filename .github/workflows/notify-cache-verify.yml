@@ -1,0 +1,51 @@
+name: notify-cache-verify
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/notify-cache-verify.yml"
+      - "scripts/notify_cache_poc.py"
+      - "src/common/ntfy_status.py"
+      - "src/common/valkey_status.py"
+      - "tests/test_notify_cache_face.py"
+      - "packaging/ci-notify-cache-poc-requirements.txt"
+  pull_request:
+    paths:
+      - ".github/workflows/notify-cache-verify.yml"
+      - "scripts/notify_cache_poc.py"
+      - "src/common/ntfy_status.py"
+      - "src/common/valkey_status.py"
+      - "tests/test_notify_cache_face.py"
+      - "packaging/ci-notify-cache-poc-requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notify-cache:
+    name: notify-cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Heavy precheck (disk, docker, python, memory)
+        run: |
+          df -h .
+          docker --version
+          python3 --version
+          free -h
+
+      - name: Notify/cache POC (ntfy + valkey whole official usage)
+        run: |
+          python3 -m pip install --quiet --require-hashes -r packaging/ci-notify-cache-poc-requirements.txt
+          python3 scripts/notify_cache_poc.py

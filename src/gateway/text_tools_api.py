@@ -323,6 +323,12 @@ _CATALOG = [
      "与 ee 关闭结论，只查状态不启动 Docker、不连账号、"
      "不读密钥）",
      "infisical", "MIT"),
+    ("ntfy-check", "ntfy 通知状态（双许可选 Apache-2.0 官方镜像"
+     "钉版，只查状态不启动 Docker、不连主题、不发消息）",
+     "ntfy", "Apache-2.0"),
+    ("valkey-check", "Valkey 缓存状态（BSD-3 官方镜像钉版与"
+     "Redis 服务端 AGPL 裁定，只查状态不启动 Docker、不连服务器）",
+     "valkey", "BSD-3-Clause"),
     ("restic-check", "Restic 备份状态（BSD-2 官方二进制钉版"
      "与 rclone 落选结论，只查状态不执行备份、不碰仓库）",
      "restic", "BSD-2-Clause"),
@@ -939,6 +945,8 @@ _EXAMPLES: Dict[str, Any] = {
     "github-mcp-check": ("输入 status 查 GitHub MCP 钉版与只读开关", "status", {}),
     "keycloak-check": ("输入 status 查 Keycloak 钉版与选一结论", "status", {}),
     "infisical-check": ("输入 status 查 Infisical 钉版与 ee 关闭结论", "status", {}),
+    "ntfy-check": ("输入 status 查 ntfy 钉版与双许可结论", "status", {}),
+    "valkey-check": ("输入 status 查 Valkey 钉版与 AGPL 裁定结论", "status", {}),
     "restic-check": ("输入 status 查 Restic 钉版与 rclone 落选结论", "status", {}),
     "polars-check": ("输入 status 查 Polars 钉版与 extra 结论", "status", {}),
     "voxcpm-check": ("输入 status 查voxcpm-check状态与裁定", "status", {}),
@@ -3528,6 +3536,26 @@ def _run_infisical_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     return infisical_status()
 
 
+def _run_ntfy_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.ntfy_status import ntfy_status
+
+    if options:
+        raise _bad("ntfy-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("ntfy-check text must be: status")
+    return ntfy_status()
+
+
+def _run_valkey_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.valkey_status import valkey_status
+
+    if options:
+        raise _bad("valkey-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("valkey-check text must be: status")
+    return valkey_status()
+
+
 def _run_restic_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.restic_status import restic_status
 
@@ -5320,6 +5348,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "github-mcp-check": _run_github_mcp_check,
     "keycloak-check": _run_keycloak_check,
     "infisical-check": _run_infisical_check,
+    "ntfy-check": _run_ntfy_check,
+    "valkey-check": _run_valkey_check,
     "restic-check": _run_restic_check,
     "polars-check": _run_polars_check,
     "voxcpm-check": _run_voxcpm_check,

@@ -6354,6 +6354,42 @@ non_python_components:
       single exit src/common/infisical_status.py, Actions
       stack POC scripts/infisical_poc.py; no account or
       secret connected, real injection NOT_VERIFIED.
+  - name: ntfy
+    version: v2.41.0
+    license: Apache-2.0
+    category: notify
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/binwiederhier/ntfy
+    action: >-
+      notify winner batch 8; upstream dual Apache-2.0/GPL-2.0,
+      Apache-2.0 path elected, no GPL code taken or
+      distributed; whole official Docker image digest pin,
+      status single exit src/common/ntfy_status.py, entry
+      text-tools ntfy-check, Actions serve + HTTP
+      publish/subscribe/poll POC scripts/notify_cache_poc.py;
+      no topic connected, real push NOT_VERIFIED, zero
+      self-built deleted.
+  - name: valkey
+    version: 9.2.2
+    license: BSD-3-Clause
+    category: cache
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/valkey-io/valkey
+    action: >-
+      cache-server winner batch 8 over Redis server 8+
+      AGPLv3 (restricted, never taken, not bundled, not a
+      CI fixture, design only); whole official Docker image
+      digest pin, status single exit
+      src/common/valkey_status.py, entry text-tools
+      valkey-check; official client valkey-py 6.2.0 MIT
+      exercised whole in Actions POC via hash-pinned CI
+      closure only, not shipped (redis-py MIT stays shipped
+      RESP client, no duplicate organ); production
+      cluster/TLS/auth NOT_VERIFIED, zero self-built deleted.
   - name: discord.py
     version: 2.7.1
     license: MIT

@@ -582,6 +582,26 @@ the user's own machine; status single exit
 src/common/infisical_status.py; not bundled or
 redistributed, no account or secret connected.
 
+ntfy (Apache-2.0 path elected of the upstream dual
+Apache-2.0/GPL-2.0 licence, binwiederhier/ntfy v2.41.0):
+notify face winner; no GPL code taken, modified or
+distributed; official Docker image digest pin, ephemeral
+Actions fixture only (serve + HTTP publish/subscribe/poll
+POC), status single exit src/common/ntfy_status.py; not
+bundled or redistributed, no topic connected, real push
+NOT_VERIFIED.
+
+valkey (BSD-3-Clause, valkey/valkey 9.2.2; client
+valkey-py 6.2.0 MIT, Copyright valkey-py contributors):
+cache-server face winner over Redis server 8+ (AGPLv3,
+restricted, never taken, not a fixture); official Docker
+image digest pin, ephemeral Actions fixture only;
+valkey-py exercised whole in CI via hash-pinned closure,
+not shipped (redis-py MIT stays the shipped RESP client);
+status single exit src/common/valkey_status.py; not
+bundled or redistributed, no server connected, production
+NOT_VERIFIED.
+
 Restic (restic/restic 0.20.0, BSD 2-Clause): backup face
 winner over rclone (MIT, loser not installed, would be a
 second sync/backup authority); official single binary,
