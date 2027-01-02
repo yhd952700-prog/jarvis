@@ -29,6 +29,8 @@ def _load_generator():
 
 EXPECTED = {
     "chrome-devtools-mcp": ("1.17.0", "excluded"),
+    "duckdb": ("2.0.1", "optional"),
+    "langgraph": ("1.3.6", "excluded"),
     "promptfoo": ("0.128.0", "excluded"),
     "echarts": ("6.1.0", None),
     "zrender": ("6.1.0", None),

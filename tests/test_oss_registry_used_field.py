@@ -1317,7 +1317,7 @@ def test_scanner_detects_guarded_imports():
     2026-09-13 初版把 mem0 / langgraph 误判为「零引用」的同款错误。
     """
     roots = _src_import_roots()
-    assert "langgraph" not in roots, "langgraph shadow 已于 B-15 删除，src/ 不应再有其导入"
+    assert "langgraph" in roots, "langgraph status 单出口 find_spec 探针须被扫描器看见（batch19）"
     assert "mem0" in roots, "扫描器看不到 src/knowledge/memory.py 里的受保护导入"
     # langfuse 旧遗留包 2026-12-17 删除后，2026-12-30 观测堆以
     # src/common/langfuse_status.py 单出口重新接入（登记 used: yes），

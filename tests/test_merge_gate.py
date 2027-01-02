@@ -131,3 +131,32 @@ def test_poc_requirements_companions(tmp_path):
                    "NOTICE.md": "n x MIT\n",
                    "oss-registry.yaml": "y\n"})
     assert check_diff(repo, "HEAD~1", "HEAD") == []
+
+
+def test_helper_only_diff_passes_collect(tmp_path):
+    """CI 53246877687: helper-only diff (subprocess worker under
+    tests/, python_files=test_*.py) collects zero tests, pytest
+    rc5 -- merge gate must not refuse a clean helper."""
+    repo = _repo(tmp_path, dict(BASE, **{
+        "tests/_worker.py": "def main():\n    return 0\n"}))
+    _commit(repo, {"tests/_worker.py": "def main():\n    return 1\n"})
+    assert check_diff(repo, "HEAD~1", "HEAD") == []
+
+
+def test_helper_import_error_still_blocked(tmp_path):
+    """Helper rc5 pass is not a blanket pass: a helper that fails
+    to import (pytest rc2) still refuses the merge."""
+    repo = _repo(tmp_path, dict(BASE, **{
+        "tests/_worker.py": "X = 1\n"}))
+    _commit(repo, {"tests/_worker.py": "import no_such_module_xyz\n"})
+    fails = check_diff(repo, "HEAD~1", "HEAD")
+    assert any(f.startswith("collect:") for f in fails), fails
+
+
+def test_test_module_collecting_zero_still_blocked(tmp_path):
+    """rc5 is accepted only for helpers: a test_*.py collecting
+    zero tests still refuses the merge."""
+    repo = _repo(tmp_path, dict(BASE))
+    _commit(repo, {"tests/test_mod.py": "X = 1\n"})
+    fails = check_diff(repo, "HEAD~1", "HEAD")
+    assert any(f.startswith("collect:") for f in fails), fails

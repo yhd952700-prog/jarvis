@@ -42,7 +42,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pathlib
 import re
 import time
 import subprocess
@@ -251,22 +250,29 @@ def _check(repo, changed, deleted, head, base=None):
                         if ref.startswith("tests/"):
                             stale_tests.add(ref)
 
-    # 1. collect zero errors on changed + stale-referencing tests
-    # Helper modules under tests/ (e.g. _ubx005_fence_worker.py)
-    # collect zero tests and pytest exits 5; only test modules
-    # are collect targets (CI 53246877687 merge gate).
-    targets = sorted({p for p in changed
-                      if p.startswith("tests/")
-                      and pathlib.PurePosixPath(p).name.startswith("test_")
-                      and p.endswith(".py")
-                      and p not in deleted} | stale_tests)
-    if targets:
+    # 1. collect zero errors on changed + stale-referencing tests.
+    # Helper modules under tests/ (e.g. _ubx005_fence_worker.py, a
+    # subprocess worker; python_files=test_*.py) collect zero tests
+    # and pytest exits 5, which failed CI 53246877687 merge gate on
+    # a helper-only diff. Helpers still collect separately: rc5
+    # (clean import, no tests) passes, any other rc (syntax/import
+    # error, rc2) refuses -- the gate is not lowered. A test_*.py
+    # collecting zero tests still refuses (rc5 not accepted there).
+    changed_tests = {p for p in changed
+                     if p.startswith("tests/") and p.endswith(".py")
+                     and p not in deleted} | stale_tests
+    targets = sorted(p for p in changed_tests
+                     if p.rsplit("/", 1)[-1].startswith("test_"))
+    helpers = sorted(changed_tests - set(targets))
+    for group, ok_rc in ((targets, (0,)), (helpers, (0, 5))):
+        if not group:
+            continue
         r = _run([sys.executable, "-m", "pytest", "--collect-only",
-                  "-q", *targets], repo, 900)
-        if r.returncode != 0:
+                  "-q", *group], repo, 900)
+        if r.returncode not in ok_rc:
             tail = (r.stdout + r.stderr).strip().splitlines()[-5:]
             fails.append("collect: pytest --collect-only failed "
-                         f"on {targets}: " + " | ".join(tail))
+                         f"on {group}: " + " | ".join(tail))
 
     # 2. dependency companions same diff (all ecosystems)
     required = _required_companions(repo, changed, base, head)

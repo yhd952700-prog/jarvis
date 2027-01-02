@@ -60,6 +60,31 @@ def test_generated_bot_ids_and_jti_are_canonical():
     assert bot_id_or_none("bot-3164ab59c184/evil") is None
 
 
+def test_minted_uuid_jti_survives_judged_payload():
+    # CI 53247282911 shard16: JwtManager verify returned None for
+    # a fresh token; auth_value judged_payload was the second
+    # face of the ci97609464 uuid-jti refusal (~7/3000 draws,
+    # _split_secret reads some UUIDs secret/PII-shaped). The
+    # jtis below are measured refused draws before the fix.
+    import time
+
+    from src.common.auth_value import judged_payload_or_none
+
+    now = int(time.time())
+    base = {"sub": "user123", "type": "access",
+            "scopes": ["read", "write"], "iss": "jarvis-ai-os",
+            "iat": now, "exp": now + 3600}
+    for jti in ("7920973a-f912-4e85-8deb-093965458269",
+                "bc31b5e4-a630-4c45-a69e-2aa4927e35fa",
+                "bc8f4f32-0b30-4bb7-95ef-092409611025",
+                "aa16cef5-0f1c-4d09-aeef-31bcad5f03e1"):
+        out = judged_payload_or_none({**base, "jti": jti})
+        assert out is not None and out["jti"] == jti
+    # Non-uuid jti keeps the strict judgement.
+    assert judged_payload_or_none(
+        {**base, "jti": "id\u034f"}) is None
+
+
 def test_generated_shape_exemption_does_not_widen():
     # Garbage shapes still refuse; exemption is exact-shape only.
     assert secret_name(

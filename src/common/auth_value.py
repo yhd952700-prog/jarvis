@@ -697,7 +697,16 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
     out: Dict[str, Any] = {"sub": sub, "type": token_type}
     jti = dict.get(payload, "jti")
     if jti is not None:
-        if type(jti) is not str or _canonical_label(jti, 256) != jti:
+        # Minted jti is uuid4; the secret/PII battery randomly
+        # refuses ~0.2% of UUIDs via _split_secret, killing
+        # freshly minted tokens at verify (CI 53247282911
+        # shard16). Exact uuid shape is canonical, delegating
+        # to the token_value authority (ci97609464 twin face);
+        # every other jti keeps the canonical-label judgement.
+        from src.common.token_value import _is_uuid_shape
+        if type(jti) is not str or (
+                not _is_uuid_shape(jti)
+                and _canonical_label(jti, 256) != jti):
             return None
         out["jti"] = jti
     if "scopes" in payload:

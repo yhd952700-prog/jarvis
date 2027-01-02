@@ -29,7 +29,14 @@ SCRIPTS_RETAIN = {
     # +1 me (2027-01-01, run 53211470804 shard13): backup scale
     # bench (50226f792) owner-identity check re-aimed to the same
     # local-session contract; retain surface, not old-API revival.
-    "/v1/auth/local-session": 33,  # +2 session-scale/backup acceptance scripts (2027-01-01)
+    # (33 incl. +2 session-scale/backup acceptance scripts.)
+    # +3 local-session (2027-01-01, run 53251068534 shard28:
+    # pin 33, census 36): operator-scripts batch1 08b1f64b2
+    # audit_chain_key_e2e +1 and batch2 39c8c9125
+    # audit_traceability_e2e/usage_ledger_reconciliation +1 each,
+    # all re-aimed register/login -> loopback local-session owner
+    # contract; retain surface, not old-API revival.
+    "/v1/auth/local-session": 36,
     "/v1/auth/logout": 5,
     "/v1/auth/me": 42,
 }

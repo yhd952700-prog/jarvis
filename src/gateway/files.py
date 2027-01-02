@@ -1852,10 +1852,13 @@ def request_delete_file(
         approvers = [approval_owner]
         approver_note = "这条删除要 Owner 批了才能执行，你自己批不了。"
     created = create_decision_approval(
-        title=f"删除{kind}：{logical_path}",
+        # Title/reason use rel, not logical_path: the minted
+        # sp-<hex16> in logical_path randomly reads secret-shaped
+        # to the approval judgement (CI 53251068534 shard14).
+        title=f"删除{kind}：{rel}",
         operation="files.delete",
         reason=(
-            f"{context.principal} 申请删除{kind}「{logical_path}」。"
+            f"{context.principal} 申请删除{kind}「{rel}」。"
             "通过后文件会先移进回收站（可恢复），不是直接删掉。"
             f"{approver_note}"
         ),
