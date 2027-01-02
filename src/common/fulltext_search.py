@@ -206,8 +206,14 @@ class ScopedFullTextIndex:
             doc_id=doc["doc_id"],
             group_id=doc["group_id"],
             scope_id=self._scope_id,
-            title=segment_text(doc["title"]),
-            body=segment_text(doc["body"]),
+            # Empty title/body segment to "" by identity: calling
+            # segment_text("") per doc pays a sidecar judgement
+            # IPC per document (token_runs empty kind uncached),
+            # which made a 500k-doc rebuild take >30min
+            # (database-90ba6bd17436, run 53233939208 cancelled).
+            # Non-empty text still goes through the sole authority.
+            title=segment_text(doc["title"]) if doc["title"] else "",
+            body=segment_text(doc["body"]) if doc["body"] else "",
         ))
 
     @staticmethod

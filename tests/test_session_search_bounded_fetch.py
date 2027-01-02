@@ -81,3 +81,31 @@ def test_search_small_hit_set_total_exact(client):
     assert body["count"] == len(body["results"]), body
     assert body["has_more"] is False, body
     assert body["count"] >= 1, body
+
+
+def test_tantivy_add_empty_title_skips_segment_ipc(tmp_path, monkeypatch):
+    """500k 重建根因钉：空 title 不得逐篇调 segment_text（IPC）。"""
+    import src.common.fulltext_search as fts
+
+    calls = []
+    monkeypatch.setattr(
+        fts, "segment_text",
+        lambda text: calls.append(text) or f"seg:{text}")
+    index = fts.ScopedFullTextIndex(tmp_path / "idx", "owner")
+    added = []
+
+    class _Writer:
+        def add_document(self, doc):
+            added.append(doc)
+
+    class _Tantivy:
+        @staticmethod
+        def Document(**fields):
+            return fields
+
+    index._add(_Tantivy, _Writer(), {
+        "doc_id": "1", "group_id": "1", "title": "",
+        "body": "季度复盘"})
+    assert calls == ["季度复盘"], calls
+    assert added[0]["title"] == ""
+    assert added[0]["body"] == "seg:季度复盘"
