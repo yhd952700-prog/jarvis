@@ -19,12 +19,19 @@ group/search write+read shape judgement), ``mascot_value.py``
 shape judgement) and ``notice_value.py`` (third-party-notices
 licence-shape judgement: restrictive spellings must never read as
 permissive).  None of it was registered anywhere; exact-text
-comparison shows zero of their 18 literal compile patterns shared
+comparison shows zero of their 19 literal compile patterns shared
 with the redaction/leak_scan/scan_value mirrors -- divergent
 copies: redaction gaining a shape never reaches these authorities,
 and pasting a mirror pattern in is invisible.  No pattern text is
-duplicated across the four.  This guard censuses the four modules
-by AST (no imports, no probe construction): exact
+duplicated across the four.  The 19th pattern is retention's
+``_PLAIN_WORD_RE`` (shard19, e8f60f54b): a plain-token gate for
+memoising ``shadow_word`` judgement during budget-store scans --
+only plain field-name tokens are cached (bounded), encoded or
+secret-shaped spellings are never retained, semantics unchanged;
+inventory synced 18 -> 19 / retention (5, 5, 0, 0) -> (6, 6, 0, 0)
+after CI 53314051193 shard9 flagged the unsynced census.  This
+guard censuses the four modules by AST (no imports, no probe
+construction): exact
 compile/literal/constructed/inline inventory, table shapes and
 label uniqueness, floors against shrink-to-green, mirror overlap
 pinned to the registered empty set, version pin.
