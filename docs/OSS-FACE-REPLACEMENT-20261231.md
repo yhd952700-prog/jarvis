@@ -2717,7 +2717,11 @@
   tz=America/Tijuana->UTC parse=iso duration_h=51
   diff_d=2 invalid=rejected + PYINSTRUMENT_POC
   version=5.1.4 profile=busy + BATCH39_POC_OK）；
-  tools-verify 终态待推恢复分支后回填。真日期
-  时间/真剖析接线 NOT_VERIFIED。
+  tools-verify run 53314800553 success @ea485ee09
+  （批次39步绿，日志 PENDULUM_POC/PYINSTRUMENT_POC/
+  BATCH39_POC_OK）+ SBOM regen/--check 绿
+  （1282→1284 组件）。真日期时间/真剖析接线
+  NOT_VERIFIED。
 - 五条件：真装✓（wheel 哈希钉版）真跑✓（POC 面）
-  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
+  另计）。不销账，送 QG。
