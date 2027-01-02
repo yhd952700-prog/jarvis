@@ -1,0 +1,9 @@
+{
+  "name": "ci-npm-pi",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CI-only locked install manifest (zizmor adhoc-packages remediation); not shipped.",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.11.0"
+  }
+}

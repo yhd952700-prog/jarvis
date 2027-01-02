@@ -1,7 +1,7 @@
 """Pi whole official set POC (Actions pi-verify only).
 
-Install happens in the workflow (npm install -g --ignore-scripts
-@earendil-works/pi-coding-agent@1.11.0, official route). This
+Install happens in the workflow (locked npm ci --ignore-scripts
+from packaging/ci-npm-pi, @earendil-works/pi-coding-agent 1.11.0). This
 script proves the installed CLI really runs: --version pin,
 --help mode surface, and RPC JSONL get_state (get_commands sent, not asserted) in an
 isolated HOME/cwd with --no-session. No model key: prompt and

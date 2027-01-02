@@ -8,12 +8,14 @@ on:
       - "scripts/feishu_cli_poc.py"
       - "src/common/feishu_cli_status.py"
       - "tests/test_feishu_cli_face.py"
+      - "packaging/ci-npm-feishu-cli/**"
   pull_request:
     paths:
       - ".github/workflows/feishu-cli-verify.yml"
       - "scripts/feishu_cli_poc.py"
       - "src/common/feishu_cli_status.py"
       - "tests/test_feishu_cli_face.py"
+      - "packaging/ci-npm-feishu-cli/**"
   workflow_dispatch:
 
 permissions:
@@ -47,10 +49,10 @@ jobs:
           npm --version
           free -h
 
-      - name: Install lark-cli whole official set (npm pin)
+      - name: Install lark-cli whole official set (locked npm ci)
         run: |
-          npm install -g --ignore-scripts @larksuite/cli@1.0.102
-          lark-cli --version
+          npm ci --ignore-scripts --prefix packaging/ci-npm-feishu-cli
+          packaging/ci-npm-feishu-cli/node_modules/.bin/lark-cli --version
 
       - name: Account-free POC (no real account, fail closed)
-        run: python3 scripts/feishu_cli_poc.py "$(npm prefix -g)/bin/lark-cli"
+        run: python3 scripts/feishu_cli_poc.py packaging/ci-npm-feishu-cli/node_modules/.bin/lark-cli

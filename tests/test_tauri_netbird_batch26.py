@@ -41,7 +41,9 @@ def test_netbird_single_exit_entry_and_agpl_boundary():
     assert '"netbird-check": (' in gw
     wf = _read(".github/workflows/tools-verify.yml")
     assert "c9a4aa27aaa67e0a01f0c2f09f9e6936256860a0c" in wf
-    assert "@tauri-apps/cli@2.13.1" in wf
+    assert "npm ci --ignore-scripts --prefix packaging/ci-npm-tauri-cli" in wf
+    manifest = _read("packaging/ci-npm-tauri-cli/package.json")
+    assert '"@tauri-apps/cli": "2.13.1"' in manifest
 
 
 def test_status_probes_never_run_binaries():
