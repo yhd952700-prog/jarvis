@@ -586,6 +586,8 @@ class EmployeeStore:
             ),
             # 老数据没有 model 字段 → None → 用全局默认，不报错。
             model=data.get("model") or None,
+            # 下面立刻用落盘 agent 池覆盖，不建用完即弃的池。
+            _skip_agent_pool=True,
         )
 
         # Reconstruct agents (overwrite the freshly-built pool).

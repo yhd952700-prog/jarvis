@@ -4322,9 +4322,12 @@ class AIStateManager(SingletonMixin):
         """列出**当前账号可见**员工的 agent 池（不只默认员工）。"""
         result: List[Dict[str, Any]] = []
         store = self._store()
-        for ename in store.list_employees():
-            emp = store.load(ename)
-            if emp is None or not self._employee_visible(emp, viewer):
+        # 一次读库批量重建：逐个 load() 每名员工重读整份员工
+        # JSON，1000 名员工时 /v1/employees 超过 600s 超时
+        # （backup scale bench 2027-01-01，与 list_all_employees
+        # 同口径 load_many）。
+        for emp in store.load_many():
+            if not self._employee_visible(emp, viewer):
                 continue
             agents = getattr(emp, "agents", None)
             for agent in (agents.values()

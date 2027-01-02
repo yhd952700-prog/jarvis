@@ -245,6 +245,18 @@ def _bare_identifier_shape(text: str) -> bool:
     stripped = text.strip()
     if _BARE_ID_RE.fullmatch(stripped):
         return True
+    # Suffixed hash ids (``<hex32>-a2`` agent ids minted from an
+    # employee hash, backup scale bench 2027-01-01): the bare
+    # hex already exempts above; a short alphanumeric suffix
+    # segment adds no label semantics, but leet-folding the
+    # whole string fabricated a labelled value in ~0.4% of ids
+    # and import silently dropped those employees.  A pure-hex
+    # head carries no credential label word, so this shape is
+    # an identifier, never a labelled secret.
+    if re.fullmatch(
+            r"[0-9a-fA-F]{12,64}(?:[-_][A-Za-z0-9]{1,8})+",
+            stripped):
+        return True
     # Prefixed system ids (crypto-<ts>-<n>-<hex8>,
     # backup_<ts>_<hex8>, hold-<hex12>) are identifier shapes;
     # their digit runs otherwise read as bank-card/phone PII

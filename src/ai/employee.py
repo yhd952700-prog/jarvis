@@ -486,6 +486,7 @@ class Employee:
         last_activity: Optional[Dict[str, Any]] = None,
         probation: Optional[Dict[str, Any]] = None,
         model: Optional[str] = None,
+        _skip_agent_pool: bool = False,
     ):
         """
         Initialize an Employee.
@@ -554,9 +555,14 @@ class Employee:
             # Repeat the last type
             self.agent_types = self.agent_types + [self.agent_types[-1]] * (self.agent_count - len(self.agent_types))
 
-        # Create agents
+        # Create agents.  ``_skip_agent_pool`` is for store
+        # reconstruction only: the caller immediately replaces
+        # the pool with the persisted agents, so building (and
+        # judging) a throwaway pool per employee doubled the
+        # cost of loading/importing a 1000-employee roster.
         self.agents: Dict[str, Agent] = {}
-        self._create_agents()
+        if not _skip_agent_pool:
+            self._create_agents()
 
         # EmployeeTask management
         self.tasks: Dict[str, EmployeeTask] = {}
