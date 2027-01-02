@@ -491,7 +491,12 @@ unified by scripts/security_gate.py as a blocking hard gate (local
 leak_scan diff scan + CI gitleaks baseline); secret values are never
 echoed (--redact). Trivy 0.77.0 (Apache-2.0,
 https://github.com/aquasecurity/trivy) runs as a digest-pinned CI
-image for the HIGH/CRITICAL filesystem gate. Transitive development dependencies are registered
+image for the HIGH/CRITICAL filesystem gate. SBOM winner batch 9
+(2027-01-01) re-verified both whole official usages (gitleaks
+dir/git/stdin, trivy fs vuln/secret + config) in
+security-scan-verify with single-exit status entries
+(gitleaks-check / trivy-check); neither tool is shipped.
+Transitive development dependencies are registered
 in oss-registry.yaml.
 
 json-repair 0.64.10 (MIT License, Copyright (c) Stefano Baccianella,

@@ -329,6 +329,12 @@ _CATALOG = [
     ("valkey-check", "Valkey 缓存状态（BSD-3 官方镜像钉版与"
      "Redis 服务端 AGPL 裁定，只查状态不启动 Docker、不连服务器）",
      "valkey", "BSD-3-Clause"),
+    ("gitleaks-check", "Gitleaks 密钥扫描状态（MIT 官方包钉版"
+     "与硬门结论，只查状态不执行扫描、不读密钥）",
+     "gitleaks", "MIT"),
+    ("trivy-check", "Trivy 漏洞扫描状态（Apache-2.0 官方镜像"
+     "钉版与硬门结论，只查状态不启动 Docker、不扫目标）",
+     "trivy", "Apache-2.0"),
     ("restic-check", "Restic 备份状态（BSD-2 官方二进制钉版"
      "与 rclone 落选结论，只查状态不执行备份、不碰仓库）",
      "restic", "BSD-2-Clause"),
@@ -947,6 +953,8 @@ _EXAMPLES: Dict[str, Any] = {
     "infisical-check": ("输入 status 查 Infisical 钉版与 ee 关闭结论", "status", {}),
     "ntfy-check": ("输入 status 查 ntfy 钉版与双许可结论", "status", {}),
     "valkey-check": ("输入 status 查 Valkey 钉版与 AGPL 裁定结论", "status", {}),
+    "gitleaks-check": ("输入 status 查 Gitleaks 钉版与硬门结论", "status", {}),
+    "trivy-check": ("输入 status 查 Trivy 钉版与硬门结论", "status", {}),
     "restic-check": ("输入 status 查 Restic 钉版与 rclone 落选结论", "status", {}),
     "polars-check": ("输入 status 查 Polars 钉版与 extra 结论", "status", {}),
     "voxcpm-check": ("输入 status 查voxcpm-check状态与裁定", "status", {}),
@@ -3556,6 +3564,26 @@ def _run_valkey_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     return valkey_status()
 
 
+def _run_gitleaks_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.gitleaks_status import gitleaks_status
+
+    if options:
+        raise _bad("gitleaks-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("gitleaks-check text must be: status")
+    return gitleaks_status()
+
+
+def _run_trivy_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.trivy_status import trivy_status
+
+    if options:
+        raise _bad("trivy-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("trivy-check text must be: status")
+    return trivy_status()
+
+
 def _run_restic_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.restic_status import restic_status
 
@@ -5350,6 +5378,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "infisical-check": _run_infisical_check,
     "ntfy-check": _run_ntfy_check,
     "valkey-check": _run_valkey_check,
+    "gitleaks-check": _run_gitleaks_check,
+    "trivy-check": _run_trivy_check,
     "restic-check": _run_restic_check,
     "polars-check": _run_polars_check,
     "voxcpm-check": _run_voxcpm_check,

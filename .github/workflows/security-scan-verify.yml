@@ -1,0 +1,47 @@
+name: security-scan-verify
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/security-scan-verify.yml"
+      - "scripts/security_scan_poc.py"
+      - "src/common/gitleaks_status.py"
+      - "src/common/trivy_status.py"
+      - "tests/test_security_scan_face.py"
+  pull_request:
+    paths:
+      - ".github/workflows/security-scan-verify.yml"
+      - "scripts/security_scan_poc.py"
+      - "src/common/gitleaks_status.py"
+      - "src/common/trivy_status.py"
+      - "tests/test_security_scan_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security-scan:
+    name: security-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Heavy precheck (disk, docker, python, memory)
+        run: |
+          df -h .
+          docker --version
+          python3 --version
+          free -h
+
+      - name: Security-scan POC (gitleaks + trivy whole official usage)
+        run: python3 scripts/security_scan_poc.py

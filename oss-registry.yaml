@@ -5655,14 +5655,14 @@ non_python_components:
     category: tooling
     shipped: false
     source: https://github.com/gitleaks/gitleaks
-    evidence: 开发门禁密钥扫描 Go 二进制（CI security job 钉版下载先报不挡 + .gitleaks.toml + security_gate.py --redact，2026-12-20）；不随包分发。
+    evidence: 开发门禁密钥扫描 Go 二进制（CI security job 钉版下载先报不挡 + .gitleaks.toml + security_gate.py --redact，2026-12-20）；SBOM batch 9 整套官方用法 dir/git/stdin + 官方 pre-commit hook + 六面同钉 sha256，security-scan-verify 真跑，gitleaks-check 单出口入口；不随包分发，生产轮换 NOT_VERIFIED。
   - name: trivy
     version: 0.77.0
     license: Apache-2.0
     category: tooling
     shipped: false
     source: https://github.com/aquasecurity/trivy
-    evidence: CI HIGH/CRITICAL 文件系统硬门官方镜像 digest 钉死（ci.yml/ci-cd.yml 同钉，2026-12-31 面10 由 0.42.0 整套升级）；不随包分发，本地 DB 超配额真跑以 CI runner 终态为准。
+    evidence: CI HIGH/CRITICAL 文件系统硬门官方镜像 digest 钉死（ci.yml/ci-cd.yml 同钉，2026-12-31 面10 由 0.42.0 整套升级）；SBOM batch 9 整套官方用法 fs vuln/secret + config misconfig + SARIF/JSON + exit-code 硬门，security-scan-verify 真跑，trivy-check 单出口入口，.trivyignore 零条目；不随包分发，生产 registry 扫描 NOT_VERIFIED。
   - name: scancode-toolkit
     version: 33.0.0
     license: Apache-2.0
