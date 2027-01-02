@@ -334,69 +334,124 @@ def warmup() -> None:
     失败，而且错误会在启动日志与 ``/v1/startup`` 的 background.errors 里
     出现，不会被拖到用户按下发送键才暴露。
     """
-    __import__("src.ai.conversation_store", fromlist=["get_conversation_store"])
-    __import__("src.ai.jarvis", fromlist=["JarvisAssistant"])
-    __import__("src.ai.model_router", fromlist=["provider_for_task"])
+    # Cold chat-step margin (database-8f41da3e0bf1, chat_step
+    # 1847.3ms run 53303764871, still the highest disclosed
+    # cold step vs steady mount p95 1118.3ms): the step ran
+    # two independent halves strictly in series -- heavy
+    # jarvis/model_router imports, then store construction
+    # (schema/canonicalize/backfill) plus the list/mount
+    # probes -- so wall time was their sum even though
+    # neither half needs the other's result (the store
+    # module is already imported by this module's top level;
+    # the import lock still serialises any module both sides
+    # touch). Imports now run on a side thread while this
+    # thread constructs/probes the store; the step joins the
+    # import thread before returning and re-raises its
+    # failure, so a broken import still fails the background
+    # step exactly as before (store may already be warm --
+    # that only helps the list/mount faces, which do not
+    # need the LLM chain). Sub-step timings are logged so
+    # the next cold-margin investigation reads a breakdown
+    # instead of guessing from the step total.
+    _timings: Dict[str, float] = {}
+    _import_errors: List[BaseException] = []
 
-    # Construct the store singleton here, not on the first
-    # user request (database-93f7294584b1): this step is the
-    # "session storage" warmup, but construction only happened
-    # when the search-index warmup below was on -- with it off
-    # (or before it ran) the first session list paid schema
-    # checks + canonicalize + entity backfill on a 500k-row
-    # library (cold list_warmup 2291.2ms run 53298313188 vs
-    # steady p95 105.4ms). Construction failure propagates to
-    # the background-step report, same as an import failure:
-    # the first real conversation would fail identically, and
-    # it must surface in the startup log, not on send.
-    from ..ai.conversation_store import (
-        get_conversation_store as _get_store,
-    )
-
-    store = _get_store()
-
-    # Exercise the session-list read path once here
-    # (database-93f7294584b1): construction alone leaves the
-    # list skip-scan pages and key-judgement caches cold, so
-    # the first user-facing list still paid the cold cost
-    # (list_warmup 2344.7ms run 53300398624 after the
-    # construction fix, steady p95 70.7ms). Best-effort: a
-    # probe failure is logged, never fails warmup -- the
-    # list endpoint itself degrades to in-memory sessions.
-    try:
-        store.list_session_ids(None, [], True)
-    except Exception:  # noqa: BLE001 - 预热探针失败不拖垮预热
-        logger.warning(
-            "session list warmup probe failed", exc_info=True)
-
-    # Exercise the mount history-page path once here
-    # (database-3ad5ed52bcf7): the frontend mount reads
-    # page_size pages (load_message_page + rakazo judgement
-    # IPC), a different face from the limit/offset history
-    # reads, so its first use -- module import plus first
-    # judgement call (85.6ms first empty page locally vs
-    # 3.6ms warm) -- landed inside the first concurrent
-    # mount (mount_warmup 1717.6ms run 53301511118 vs steady
-    # mount p95 1233.7ms). An empty-key page_size=1 probe
-    # warms import + judgement without reading any real
-    # session or writing a row. Best-effort, same as the
-    # list probe: failure is logged, never fails warmup.
-    try:
-        store.load_message_page(
-            "jarvis-__warmup__", "__warmup__", page_size=1)
-    except Exception:  # noqa: BLE001 - 预热探针失败不拖垮预热
-        logger.warning(
-            "session mount warmup probe failed", exc_info=True)
-
-    # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
-    # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
-    # JARVIS_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。
-    from src.common.env_parse import env_flag
-    if env_flag("JARVIS_SEARCH_INDEX_WARMUP"):
+    def _import_chat_chain() -> None:
+        _started = time.perf_counter()
         try:
-            store.build_search_index()
-        except Exception:  # noqa: BLE001 - 预热失败不影响对话/搜索降级
-            logger.warning("history search index warmup failed", exc_info=True)
+            __import__(
+                "src.ai.conversation_store",
+                fromlist=["get_conversation_store"])
+            __import__("src.ai.jarvis", fromlist=["JarvisAssistant"])
+            __import__(
+                "src.ai.model_router", fromlist=["provider_for_task"])
+        except BaseException as exc:  # noqa: BLE001 - re-raised below
+            _import_errors.append(exc)
+        finally:
+            _timings["imports_ms"] = (
+                time.perf_counter() - _started) * 1000
+
+    _import_thread = threading.Thread(
+        target=_import_chat_chain,
+        name="jarvis-chat-warmup-imports", daemon=True)
+    _import_thread.start()
+    try:
+        _store_started = time.perf_counter()
+
+        # Construct the store singleton here, not on the first
+        # user request (database-93f7294584b1): this step is the
+        # "session storage" warmup, but construction only happened
+        # when the search-index warmup below was on -- with it off
+        # (or before it ran) the first session list paid schema
+        # checks + canonicalize + entity backfill on a 500k-row
+        # library (cold list_warmup 2291.2ms run 53298313188 vs
+        # steady p95 105.4ms). Construction failure propagates to
+        # the background-step report, same as an import failure:
+        # the first real conversation would fail identically, and
+        # it must surface in the startup log, not on send.
+        from ..ai.conversation_store import (
+            get_conversation_store as _get_store,
+        )
+
+        store = _get_store()
+        _timings["store_ms"] = (
+            time.perf_counter() - _store_started) * 1000
+        _probe_started = time.perf_counter()
+
+        # Exercise the session-list read path once here
+        # (database-93f7294584b1): construction alone leaves the
+        # list skip-scan pages and key-judgement caches cold, so
+        # the first user-facing list still paid the cold cost
+        # (list_warmup 2344.7ms run 53300398624 after the
+        # construction fix, steady p95 70.7ms). Best-effort: a
+        # probe failure is logged, never fails warmup -- the
+        # list endpoint itself degrades to in-memory sessions.
+        try:
+            store.list_session_ids(None, [], True)
+        except Exception:  # noqa: BLE001 - 预热探针失败不拖垮预热
+            logger.warning(
+                "session list warmup probe failed", exc_info=True)
+
+        # Exercise the mount history-page path once here
+        # (database-3ad5ed52bcf7): the frontend mount reads
+        # page_size pages (load_message_page + rakazo judgement
+        # IPC), a different face from the limit/offset history
+        # reads, so its first use -- module import plus first
+        # judgement call (85.6ms first empty page locally vs
+        # 3.6ms warm) -- landed inside the first concurrent
+        # mount (mount_warmup 1717.6ms run 53301511118 vs steady
+        # mount p95 1233.7ms). An empty-key page_size=1 probe
+        # warms import + judgement without reading any real
+        # session or writing a row. Best-effort, same as the
+        # list probe: failure is logged, never fails warmup.
+        try:
+            store.load_message_page(
+                "jarvis-__warmup__", "__warmup__", page_size=1)
+        except Exception:  # noqa: BLE001 - 预热探针失败不拖垮预热
+            logger.warning(
+                "session mount warmup probe failed", exc_info=True)
+
+        _timings["probes_ms"] = (
+            time.perf_counter() - _probe_started) * 1000
+        # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
+        # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
+        # JARVIS_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。
+        from src.common.env_parse import env_flag
+        if env_flag("JARVIS_SEARCH_INDEX_WARMUP"):
+            try:
+                store.build_search_index()
+            except Exception:  # noqa: BLE001 - 预热失败不影响对话/搜索降级
+                logger.warning("history search index warmup failed", exc_info=True)
+    finally:
+        _import_thread.join()
+    logger.info(
+        "chat warmup breakdown: imports %.1fms store %.1fms "
+        "probes %.1fms (imports overlapped store/probes)",
+        _timings.get("imports_ms", -1.0),
+        _timings.get("store_ms", -1.0),
+        _timings.get("probes_ms", -1.0))
+    if _import_errors:
+        raise _import_errors[0]
 
 
 # 进程内会话表：**principal 与 session_id 的复合键** -> 贾维斯实例。

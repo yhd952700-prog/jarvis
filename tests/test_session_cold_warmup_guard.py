@@ -282,3 +282,109 @@ def test_warmup_mount_probe_and_pins(tmp_path, monkeypatch):
               / "session_scale_baseline.py").read_text(
                   encoding="utf-8")
     assert "SLOW_THRESHOLD_MS = 2000.0" in script
+
+
+def test_warmup_imports_overlap_store_probes(monkeypatch):
+    """database-8f41da3e0bf1: chat_step 1847.3ms run
+    53303764871 ran heavy jarvis/model_router imports and
+    store construction+probes strictly in series. The import
+    half must overlap the store half: here the jarvis import
+    blocks until the list probe runs -- serial warmup would
+    stall the full timeout, overlapped warmup completes."""
+    import builtins
+    import threading
+    import time
+
+    from src.ai import conversation_store as cs
+    from src.gateway import chat
+
+    monkeypatch.setenv("JARVIS_SEARCH_INDEX_WARMUP", "0")
+    probe_ran = threading.Event()
+    import_waited = []
+
+    class _FakeStore:
+        def list_session_ids(self, principal, known, legacy):
+            probe_ran.set()
+            return []
+
+        def load_message_page(self, *args, **kwargs):
+            return {}
+
+    saved = cs._conversation_store
+    cs._conversation_store = _FakeStore()
+    real_import = builtins.__import__
+
+    def fake_import(name, globals=None, locals=None,
+                    fromlist=(), level=0):
+        if name == "src.ai.jarvis":
+            import_waited.append(probe_ran.wait(timeout=10))
+            return real_import(name, globals, locals, fromlist, level)
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(chat, "__import__", fake_import,
+                        raising=False)
+    try:
+        started = time.perf_counter()
+        chat.warmup()
+        elapsed = time.perf_counter() - started
+    finally:
+        cs._conversation_store = saved
+    assert import_waited == [True]
+    assert elapsed < 10
+
+
+def test_warmup_import_failure_still_fails_step(monkeypatch):
+    """Overlap must not swallow import failure: the step
+    joins the import thread and re-raises, so /v1/startup
+    background.errors still surfaces a broken chat chain."""
+    import builtins
+
+    from src.ai import conversation_store as cs
+    from src.gateway import chat
+
+    monkeypatch.setenv("JARVIS_SEARCH_INDEX_WARMUP", "0")
+
+    class _FakeStore:
+        def list_session_ids(self, principal, known, legacy):
+            return []
+
+        def load_message_page(self, *args, **kwargs):
+            return {}
+
+    saved = cs._conversation_store
+    cs._conversation_store = _FakeStore()
+    real_import = builtins.__import__
+
+    def fake_import(name, globals=None, locals=None,
+                    fromlist=(), level=0):
+        if name == "src.ai.jarvis":
+            raise ImportError("boom-jarvis")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(chat, "__import__", fake_import,
+                        raising=False)
+    try:
+        try:
+            chat.warmup()
+        except ImportError as exc:
+            assert "boom-jarvis" in str(exc)
+        else:
+            raise AssertionError("import failure must propagate")
+    finally:
+        cs._conversation_store = saved
+
+
+def test_chat_step_cold_pins_in_source():
+    chat_text = (ROOT / "src/gateway/chat.py").read_text(
+        encoding="utf-8")
+    store_text = (ROOT / "src/ai/conversation_store.py").read_text(
+        encoding="utf-8")
+    assert "database-8f41da3e0bf1" in chat_text
+    assert "database-8f41da3e0bf1" in store_text
+    assert "jarvis-chat-warmup-imports" in chat_text
+    assert "chat warmup breakdown" in chat_text
+    assert "executemany" in store_text
+    script = (ROOT / "scripts/acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    assert "SLOW_THRESHOLD_MS = 2000.0" in script

@@ -600,29 +600,39 @@ class ConversationStore:
                         title_updated
                         if title_updated is not None else now),
                 ))
-            inserted = 0
+            # One executemany, not one execute per missing
+            # session (database-8f41da3e0bf1): a library whose
+            # entities are all missing (restored/seeded turns
+            # without chat_sessions) backfills 1000 rows inside
+            # store construction on the cold chat step
+            # (chat_step 1847.3ms run 53303764871); per-row
+            # execute paid Python/SQLite call overhead per
+            # session for identical INSERT OR IGNORE semantics.
+            params = []
             for principal_id, owner, title, created, updated in rows:
                 key = str(principal_id or "")
                 if not key:
                     continue
                 owner_text = normalize_principal(owner)
-                cursor = self._conn.execute(
-                    "INSERT OR IGNORE INTO chat_sessions "
-                    "(session_id, agent_id, owner_principal, title,"
-                    " archived, created_at, updated_at, title_source) "
-                    "VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
-                    (
-                        key,
-                        agent_id_from_session_key(key, owner_text),
-                        owner_text,
-                        str(title or ""),
-                        float(created or 0),
-                        float(updated or 0),
-                        # Legacy titles table held manual renames only.
-                        "user" if str(title or "").strip() else "",
-                    ),
-                )
-                inserted += cursor.rowcount
+                params.append((
+                    key,
+                    agent_id_from_session_key(key, owner_text),
+                    owner_text,
+                    str(title or ""),
+                    float(created or 0),
+                    float(updated or 0),
+                    # Legacy titles table held manual renames only.
+                    "user" if str(title or "").strip() else "",
+                ))
+            before = self._conn.total_changes
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO chat_sessions "
+                "(session_id, agent_id, owner_principal, title,"
+                " archived, created_at, updated_at, title_source) "
+                "VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
+                params,
+            )
+            inserted = self._conn.total_changes - before
             self._conn.commit()
             return inserted
 
