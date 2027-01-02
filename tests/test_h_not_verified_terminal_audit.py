@@ -10,7 +10,9 @@ database-a8f192607a54 refreshed it after the deep-pagination
 QG pass (run 53294935773); database-d60128b9fa35 refreshed it
 after the mount third QG pass (run 53298313188, mount p95
 1266.7ms); database-2b6ef481f739 refreshed it after the cold
-warmup QG pass (run 53301511118, list_warmup 826.4ms), and
+warmup QG pass (run 53301511118, list_warmup 826.4ms);
+database-c096d6bc7b3a refreshed it after the mount warmup
+QG pass (run 53303764871, mount_warmup 1277.2ms), and
 this guard pins all refreshes' markers.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
@@ -71,6 +73,14 @@ REQUIRED = (
     ("1717.6", "mount_warmup"),
     ("53301436266", "OWED-BY-CI-WATCH"),
     ("database-3ad5ed52bcf7", "pending"),
+    # 2027-01-02 terminal refresh (database-c096d6bc7b3a)
+    ("database-c096d6bc7b3a", "Terminal audit refresh"),
+    ("53303764871", "1277.2"),
+    ("53303764871", "slow_count=0"),
+    ("1847.3", "chat_step"),
+    ("1118.3", "mount p95"),
+    ("53301436266", "in_progress"),
+    ("database-8f41da3e0bf1", "pending"),
 )
 
 
@@ -131,6 +141,15 @@ def test_refresh_no_fake_green():
     assert "database-3ad5ed52bcf7 pending work" in text
     assert "53301511118" in text and "826.4" in text
     assert "1717.6" in text and "2719.6" in text
+    assert "53301436266" in text and "53218272052" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+    # database-c096d6bc7b3a: mount warmup verified face must not
+    # upgrade the two live debts; chat step residual stays
+    # pending work, disclosed, whole-CI latest run stays owed.
+    assert "database-8f41da3e0bf1 pending work" in text
+    assert "53303764871" in text and "1277.2" in text
+    assert "1847.3" in text and "1118.3" in text
     assert "53301436266" in text and "53218272052" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
