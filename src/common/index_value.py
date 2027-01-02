@@ -54,9 +54,32 @@ _DOS_RESERVED = WINDOWS_RESERVED_STEMS
 _FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
+_UNSAFE_CHAR_CACHE: dict = {}
+
+
 def _unsafe_char(text: str, index: int) -> bool:
     char = text[index]
     code = ord(char)
+    # Per-char verdict memo (database-8290c5d42630): the
+    # category scan repeats for every character of every
+    # document body in a cold rebuild, while real text reuses
+    # a small alphabet. The verdict is a pure function of the
+    # char except variation selectors, whose verdict depends
+    # on neighbours -- those are never memoised. Bounded.
+    if not (0xFE00 <= code <= 0xFE0F
+            or 0xE0100 <= code <= 0xE01EF):
+        cached = _UNSAFE_CHAR_CACHE.get(char)
+        if cached is not None:
+            return cached
+        verdict = _unsafe_char_uncached(char, code)
+        if len(_UNSAFE_CHAR_CACHE) < 65536:
+            _UNSAFE_CHAR_CACHE[char] = verdict
+        return verdict
+    return _unsafe_char_uncached(char, code, text, index)
+
+
+def _unsafe_char_uncached(char: str, code: int,
+                          text: str = "", index: int = 0) -> bool:
     if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:
         return True
     # Noncharacters never name an identity (shadow spellings).
@@ -80,6 +103,21 @@ def _has_control(value: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    # Canonical-decimal gate (database-8290c5d42630): a bare
+    # decimal integer spelling (no leading zero, <=10 digits)
+    # cannot be a secret shape -- the authority's bare-digit
+    # shapes start at 11 digits (CN mobile 1[3-9]xxxxxxxxx,
+    # 852+8 HK) and 13-19 digit Luhn bank cards; labelled
+    # shapes need a label. Conversation doc_ids are exactly
+    # str(seq), all unique, so the per-id authority scan
+    # (~0.39ms/id local, memo never hits) was ~88% of the
+    # residual tantivy cold rebuild (144619.1ms at 500k rows,
+    # run 53317326507). Leading-zero spellings (0-prefixed
+    # phone shape), >=11 digits, and every non-digit spelling
+    # still take the full authority judgement below.
+    if len(text) <= 10 and text.isascii() and text.isdigit() \
+            and (len(text) == 1 or text[0] != "0"):
+        return False
     from .session_value import secret_shaped_text
 
     if secret_shaped_text(text):

@@ -174,3 +174,39 @@ def test_rebuild_does_not_hold_store_lock(tmp_path, monkeypatch):
         known_principals=["owner"])
     assert body["mode"] == "tantivy-bigram", body
     assert lock_free_during_rebuild == [True]
+
+
+def test_canonical_decimal_id_gate_equivalence():
+    # Second pass (database-8290c5d42630): canonical decimal
+    # ids <=10 digits skip the secret authority scan (bare
+    # digit secret shapes start at 11 digits); every other
+    # spelling keeps the full judgement and its verdict.
+    for ok in ("0", "7", "500000", "1234567890", "9876543210"):
+        assert iv.identity_or_none(ok, max_len=1024) == ok
+    for refused in (
+            "13800138000",        # 11-digit CN mobile
+            "85298718421",        # 852 + 8 HK
+            "4111111111111111",   # 16-digit Luhn card
+            "4222222222222",      # 13-digit Luhn card
+            "0555016296",         # leading-zero phone shape
+            "0000000000",         # leading-zero spelling
+    ):
+        assert iv.identity_or_none(refused, max_len=1024) is None, refused
+    # Whitespace-split secret still compacts and refuses.
+    assert iv.identity_or_none(
+        "13800 138000", max_len=1024) is None
+
+
+def test_unsafe_char_memo_equivalence():
+    # Memoised per-char verdicts must not drift: control,
+    # bidi format and noncharacters still refuse on repeat
+    # (memo hit), joiners stay allowed, and a variation
+    # selector beside ASCII alnum still refuses (neighbour
+    # dependent, never memoised).
+    for bad in ("a\x01b", "a\u202eb", "a\ufdd0b", "a\u034fb"):
+        assert iv._has_control(bad) is True
+        assert iv._has_control(bad) is True
+    assert iv._has_control("季度\u200d复盘") is False
+    assert iv._has_control("季度\u200d复盘") is False
+    assert iv._has_control("a\ufe0f") is True
+    assert iv._has_control("\u4e2d\ufe0f") is False
