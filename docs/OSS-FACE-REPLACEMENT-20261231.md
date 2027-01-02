@@ -2289,6 +2289,19 @@
   dnspython/e2b/emoji/faker/fast-depends/filetype/
   flashtext/fonttools/ftfy/geographiclib 已登记声明
   或已有入口跳过）。
-- 真跑：tools-verify dispatch 待终态回填。
-- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+- 真跑：tools-verify run 53292719941 success
+  @ab0d37645，caveman+conductor 步绿
+  （CAVEMAN_CONDUCTOR_POC caveman=5.1.0 binaries=7
+  toon=roundtrip compress_tokens=201
+  bad=unknown-command conductor-python=2.1.0 tasks=3
+  kinds=SIMPLE,HUMAN,SIMPLE bad=execute-fail-closed
+  total=10）；首跑 run 53291203197 红一轮根因修绿
+  （compress 统计 JSON 在 CI 非 stdout 末行，改全行
+  扫描解析）。守卫 12 passed（--noconftest 标注，
+  含批次31 守卫+SBOM 组件）+ scheduler 21 passed +
+  ruff F,E9 clean + SBOM regen/--check 绿
+  （1268→1270 组件）。真代理接线/真服务器/崩溃恢复
+  NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
