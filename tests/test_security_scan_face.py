@@ -94,6 +94,12 @@ def test_poc_and_workflow_whole_official_usage():
                "HIGH,CRITICAL", "--exit-code", "NOT_VERIFIED",
                "never bundled"):
         assert op in poc, op
+    # Temp-dir cleanup PermissionError防复发 (runs
+    # 53225956335/53226630019): trivy must run as the
+    # runner uid so its DB cache is runner-owned, and
+    # cleanup errors must never mask the POC result.
+    assert '"--user", f"{os.getuid()}:{os.getgid()}"' in poc
+    assert "ignore_cleanup_errors=True" in poc
     wf = (ROOT / ".github/workflows"
           / "security-scan-verify.yml").read_text()
     assert "scripts/security_scan_poc.py" in wf
