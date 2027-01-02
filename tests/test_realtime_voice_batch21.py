@@ -102,4 +102,4 @@ def test_division_queue_and_notices():
     scheduler = (ROOT / "scripts/autonomous_scheduler.py"
                  ).read_text(encoding="utf-8")
     assert "winner batch 22" in scheduler
-    assert "nats-py + kafka-python" in scheduler
+    assert "ollama + llama.cpp" in scheduler
