@@ -55,6 +55,7 @@ EXPECTED = {
     "infisical": ("v0.167.32", "excluded"),
     "polars": ("2.2.0", "optional"),
     "context7-mcp": ("4.9.22", "excluded"),
+    "temporalio": ("1.38.0", "excluded"),
 }
 
 
