@@ -890,7 +890,7 @@ _CANONICAL_EXTRA_STEMS = (
 _CANONICAL_RESERVED = frozenset((
     "none", "null", "undefined", "global-legacy",
     "globallegacy", "unassigned", "nu11", "n0ne",
-    "und3fined", "con", "prn", "aux", "nul"))
+    "und3fined"))
 _CANONICAL_WINDOWS_RE = re.compile(
     r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$")
 

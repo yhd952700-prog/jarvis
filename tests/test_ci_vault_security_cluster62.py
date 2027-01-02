@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "src/common/schema_value.py": (16, 13, 3, 33),
     "src/common/sbom_value.py": (9, 8, 1, 18),
-    "src/common/session_value.py": (6, 5, 1, 25),
+    "src/common/session_value.py": (8, 7, 1, 25),
     "src/common/installer_value.py": (6, 6, 0, 0),
 }
 MIRRORS = ("src/common/redaction.py", "src/common/leak_scan.py",
@@ -178,7 +178,7 @@ def test_duplicates_and_mirror_overlap():
     texts = []
     for rel in TARGETS:
         texts += _literals(_tree(ROOT / rel))
-    assert len(texts) == 32
+    assert len(texts) == 34
     duplicates = {t for t, n in collections.Counter(texts).items()
                   if n > 1}
     assert duplicates == REGISTERED_DUPLICATES
