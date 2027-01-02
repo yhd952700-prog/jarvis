@@ -19,6 +19,7 @@ image scanning and DB mirroring NOT_VERIFIED.
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import subprocess
 import sys
@@ -117,10 +118,15 @@ def gitleaks_poc(exe: Path, tmp: Path) -> None:
 
 
 def trivy(tmp: Path, cache: Path, fixture: Path, args):
+    # Run as the runner uid: root-owned DB cache cannot be
+    # cleaned up and ignore_cleanup_errors still raises on
+    # chmod in 3.12 (runs 53225956335/53226630019).
     cmd = ["docker", "run", "--rm",
+           "--user", f"{os.getuid()}:{os.getgid()}",
+           "-e", "HOME=/tmp",
            "-v", f"{fixture}:/scan:ro",
-           "-v", f"{cache}:/root/.cache",
-           TRIVY_IMAGE] + args
+           "-v", f"{cache}:/cache",
+           TRIVY_IMAGE, "--cache-dir", "/cache"] + args
     return run(cmd)
 
 
