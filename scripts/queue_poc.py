@@ -120,7 +120,9 @@ def pika_poc():
                 properties=pika.BasicProperties(
                     delivery_mode=2,
                     content_type="application/octet-stream"))
-            assert ok is True, ok  # publisher confirm
+            # pika 1.5.2 confirm mode: nack/unroutable raise,
+            # success returns True or None (run 53220549197)
+            assert ok is not False, ok
             method, props, body = channel.basic_get(
                 queue="jarvis.poc.q", auto_ack=False)
             assert method is not None and body == SENTINEL
@@ -128,7 +130,7 @@ def pika_poc():
             ok = channel.basic_publish(
                 exchange="jarvis.poc", routing_key="sentinel",
                 body=b"nack-me")
-            assert ok is True, ok
+            assert ok is not False, ok
             method, props, body = channel.basic_get(
                 queue="jarvis.poc.q", auto_ack=False)
             assert body == b"nack-me", body
