@@ -1344,7 +1344,12 @@ declared in pyproject.toml.
 altair (BSD-3-Clause, Copyright (c) 2015-2025 Vega-Altair
 Developers, 6.4.0): Vega-Lite chart-spec generation for
 `src/common/chart_spec.py`, used unmodified as a library;
-declared in pyproject.toml.
+declared in pyproject.toml. SBOM winner batch 13 division:
+altair is the declarative spec authority only (ECharts stays
+the tool-chart SSR renderer, uPlot the settings island,
+chart.js lost face 6 uninstalled); clickable chart-spec
+entry, whole official layered/transform usage proven in
+Actions POC.
 narwhals (MIT, Copyright (c) 2024 Marco Gorelli, 2.31.0):
 altair transitive dependency, used unmodified as a library.
 pika (BSD-3-Clause, Copyright (c) 2009-2021 Tony Garnock-Jones,
@@ -1431,9 +1436,17 @@ transitive libraries magika (Apache-2.0, Google), markdownify
 (BSD-2-Clause), cobble (BSD), pdfminer-six (MIT) and pdfplumber
 (MIT) are used unmodified through it.
 
-cdp-use (MIT, browser-use family): CDP protocol method/parameter
-knowledge for `src/common/cdp_protocol.py`, used unmodified as a
-library, offline check only; declared in pyproject.toml.
+cdp-use (MIT, Copyright (c) 2024 Browser Use, 1.4.5): CDP
+protocol method/parameter knowledge for
+`src/common/cdp_protocol.py`, used unmodified as a library,
+offline check only, never connects to a browser; declared in
+pyproject.toml. SBOM winner batch 13 division: cdp-use is the
+offline protocol-knowledge authority only (Playwright stays
+the sole browser engine, chrome-devtools-mcp the MCP preset,
+full browser-use stealth stack not taken); clickable
+cdp-method-check entry, official CDPClient send/register/
+event proven in Actions POC against a local wire-format stub
+(real Chrome NOT_VERIFIED).
 
 tzfpy (MIT, Copyright (c) 2022 ringsaturn): offline lat/lon to IANA
 timezone lookup for `src/common/tz_lookup.py`, used unmodified as a

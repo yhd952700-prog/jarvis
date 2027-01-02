@@ -28,6 +28,11 @@ on:
       - "src/common/graphiti_status.py"
       - "src/common/hindsight_status.py"
       - "tests/test_memory_faces_batch12.py"
+      - "scripts/chart_cdp_poc.py"
+      - "packaging/ci-chart-cdp-poc-requirements.txt"
+      - "src/common/chart_spec.py"
+      - "src/common/cdp_protocol.py"
+      - "tests/test_chart_cdp_batch13.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -156,6 +161,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-memory-faces-poc-requirements.txt
           python scripts/memory_faces_poc.py
+
+      - name: altair + cdp-use whole-package POC (batch 13)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-chart-cdp-poc-requirements.txt
+          python scripts/chart_cdp_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

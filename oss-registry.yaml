@@ -825,7 +825,14 @@ components:
       2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
       src/common/chart_spec.py 生成 Vega-Lite 规格，入口
       text-tools chart-spec；同批 uv.lock/requirements/
-      NOTICE/许可证清单/SBOM 再生对齐。
+      NOTICE/许可证清单/SBOM 再生对齐。2027-01-01 SBOM
+      winner batch 13 division: altair 6.4.0 BSD-3-Clause
+      wheel LICENSE verbatim (Copyright (c) 2015-2025
+      Vega-Altair Developers) is the declarative chart-spec
+      authority only, ECharts stays tool-chart SSR renderer
+      (face 6), uPlot settings island, chart.js loser
+      uninstalled; whole official layered/transform POC in
+      Actions, zero deletion honest, not repaid QG owed.
   - name: pika
     import_name: pika
     license: BSD-3-Clause
@@ -1682,6 +1689,14 @@ components:
       not taken); single exit src/common/cdp_protocol.py offline
       CDP method check, entry cdp-method-check, never connects;
       same-batch uv.lock/requirements/NOTICE/inventory/SBOM.
+      2027-01-01 SBOM winner batch 13 division: cdp-use 1.4.5
+      MIT wheel LICENSE verbatim (Copyright (c) 2024 Browser
+      Use) is the offline CDP protocol-knowledge authority
+      only, Playwright sole browser engine, chrome-devtools-mcp
+      MCP preset (face 4), full browser-use stealth stack not
+      taken; official CDPClient send/register/event POC in
+      Actions vs local wire-format stub, real Chrome
+      NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: cua-computer
     import_name: computer
     license: MIT

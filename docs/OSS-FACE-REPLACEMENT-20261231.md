@@ -1426,3 +1426,34 @@
 - 五条件：真装✓（CI 哈希闭包真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 图表规格/CDP协议面分工（2027-01-01，SBOM赢家批次13，不销账）
+- 许可证先行逐家核原文：altair 6.4.0 BSD-3-Clause
+  （官方 wheel LICENSE 逐字，Copyright (c) 2015-2025
+  Vega-Altair Developers）、cdp-use 1.4.5 MIT（官方 wheel
+  LICENSE 逐字，Copyright (c) 2024 Browser Use）。
+- 分工裁定防第二权威：altair=声明式 Vega-Lite 图表规格
+  唯一权威（单出口 src/common/chart_spec.py + 可点入口
+  chart-spec 四种 mark）；ECharts=工具图表 SSR 渲染
+  （面6）、uPlot=设置用量岛不变，chart.js 面6落选不装。
+  cdp-use=离线 CDP 协议知识唯一权威（单出口
+  src/common/cdp_protocol.py + 可点入口 cdp-method-check，
+  产品路径永不连浏览器、无 stealth）；Playwright=唯一
+  浏览器引擎、chrome-devtools-mcp=MCP 预置（面4）不变，
+  browser-use 全栈不拿。
+- 删自研 0 行（如实）：两面无手写图表规格表/CDP 方法表
+  余面，单出口早已委托官方包，本批补整套官方真跑证据。
+- 配套同批：NOTICE/oss-registry/SBOM（两家已在册，
+  regen 核对）/守卫 tests/test_chart_cdp_batch13.py/
+  四类队列（两家留1类分工登记）/哈希闭包
+  packaging/ci-chart-cdp-poc-requirements.txt（uv.lock
+  闭包 19 包）/tools-verify 步。缓冲 upcoming 空，
+  批次14 ruff+ty 种子已补（scheduler SEED）。
+- 真跑：tools-verify 终态待回填（SHA/run id 见终态
+  提交）：altair 四 mark 单出口 + 官方 layer/transform
+  规格；cdp-use 离线单出口 + 官方 CDPClient
+  send Browser.getVersion/Page.navigate + register
+  Page.loadEventFired 事件对本地线格式 stub。真 Chrome
+  DevTools 端点 NOT_VERIFIED。
+- 五条件：真装△（CI 哈希闭包待终态）真跑△（POC 面
+  待终态）入口✓ 配套✓ CI△。不销账，送 QG。
