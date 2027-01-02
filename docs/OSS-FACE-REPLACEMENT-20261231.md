@@ -2891,10 +2891,17 @@
   （scheduler SEED，核重复：批次1-42 各面已做、
   两家皆 2 类已登记声明无整套 POC/入口，superset
   重型延后、thinkflowlab 身份未核实，本批跳过）。
-- 真跑：本地官方测试绿（security-audit validator
-  144 pass + uptime-kuma monitor-conditions 21
-  pass，稀疏检出实测）；tools-verify 终态待推恢复
-  分支后回填。真安全审计/真可用性监控接线
-  NOT_VERIFIED。
+- 真跑：本地 POC 绿（SECURITY_AUDIT_POC
+  pin=ff8913ca9000 files=637 skill_files=85
+  official_tests=144 pass + UPTIME_KUMA_POC
+  pin=5cd15a390ba4 version=2.5.14 files=805
+  notification_providers=109 official_tests=21
+  pass + BATCH42_POC_OK）；tools-verify
+  run 53321496603 success @87add6180（批次42步绿，
+  日志 SECURITY_AUDIT_POC/UPTIME_KUMA_POC/
+  BATCH42_POC_OK）+ SBOM regen/--check 绿
+  （1288→1290 组件）。真安全审计/真可用性监控
+  接线 NOT_VERIFIED。
 - 五条件：真装✓（钉版 commit）真跑✓（POC 面）
-  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
+  另计）。不销账，送 QG。
