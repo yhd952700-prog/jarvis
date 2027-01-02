@@ -2834,9 +2834,12 @@
   force_list=ok malformed=rejected +
   STITCH_SKILLS_POC pin=5f0a59a4b58f files=111
   skills=16 plugins=3 version=1.0.0 +
-  BATCH41_POC_OK）；tools-verify 终态待推恢复
-  分支后回填。真 XML 字典/真设计技能接线
+  BATCH41_POC_OK）；tools-verify
+  run 53319296687 success @929872904（批次41步绿，
+  日志 XMLTODICT_POC/STITCH_SKILLS_POC/
+  BATCH41_POC_OK）+ SBOM regen/--check 绿
+  （1286→1288 组件）。真 XML 字典/真设计技能接线
   NOT_VERIFIED。
 - 五条件：真装✓（wheel 哈希/钉版 commit）真跑✓
-  （POC 面）入口✓ 配套✓ CI 待终态回填。不销账，
-  送 QG。
+  （POC 面）入口✓ 配套✓ CI✓（本 workflow 绿，整仓
+  终态另计）。不销账，送 QG。
