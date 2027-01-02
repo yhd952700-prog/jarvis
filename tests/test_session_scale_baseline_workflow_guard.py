@@ -90,6 +90,7 @@ def test_gateway_search_bounded_fetch_pinned():
     assert "session_titles_bulk" in store
     assert "_registered_sessions" in chat
     assert "COUNT(*) OVER()" in store
+    script = SCRIPT.read_text(encoding="utf-8")
     assert "PAGE_ROUNDS = 20" in script
     assert "page_size=200" in script
     assert "WITH RECURSIVE ids(x)" in store
