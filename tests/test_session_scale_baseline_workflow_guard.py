@@ -31,6 +31,8 @@ TRIGGER_PATHS = (
     "src/common/chat_value.py",
     "src/integrations/hermes/session_lifecycle.py",
     "tests/test_session_mount_p95_hardening_guard.py",
+    "src/dual_engine/contract.py",
+    "src/dual_engine/message_pages.py",
     "tests/test_session_search_bounded_fetch.py",
     "pyproject.toml",
     "uv.lock",

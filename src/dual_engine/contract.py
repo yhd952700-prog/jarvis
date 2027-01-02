@@ -151,7 +151,16 @@ class CoreClient:
         spec = self.SPEC
         request = build_request(spec, method, space_id, params)
         try:
-            response = self._transport(request)
+            # Judged-aware transports (database-7cc438cf229b)
+            # receive the already-judged request and must not
+            # re-walk params (201-row history skeleton judged
+            # twice per read); plain transports keep the
+            # re-judging envelope path.
+            if getattr(self._transport,
+                       "_jarvis_judged_transport", False):
+                response = self._transport(request, _judged=True)
+            else:
+                response = self._transport(request)
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
@@ -161,7 +170,8 @@ class CoreClient:
         return unwrap_response(spec, response)
 
 
-def sidecar_transport(spec: CoreContract, sidecar: Any) -> Transport:
+def sidecar_transport(spec: CoreContract, sidecar: Any,
+                      *, _judged: bool = False) -> Transport:
     """Adapt the single sidecar supervisor/client to the envelope:
     IPC ``spec.ipc_method`` with op = core method. A TS refusal is
     mapped back to the envelope; transport failure raises and the
@@ -176,7 +186,13 @@ def sidecar_transport(spec: CoreContract, sidecar: Any) -> Transport:
         space_id = judged_contract_space(request.get("space_id"))
         method = judged_contract_method(
             request.get("method"), spec.methods)
-        params = judged_contract_params(request.get("params"))
+        # _judged only from CoreClient.call's build_request in
+        # this process; params already walked once there. The
+        # envelope shape/method/space still fail closed here.
+        params = request.get("params") if _judged else \
+            judged_contract_params(request.get("params"))
+        if _judged and type(params) is not dict:
+            params = None
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 f"{spec.label} op has no IPC envelope without a Space"
@@ -215,11 +231,13 @@ def sidecar_transport(spec: CoreContract, sidecar: Any) -> Transport:
 
 
 def supervisor_transport(
-    spec: CoreContract, request: dict[str, Any]
+    spec: CoreContract, request: dict[str, Any],
+    *, _judged: bool = False,
 ) -> dict[str, Any]:
     from src.dual_engine.computer import ensure_default_supervisor
 
-    return sidecar_transport(spec, ensure_default_supervisor())(request)
+    return sidecar_transport(
+        spec, ensure_default_supervisor(), _judged=_judged)(request)
 
 
 def make_default_client(

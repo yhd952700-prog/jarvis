@@ -158,3 +158,40 @@ def test_activity_touch_throttled_per_session():
     # one FULL-commit touch per window, not one per read.
     assert stub.registers == 1
     assert stub.touches == 1
+
+
+def test_judged_transport_skips_second_params_walk():
+    from src.dual_engine import message_pages
+    from src.dual_engine.contract import sidecar_transport
+
+    class Sidecar:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, method, params, space_id=None):
+            self.calls.append((method, params, space_id))
+            return {"outcome": {"messages": []}}
+
+    side = Sidecar()
+    spec = message_pages._SPEC
+    request = message_pages.build_request(
+        "load_message_page", "global_legacy",
+        {"rows": [{"seq": 1, "id": None, "role": "user",
+                   "created_at": 1.0}],
+         "thread_id": "s1", "page_size": 50, "before": None,
+         "around_seq": None, "bot_id": None})
+    out = sidecar_transport(spec, side, _judged=True)(request)
+    assert out == {"ok": True, "result": {"messages": []}}
+    assert side.calls[0][1]["payload"] == request["params"]
+    # Unjudged garbage envelope still fails closed with zero
+    # sidecar touch, and a judged flag cannot smuggle a
+    # non-dict params or unknown method past the envelope.
+    for bad in ({"method": "load_message_page",
+                 "space_id": "global_legacy", "params": "nope"},
+                {"method": "bogus", "space_id": "global_legacy",
+                 "params": {}}):
+        with pytest.raises(Exception):
+            sidecar_transport(spec, side, _judged=True)(bad)
+    assert len(side.calls) == 1
+    assert message_pages._supervisor_transport \
+        ._jarvis_judged_transport is True

@@ -115,8 +115,15 @@ def sidecar_transport(sidecar: Any) -> Transport:
     return _sidecar_transport(_SPEC, sidecar)
 
 
-def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
-    return supervisor_transport(_SPEC, request)
+def _supervisor_transport(request: dict[str, Any],
+                          _judged: bool = False) -> dict[str, Any]:
+    return supervisor_transport(_SPEC, request, _judged=_judged)
+
+
+# CoreClient.call may hand this transport its already-judged
+# request (see contract.CoreClient.call); direct callers keep
+# the default re-judging path.
+_supervisor_transport._jarvis_judged_transport = True  # type: ignore[attr-defined]
 
 
 _default_client: MessagePagesClient | None = None
