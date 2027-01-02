@@ -21619,10 +21619,7 @@ paths:
         '200':
           content:
             application/json:
-              schema:
-                additionalProperties: true
-                title: Response Chat History V1 Chat History Get
-                type: object
+              schema: {}
           description: Successful Response
         '422':
           content:
