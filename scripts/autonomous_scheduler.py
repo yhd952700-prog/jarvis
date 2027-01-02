@@ -540,6 +540,27 @@ SEED = [
      "honest, seven-debt not claimed",
      "Audit doc + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database done57 queue empty (mount
+    # warmup second + audit QG pass, run 53314108802):
+    # tantivy_build_ms=251122 cold rebuild is the largest
+    # disclosed cold cost left in session-scale evidence.
+    ("database", "Session tantivy cold-build margin",
+     1, "heavy",
+     "Cold tantivy rebuild 251122ms at 500k rows run "
+     "53314108802 disclosed; root-cause and bounded "
+     "optimisation (incremental/persistence reuse/background "
+     "warmup not blocking first screen), semantics and gate "
+     "unchanged, no rerun-as-fix",
+     "Actions session-scale success + tantivy_build_ms "
+     "evidence with margin, guard same batch, QG pass",
+     "replenish"),
+    ("database", "Database terminal audit refresh after tantivy cold pass",
+     2, "light",
+     "Refresh NOT_VERIFIED terminal audit after tantivy "
+     "cold-build pass; cross-version 0/4 pinned + whole-CI "
+     "owed honest, seven-debt not claimed",
+     "Audit doc + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

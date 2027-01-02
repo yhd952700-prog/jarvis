@@ -282,11 +282,21 @@ def validated_index_doc(doc: Any) -> Dict[str, str]:
     if type(doc) is not dict \
             or any(type(key) is not str for key in doc):
         raise ValueError("index document shape invalid")
-    doc_id = identity_or_none(doc.get("doc_id"), max_len=MAX_DOC_ID)
+    doc_raw = doc.get("doc_id")
+    doc_id = identity_or_none(doc_raw, max_len=MAX_DOC_ID)
     if doc_id is None:
         raise ValueError("doc_id shape invalid")
     group_raw = doc.get("group_id")
     if group_raw is None or (type(group_raw) is str and group_raw == ""):
+        group_id = doc_id
+    elif type(group_raw) is str and group_raw == doc_raw:
+        # Identical spelling, identical judgement: identity
+        # judgement is a pure function of (value, max_len), so
+        # re-judging the same string cannot change the verdict.
+        # Conversation docs carry group_id == doc_id == seq for
+        # every row; the duplicate secret-shaped delegated scan
+        # was half the 500k-doc cold rebuild cost
+        # (tantivy_build_ms=251122, run 53314108802).
         group_id = doc_id
     else:
         group_id = identity_or_none(group_raw, max_len=MAX_DOC_ID)

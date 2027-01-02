@@ -446,6 +446,12 @@ class ConversationStore:
         explicit = db_path is not None
         self._db_path = db_path or _default_db_path()
         self._lock = threading.RLock()
+        # Tantivy ensure single-flight (database-be18809b773f):
+        # cold rebuild/incremental sync serialises here, not on
+        # the store lock, so a minutes-long rebuild snapshot
+        # never blocks session list/append (first screen).
+        self._tantivy_ensure_lock = threading.Lock()
+        self._tantivy_warm_thread: Optional[threading.Thread] = None
         self._conn: Optional[sqlite3.Connection] = None
         # FTS5 能力探测结果：不可用时搜索降级为逐行扫描，并在响应里注明。
         self._fts_available = False
@@ -3230,6 +3236,166 @@ class ConversationStore:
                     pass
                 logger.warning("conversation owner backfill failed: %s", exc)
 
+    def _tantivy_index(self, principal: str) -> ScopedFullTextIndex:
+        from pathlib import Path as _Path
+
+        root = _Path(self._db_path).expanduser().resolve().parent \
+            / "tantivy_conversations"
+        return ScopedFullTextIndex(root, principal)
+
+    def _ensure_tantivy_index(
+        self, principal: str
+    ) -> Tuple[ScopedFullTextIndex, int]:
+        """Bring the owner's tantivy index to the ledger fingerprint.
+
+        Persistence reuse: a matching fingerprint is a no-op
+        (index dir + meta survive restarts). Incremental: only
+        rows past the watermark are appended when the known
+        document count proves nothing was deleted/rewritten.
+        Otherwise a full rebuild from a row snapshot.
+
+        The snapshot is taken under the store lock; the rebuild
+        itself runs under the ensure single-flight lock only
+        (database-be18809b773f), so session list/append -- the
+        first screen -- never wait on a cold rebuild. Rows
+        appended during a rebuild move count/max_seq past the
+        snapshot fingerprint, so the next ensure takes the
+        incremental watermark path; a delete during rebuild
+        breaks the known+new == count proof and forces a fresh
+        rebuild. No ghost hits either way.
+        """
+        assert self._conn is not None
+        index = self._tantivy_index(principal)
+        with self._tantivy_ensure_lock:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS max_seq"
+                    " FROM conversation_turns WHERE owner_principal = ?",
+                    (principal,),
+                ).fetchone()
+                count, max_seq = int(row[0]), int(row[1])
+                # Fingerprint total_len memo (database-90ba6bd17436):
+                # SUM(LENGTH(content)) reads every row body on every
+                # search (500k rows -> seconds). Count+max_seq come
+                # from idx_conv_owner_seq; total_len is recomputed only
+                # when they change. Same-count/max in-place rewrite
+                # within one process lifetime is the accepted narrow
+                # window (append/clear/delete all move count or max).
+                memo = getattr(self, "_tantivy_len_memo", None)
+                if memo is None:
+                    memo = self._tantivy_len_memo = {}
+                cached = memo.get(principal)
+                if cached is not None and cached[0] == count \
+                        and cached[1] == max_seq:
+                    total_len = cached[2]
+                else:
+                    total_len = int(self._conn.execute(
+                        "SELECT COALESCE(SUM(LENGTH(content)), 0)"
+                        " FROM conversation_turns"
+                        " WHERE owner_principal = ?",
+                        (principal,),
+                    ).fetchone()[0])
+                    memo[principal] = (count, max_seq, total_len)
+                fingerprint = fingerprint_of(
+                    [principal, count, max_seq, total_len])
+                if index.fingerprint == fingerprint:
+                    return index, count
+                meta = index.meta
+                watermark = int(meta.get("watermark_seq") or 0)
+                known = int(meta.get("documents") or 0)
+                snapshot = None
+                incremental_rows = None
+                if watermark and 0 < known < count \
+                        and watermark < max_seq:
+                    new_rows = self._conn.execute(
+                        "SELECT seq, content FROM conversation_turns"
+                        " WHERE owner_principal = ? AND seq > ?"
+                        " ORDER BY seq ASC",
+                        (principal, watermark),
+                    ).fetchall()
+                    if known + len(new_rows) == count:
+                        incremental_rows = new_rows
+                if incremental_rows is None:
+                    snapshot = self._conn.execute(
+                        "SELECT seq, content FROM conversation_turns"
+                        " WHERE owner_principal = ? ORDER BY seq ASC",
+                        (principal,),
+                    ).fetchall()
+            # Store lock released: judgement/segment/writer work
+            # below touches only the snapshot, never the shared
+            # connection.
+            if incremental_rows is not None:
+                index.add_documents(
+                    [
+                        {"doc_id": str(int(r[0])),
+                         "group_id": str(int(r[0])),
+                         "title": "", "body": stored_content(r[1])}
+                        for r in incremental_rows
+                    ],
+                    fingerprint,
+                    meta_extra={"watermark_seq": max_seq,
+                                "documents": count},
+                )
+            else:
+                assert snapshot is not None
+                index.rebuild(
+                    (
+                        {"doc_id": str(int(r[0])),
+                         "group_id": str(int(r[0])),
+                         "title": "", "body": stored_content(r[1])}
+                        for r in snapshot
+                    ),
+                    fingerprint,
+                    meta_extra={"watermark_seq": max_seq},
+                )
+            return index, count
+
+    def warm_tantivy_indexes(self, max_owners: int = 32) -> bool:
+        """Background-build tantivy indexes for known owners.
+
+        Single-flight daemon thread, returns immediately: the
+        cold rebuild (tantivy_build_ms=251122 at 500k rows, run
+        53314108802) must not land on the first user search nor
+        block the first screen. Owners are bounded; a library
+        with more owners warms the largest first and the rest
+        still ensure lazily on first search, exactly as before.
+        Failure is logged, never raised into startup.
+        """
+        thread = self._tantivy_warm_thread
+        if thread is not None and thread.is_alive():
+            return False
+
+        def _warm() -> None:
+            try:
+                assert self._conn is not None
+                with self._lock:
+                    owners = [
+                        str(row[0])
+                        for row in self._conn.execute(
+                            "SELECT owner_principal FROM "
+                            "conversation_turns "
+                            "WHERE owner_principal <> '' "
+                            "GROUP BY owner_principal "
+                            "ORDER BY COUNT(*) DESC LIMIT ?",
+                            (max(1, int(max_owners)),),
+                        ).fetchall()
+                    ]
+                for owner in owners:
+                    try:
+                        self._ensure_tantivy_index(owner)
+                    except Exception:  # noqa: BLE001 - warmup only
+                        logger.warning(
+                            "tantivy warmup failed for owner",
+                            exc_info=True)
+            except Exception:  # noqa: BLE001 - warmup only
+                logger.warning("tantivy warmup failed", exc_info=True)
+
+        thread = threading.Thread(
+            target=_warm, name="jarvis-tantivy-warmup", daemon=True)
+        self._tantivy_warm_thread = thread
+        thread.start()
+        return True
+
     def _tantivy_search(
         self, principal: str, text: str, limit: int, offset: int
     ) -> Optional[Dict[str, Any]]:
@@ -3242,149 +3408,77 @@ class ConversationStore:
         seq 降序契约。
         """
         assert self._conn is not None
-        from pathlib import Path as _Path
-
-        root = _Path(self._db_path).expanduser().resolve().parent \
-            / "tantivy_conversations"
-        index = ScopedFullTextIndex(root, principal)
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS max_seq"
-                " FROM conversation_turns WHERE owner_principal = ?",
-                (principal,),
-            ).fetchone()
-            count, max_seq = int(row[0]), int(row[1])
-            # Fingerprint total_len memo (database-90ba6bd17436):
-            # SUM(LENGTH(content)) reads every row body on every
-            # search (500k rows -> seconds). Count+max_seq come
-            # from idx_conv_owner_seq; total_len is recomputed only
-            # when they change. Same-count/max in-place rewrite
-            # within one process lifetime is the accepted narrow
-            # window (append/clear/delete all move count or max).
-            memo = getattr(self, "_tantivy_len_memo", None)
-            if memo is None:
-                memo = self._tantivy_len_memo = {}
-            cached = memo.get(principal)
-            if cached is not None and cached[0] == count \
-                    and cached[1] == max_seq:
-                total_len = cached[2]
-            else:
-                total_len = int(self._conn.execute(
-                    "SELECT COALESCE(SUM(LENGTH(content)), 0)"
-                    " FROM conversation_turns"
-                    " WHERE owner_principal = ?",
-                    (principal,),
-                ).fetchone()[0])
-                memo[principal] = (count, max_seq, total_len)
-            fingerprint = fingerprint_of(
-                [principal, count, max_seq, total_len])
+        try:
+            index, count = self._ensure_tantivy_index(principal)
+            # 会话搜索是子串口径：词间 AND（同 FTS5 降级面），
+            # 不能用知识库的 OR 召回——否则多词查询 total 膨胀
+            # 为任一词的命中并集（CI 53233898245 shard13）。
+            hits, total = index.search(
+                text, limit=offset + limit, require_all_terms=True,
+                max_limit=max(1000, offset + limit))
+        except FullTextUnavailable as exc:
+            logger.warning(
+                "conversation tantivy unavailable, FTS5 fallback: %s", exc)
+            return None
+        seqs = []
+        for doc_id, _score in hits:
             try:
-                if index.fingerprint != fingerprint:
-                    meta = index.meta
-                    watermark = int(meta.get("watermark_seq") or 0)
-                    known = int(meta.get("documents") or 0)
-                    incremental = False
-                    if watermark and 0 < known < count \
-                            and watermark < max_seq:
-                        new_rows = self._conn.execute(
-                            "SELECT seq, content FROM conversation_turns"
-                            " WHERE owner_principal = ? AND seq > ?"
-                            " ORDER BY seq ASC",
-                            (principal, watermark),
-                        ).fetchall()
-                        if known + len(new_rows) == count:
-                            index.add_documents(
-                                [
-                                    {"doc_id": str(int(r[0])),
-                                     "group_id": str(int(r[0])),
-                                     "title": "", "body": stored_content(r[1])}
-                                    for r in new_rows
-                                ],
-                                fingerprint,
-                                meta_extra={"watermark_seq": max_seq,
-                                            "documents": count},
-                            )
-                            incremental = True
-                    if not incremental:
-                        rows = self._conn.execute(
-                            "SELECT seq, content FROM conversation_turns"
-                            " WHERE owner_principal = ? ORDER BY seq ASC",
-                            (principal,),
-                        ).fetchall()
-                        index.rebuild(
-                            (
-                                {"doc_id": str(int(r[0])),
-                                 "group_id": str(int(r[0])),
-                                 "title": "", "body": stored_content(r[1])}
-                                for r in rows
-                            ),
-                            fingerprint,
-                            meta_extra={"watermark_seq": max_seq},
-                        )
-                # 会话搜索是子串口径：词间 AND（同 FTS5 降级面），
-                # 不能用知识库的 OR 召回——否则多词查询 total 膨胀
-                # 为任一词的命中并集（CI 53233898245 shard13）。
-                hits, total = index.search(
-                    text, limit=offset + limit, require_all_terms=True,
-                    max_limit=max(1000, offset + limit))
-            except FullTextUnavailable as exc:
-                logger.warning(
-                    "conversation tantivy unavailable, FTS5 fallback: %s", exc)
-                return None
-            seqs = []
-            for doc_id, _score in hits:
-                try:
-                    seqs.append(int(doc_id))
-                except (TypeError, ValueError):
-                    continue
-            # Deep-offset bound (database-93dee95f89a3): the old
-            # fetch pulled wide rows for every candidate up to
-            # offset+limit (IN list grows with offset, past the
-            # SQLite variable limit at deep pages) then sliced
-            # 20. Order is seq DESC, so sort the int seqs first
-            # and fetch only the page; ghost/missing rows (index
-            # fingerprint should prevent them) backfill from the
-            # next chunk so page shape is unchanged.
-            seqs.sort(reverse=True)
-            page = []
-            cursor = offset
+                seqs.append(int(doc_id))
+            except (TypeError, ValueError):
+                continue
+        # Deep-offset bound (database-93dee95f89a3): the old
+        # fetch pulled wide rows for every candidate up to
+        # offset+limit (IN list grows with offset, past the
+        # SQLite variable limit at deep pages) then sliced
+        # 20. Order is seq DESC, so sort the int seqs first
+        # and fetch only the page; ghost/missing rows (index
+        # fingerprint should prevent them) backfill from the
+        # next chunk so page shape is unchanged.
+        seqs.sort(reverse=True)
+        page = []
+        cursor = offset
+        # Page fetch touches the shared connection: store lock
+        # for this bounded read only, never for the rebuild
+        # above (database-be18809b773f).
+        with self._lock:
             while len(page) < limit and cursor < len(seqs):
                 chunk = seqs[cursor:cursor + (limit - len(page))]
                 cursor += len(chunk)
                 placeholders = ", ".join("?" for _ in chunk)
                 page.extend(self._conn.execute(
-                    "SELECT seq, principal_id, turn, role, content, created_at"
-                    " FROM conversation_turns"
+                    "SELECT seq, principal_id, turn, role, content, "
+                    "created_at FROM conversation_turns"
                     f" WHERE seq IN ({placeholders})"
                     " AND owner_principal = ? ORDER BY seq DESC",
                     [*chunk, principal],
                 ).fetchall())
-            page = page[:limit]
-            results = [
-                {
-                    "session_id": _session_id_from_key(
-                        stored_label(principal_id, 512), principal),
-                    "turn": stored_turn(turn),
-                    "role": stored_role(role),
-                    "snippet": _snippet(content, text),
-                    "created_at": stored_epoch(created_at),
-                }
-                for _seq, principal_id, turn, role, content, created_at in page
-            ]
-            return {
-                "results": results,
-                "count": len(results),
-                "total": int(total),
-                "has_more": offset + len(results) < int(total),
-                "limit": limit,
-                "offset": offset,
-                "mode": "tantivy-bigram",
-                "degraded": False,
-                "ready": True,
-                "indexed": count,
-                "index_total": count,
-                "notice": "",
+        page = page[:limit]
+        results = [
+            {
+                "session_id": _session_id_from_key(
+                    stored_label(principal_id, 512), principal),
+                "turn": stored_turn(turn),
+                "role": stored_role(role),
+                "snippet": _snippet(content, text),
+                "created_at": stored_epoch(created_at),
             }
+            for _seq, principal_id, turn, role, content, created_at in page
+        ]
+        return {
+            "results": results,
+            "count": len(results),
+            "total": int(total),
+            "has_more": offset + len(results) < int(total),
+            "limit": limit,
+            "offset": offset,
+            "mode": "tantivy-bigram",
+            "degraded": False,
+            "ready": True,
+            "indexed": count,
+            "index_total": count,
+            "notice": "",
+        }
+
 
     def search(
         self,

@@ -523,6 +523,18 @@ def warmup() -> Dict[str, float]:
                 store.build_search_index()
             except Exception:  # noqa: BLE001 - 预热失败不影响对话/搜索降级
                 logger.warning("history search index warmup failed", exc_info=True)
+            # Tantivy cold rebuild (database-be18809b773f):
+            # FTS warmup above never built the tantivy index, so
+            # the minutes-long cold rebuild landed synchronously
+            # on the first user search (tantivy_build_ms=251122
+            # at 500k rows, run 53314108802). Start the bounded
+            # single-flight daemon warmup here; it returns
+            # immediately and never blocks the first screen.
+            try:
+                _timings["tantivy_warm_started"] = (
+                    1.0 if store.warm_tantivy_indexes() else 0.0)
+            except Exception:  # noqa: BLE001 - 预热失败不影响对话/搜索降级
+                logger.warning("tantivy warmup start failed", exc_info=True)
     finally:
         _import_thread.join()
     logger.info(
