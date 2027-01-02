@@ -2536,7 +2536,12 @@
   serialize=2 rotation_files=3 exception=caught +
   MERMAID_POC version=13.0.0 flowchart=flowchart-v2
   sequence=sequence svg=1913 invalid=rejected +
-  BATCH36_POC_OK）。Actions 终态待推恢复分支后
-  回填。真日志/真图示接线 NOT_VERIFIED。
-- 五条件：真装/真跑/入口/配套本地齐，CI 待终态。
+  BATCH36_POC_OK）；推恢复分支 70e6a2e72 后
+  tools-verify run 53308514319 success @70e6a2e72，
+  批次36步绿，日志同上三行。守卫直跑 8 passed
+  （本机 pytest OOM 如实）+ SBOM regen/--check 绿
+  （1276→1278 组件）。真日志/真图示接线
+  NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
