@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,23 +35,14 @@ sys.path.insert(0, str(ROOT))
 from src.common.faststream_spec import faststream_spec_check  # noqa: E402
 from src.common.temporal_status import temporal_status  # noqa: E402
 
-
-async def run_temporal() -> int:
-    from importlib.metadata import version
-
+try:
     from temporalio import activity, workflow
-    from temporalio.testing import WorkflowEnvironment
-    from temporalio.worker import Worker
+except ImportError:  # local guard runs without the POC deps
+    activity = workflow = None  # type: ignore[assignment]
 
-    status = temporal_status()
-    assert status["provider"] == "temporal"
-    assert status["licence"] == "MIT"
-    assert status["pinned_version"] == "1.38.0"
-    assert status["bundled"] is False
-    assert status["runs_workflow"] is False
-    assert status["approval_required"] is True
-    assert version("temporalio") == "1.38.0"
-
+if workflow is not None:
+    # temporalio rejects local classes: activity/workflow
+    # definitions must live at module level (run 53251593634).
     @activity.defn
     async def add_ten(value: int) -> int:
         return value + 10
@@ -65,13 +55,15 @@ async def run_temporal() -> int:
 
         @workflow.run
         async def run(self, value: int) -> int:
+            with workflow.unsafe.imports_passed_through():
+                from datetime import timedelta as _td
             total = await workflow.execute_activity(
                 add_ten, value,
-                start_to_close_timeout=timedelta(seconds=10))
+                start_to_close_timeout=_td(seconds=10))
             self.stage = "waiting-approval"
             await workflow.wait_condition(
                 lambda: self.approved,
-                timeout=timedelta(hours=1))
+                timeout=_td(hours=1))
             await asyncio.sleep(24 * 60 * 60)
             self.stage = "done"
             return total * 10
@@ -83,6 +75,22 @@ async def run_temporal() -> int:
         @workflow.query
         def stage_query(self) -> str:
             return self.stage
+
+
+async def run_temporal() -> int:
+    from importlib.metadata import version
+
+    from temporalio.testing import WorkflowEnvironment
+    from temporalio.worker import Worker
+
+    status = temporal_status()
+    assert status["provider"] == "temporal"
+    assert status["licence"] == "MIT"
+    assert status["pinned_version"] == "1.38.0"
+    assert status["bundled"] is False
+    assert status["runs_workflow"] is False
+    assert status["approval_required"] is True
+    assert version("temporalio") == "1.38.0"
 
     async with await WorkflowEnvironment.start_time_skipping() as env:
         async with Worker(env.client, task_queue="batch20-poc",
