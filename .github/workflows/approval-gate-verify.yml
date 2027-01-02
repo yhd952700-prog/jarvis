@@ -1,0 +1,22 @@
+name: approval-gate-verify
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["scripts/owner_approval.py", "tests/test_owner_approval_gate.py", ".github/workflows/approval-gate-verify.yml"]
+permissions:
+  contents: read
+jobs:
+  approval-gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest==9.2.0
+      - run: python -m pytest tests/test_owner_approval_gate.py -q -p no:cacheprovider
+      - name: real entry guard blocks unapproved merge
+        run: |
+          set +e
+          python scripts/owner_approval.py --db /tmp/approvals.db guard merge-main
+          test $? -eq 2

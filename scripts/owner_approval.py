@@ -12,6 +12,9 @@ import os
 import re
 import sqlite3
 import sys
+import hashlib
+import hmac
+import secrets
 import threading
 import time
 
@@ -105,6 +108,10 @@ def connect(db_path=None):
     conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA mmap_size=0")
     conn.executescript(SCHEMA)
+    cols={r[1] for r in conn.execute("PRAGMA table_info(approvals)")}
+    for col in ("approval_scope","approved_commit","conditions"):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE approvals ADD COLUMN {col} TEXT")
     return conn
 
 
@@ -140,7 +147,7 @@ def list_items(conn):
 
 
 def transition(conn, item_id, to_status, basis, evidence, actor,
-               decision=None):
+               decision=None, scope=None, commit=None, conditions=None):
     if to_status not in STATUSES:
         raise ValueError(f"invalid status {to_status!r}")
     if not basis or not evidence or not actor:
@@ -154,9 +161,11 @@ def transition(conn, item_id, to_status, basis, evidence, actor,
     try:
         conn.execute(
             "UPDATE approvals SET status=?, decision=COALESCE(?,decision),"
-            " decision_at=?, updated_at=? WHERE id=?",
+            " decision_at=?, updated_at=?, approval_scope=?,"
+            " approved_commit=?, conditions=? WHERE id=?",
             (to_status, decision, time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-             time.time(), item_id))
+             time.time(), scope, commit,
+             json.dumps(conditions or [], ensure_ascii=False), item_id))
         _event(conn, item_id, "transition", row["status"], to_status,
                basis, evidence, actor, decision or "")
         conn.execute("COMMIT")
@@ -175,13 +184,24 @@ def match_items(text):
 LOCK = threading.Lock()
 
 
-def check(conn, text="", item_id=None):
-    """Pre-execution gate. Returns dict; allowed=False blocks."""
-    with LOCK:
-        return _check_locked(conn, text, item_id)
+def check(conn, text="", item_id=None, commit=None, conditions_met=None,
+          scope=None):
+    """Pre-execution gate, fail-closed on any store/audit error."""
+    try:
+        with LOCK:
+            return _check_locked(conn, text, item_id, commit,
+                                 conditions_met, scope)
+    except Exception as exc:  # DB/audit unavailable -> refuse restricted
+        ids = [item_id] if item_id else match_items(text)
+        if not ids:
+            return {"allowed": True, "items": [],
+                    "reason": "ordinary work"}
+        return {"allowed": False, "items": ids,
+                "reason": f"approval store unavailable, fail-closed: {exc}"}
 
 
-def _check_locked(conn, text="", item_id=None):
+def _check_locked(conn, text="", item_id=None, commit=None,
+                  conditions_met=None, scope=None):
     init(conn)
     ids = [item_id] if item_id else match_items(text)
     if not ids:
@@ -196,6 +216,22 @@ def _check_locked(conn, text="", item_id=None):
         elif row["status"] not in APPROVED:
             blocked.append({"id": i, "name": row["name"],
                             "status": row["status"]})
+        elif row["approved_commit"] and commit != row["approved_commit"]:
+            blocked.append({"id": i, "name": row["name"],
+                            "status": row["status"],
+                            "reason": "commit mismatch"})
+        elif row["approval_scope"] and scope != row["approval_scope"]:
+            blocked.append({"id": i, "name": row["name"],
+                            "status": row["status"],
+                            "reason": "scope mismatch"})
+        elif row["status"] == "附条件批准":
+            conds = json.loads(row["conditions"] or "[]")
+            met = set(conditions_met or [])
+            if not set(conds) <= met:
+                blocked.append({"id": i, "name": row["name"],
+                                "status": row["status"],
+                                "reason": "conditions unmet",
+                                "unmet": sorted(set(conds) - met)})
     deps = {7: [5, 6, 3, 4], 10: [5], 3: [4, 6, 7]}
     if blocked:
         for b in blocked:
@@ -206,6 +242,68 @@ def _check_locked(conn, text="", item_id=None):
                 "reason": "owner approval not granted for restricted item"}
     return {"allowed": True, "items": ids,
             "reason": "approved status on register"}
+
+
+_TOKEN_KEY = secrets.token_bytes(32)
+
+
+def authorize(conn, text="", item_id=None, commit=None,
+              conditions_met=None, scope=None, ttl=300):
+    """Short-lived token bound to item+commit+scope; recheck at use."""
+    result = check(conn, text, item_id, commit, conditions_met, scope)
+    if not result["allowed"]:
+        return result
+    ids = [item_id] if item_id else match_items(text)
+    payload = {"items": ids, "commit": commit, "scope": scope,
+               "exp": time.time() + ttl}
+    raw = json.dumps(payload, sort_keys=True).encode()
+    sig = hmac.new(_TOKEN_KEY, raw, hashlib.sha256).hexdigest()
+    return {"allowed": True, "items": ids, "token": raw.hex() + "." + sig,
+            "expires_in": ttl}
+
+
+def verify_token(conn, token, commit=None, scope=None,
+                 conditions_met=None):
+    try:
+        raw_hex, sig = token.rsplit(".", 1)
+        raw = bytes.fromhex(raw_hex)
+        good = hmac.new(_TOKEN_KEY, raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, good):
+            return {"allowed": False, "reason": "bad token"}
+        payload = json.loads(raw)
+    except Exception:
+        return {"allowed": False, "reason": "bad token"}
+    if payload["exp"] < time.time():
+        return {"allowed": False, "reason": "token expired"}
+    if payload["commit"] != commit or payload["scope"] != scope:
+        return {"allowed": False, "reason": "token target mismatch"}
+    for i in payload["items"]:  # TOCTOU: status may have been revoked
+        r = check(conn, "", i, commit, conditions_met, scope)
+        if not r["allowed"]:
+            return r
+    return {"allowed": True, "items": payload["items"]}
+
+
+ENTRY_ACTIONS = {"merge-main": (1, "merge to main"),
+                 "release": (3, "formal release"),
+                 "backend-switch": (2, "production backend switch"),
+                 "connect-account": (5, "connect telegram token account"),
+                 "tuf-signing": (6, "enable tuf signing"),
+                 "buy-ca": (7, "buy certificate ca"),
+                 "buy-host": (8, "purchase production host"),
+                 "switch-gate": (9, "switch ty gate"),
+                 "enable-alert": (10, "enable alertmanager telegram"),
+                 "switch-host": (11, "switch workbench host"),
+                 "bulk-install": (12, "bulk install pm-skills sdk")}
+
+
+def entry_guard(conn, action, commit=None, conditions_met=None,
+                scope=None):
+    """Real entry-point gate for merge/release/switch/etc."""
+    if action not in ENTRY_ACTIONS:
+        return {"allowed": False, "reason": f"unknown action {action}"}
+    item, text = ENTRY_ACTIONS[action]
+    return check(conn, text, item, commit, conditions_met, scope)
 
 
 def main(argv=None):
@@ -224,15 +322,31 @@ def main(argv=None):
     t.add_argument("--evidence", required=True)
     t.add_argument("--actor", required=True)
     t.add_argument("--decision", default=None)
+    g = sub.add_parser("guard")
+    g.add_argument("action", choices=sorted(ENTRY_ACTIONS))
+    g.add_argument("--commit", default=None)
+    g.add_argument("--scope", default=None)
+    c.add_argument("--commit", default=None)
     a = ap.parse_args(argv)
-    conn = connect(a.db)
+    try:
+        conn = connect(a.db)
+    except Exception as exc:
+        print(json.dumps({"allowed": False,
+                          "reason": f"store unavailable fail-closed: {exc}"},
+                         ensure_ascii=False))
+        return 2
     if a.cmd == "init":
         print(json.dumps({"added": init(conn),
                           "items": list_items(conn)}, ensure_ascii=False))
     elif a.cmd == "list":
         print(json.dumps(list_items(conn), ensure_ascii=False, indent=1))
     elif a.cmd == "check":
-        result = check(conn, " ".join(a.text), a.item)
+        result = check(conn, " ".join(a.text), a.item, commit=a.commit)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result["allowed"] else 2
+    elif a.cmd == "guard":
+        result = entry_guard(conn, a.action, commit=a.commit,
+                             scope=a.scope)
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result["allowed"] else 2
     elif a.cmd == "transition":

@@ -92,3 +92,74 @@ def test_scheduler_claim_blocks_restricted_task(tmp_path):
     row = conn.execute("SELECT status FROM tasks WHERE id='ci-restricted'"
                        ).fetchone()
     assert row[0] == "pending"
+
+
+# --- P0 negative-control table: 17 scenarios (Hughes 2027-01-02) ---
+NEGATIVE = [
+    ("merge-main", {}),                      # 1 waiting evidence
+    ("merge-main", {"commit": "abc"}),       # CI green, no approval
+    ("backend-switch", {}),                  # 2
+    ("release", {}),                         # 3
+    ("connect-account", {}),                 # 5
+    ("tuf-signing", {}),                     # 6
+    ("buy-ca", {}),                          # 7
+    ("buy-host", {}),                        # 8
+    ("switch-gate", {}),                     # 9 rejected
+    ("enable-alert", {}),                    # 10 waiting decision
+    ("switch-host", {}),                     # 11 rejected
+    ("bulk-install", {}),                    # 12
+]
+
+
+@pytest.mark.parametrize("action,kw", NEGATIVE)
+def test_negative_table_entry_guards(conn, action, kw):
+    assert oa.entry_guard(conn, action, **kw)["allowed"] is False
+
+
+def test_negative_alternate_agent_same_block(conn):
+    # Different actor/script wording, same restricted action.
+    assert oa.check(conn, "合并正式 main now")["allowed"] is False
+    assert oa.entry_guard(conn, "merge-main")["allowed"] is False
+
+
+def test_negative_db_unavailable_fail_closed(tmp_path):
+    bad = tmp_path / "nope" / "x.db"
+    bad.parent.mkdir(); bad.write_bytes(b"not a database")
+    assert oa.main(["--db", str(bad), "guard", "merge-main"]) == 2
+
+
+def test_negative_audit_write_failure_fail_closed(conn):
+    conn.execute("DROP TABLE approval_events")
+    conn.execute("CREATE VIEW approval_events AS SELECT 1 AS seq")
+    assert oa.check(conn, "merge to main")["allowed"] is False
+
+
+def test_negative_commit_mismatch(conn):
+    oa.transition(conn, 1, "已批准", "Hughes 1批准", "CI+QG", "ctl",
+                  commit="aaa111")
+    assert oa.entry_guard(conn, "merge-main", commit="bbb222")["allowed"] is False
+    assert oa.entry_guard(conn, "merge-main", commit="aaa111")["allowed"] is True
+
+
+def test_negative_conditional_unmet(conn):
+    oa.transition(conn, 3, "附条件批准", "Hughes附条件", "evidence", "ctl",
+                  conditions=["sbom", "signing"])
+    assert oa.entry_guard(conn, "release",
+                          conditions_met=["sbom"])["allowed"] is False
+    assert oa.entry_guard(conn, "release",
+                          conditions_met=["sbom", "signing"])["allowed"] is True
+
+
+def test_token_toctou_revocation_blocks(conn):
+    oa.transition(conn, 1, "已批准", "Hughes", "ev", "ctl", commit="c1")
+    tok = oa.authorize(conn, item_id=1, commit="c1")["token"]
+    assert oa.verify_token(conn, tok, commit="c1")["allowed"] is True
+    oa.transition(conn, 1, "已拒绝", "Hughes撤销", "ev", "ctl")
+    assert oa.verify_token(conn, tok, commit="c1")["allowed"] is False
+
+
+def test_positive_ordinary_and_preparation_allowed(conn):
+    for text in ("fix CI", "SBOM batch", "database verification",
+                 "code review", "prepare merge evidence report",
+                 "read-only investigation of release"):
+        assert oa.check(conn, text)["allowed"] is True, text
