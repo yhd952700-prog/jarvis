@@ -415,7 +415,7 @@ def run(args: argparse.Namespace) -> int:
         first_screen()
         report["mount_warmup_ms"] = round(
             (time.perf_counter() - _warm) * 1000, 1)
-        mount = _timed(first_screen, rounds=10)
+        mount = _timed(first_screen, rounds=20)
 
         def row(name: str, measured: Dict[str, Any], note: str) -> None:
             report["rows"].append(
