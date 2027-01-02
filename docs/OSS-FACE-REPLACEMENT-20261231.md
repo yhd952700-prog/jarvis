@@ -2127,3 +2127,45 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 聊天界面/会议日志面分工（2027-01-02，SBOM赢家批次30，不销账）
+- 许可证先行逐家核原文：assistant-ui MIT
+  （assistant-ui/assistant-ui npm tarball LICENSE 逐字
+  Copyright (c) 2026 AgentbaseAI Inc.；@assistant-ui/react
+  0.16.4 sha512 完整性钉版，Assistant Cloud 托管持久化
+  不拿）、anarlog MIT 社区层（fastrepl/anarlog LICENSE
+  逐字 Copyright (c) 2023-present Fastrepl, Inc.；
+  LICENSING.md 路径边界先核，enterprise/** 商业许可
+  绝不拿不随包不运行；desktop_v2.0.22 官方 linux
+  x86_64 deb sha256 3ee7dff6 钉版）。两家皆四类队列
+  2 类。
+- 分工裁定防第二权威：assistant-ui 整套官方真跑证明
+  （useLocalRuntime 本地 ChatModelAdapter、Thread/
+  Message/Composer 原语 jsdom 真渲染、runtime append
+  驱动 adapter run、ExportedMessageRepository 往返）
+  后钉版预置单出口 assistant_ui_status + 可点入口
+  assistant-ui-check 状态-only，定版工作台留唯一随包
+  界面权威、chat_value 留唯一消息分支判定权威，不加
+  frontend 依赖、src 零 assistant-ui import；anarlog
+  整套官方真跑证明（官方 deb 内 anarlog-cli version/
+  help/auth status/meetings capabilities、空 base
+  doctor fail-closed、MCP initialize + tools/list）后
+  单出口 anarlog_status + 入口 anarlog-check，
+  note_value 留唯一会议捕获判定权威、Jarvis 笔记留
+  随包笔记权威，不作第二会议/笔记权威。真接线/真
+  捕获/真转写 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写聊天原语/会议捕获余面
+  可删，本批只补两家整套真跑证明与单出口/入口、
+  SBOM 缺口（两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（assistant-ui+anarlog
+  批次30 登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check，1264→1266 组件）/守卫
+  tests/test_assistant_ui_anarlog_batch30.py/四类队列
+  （assistant-ui/anarlog 留2类分工登记）/tools-verify
+  步（npm sha512 + deb sha256 钉版）。缓冲 upcoming
+  空，批次31 astryx+caddy 种子已补（scheduler SEED，
+  核重复：批次1-30 各面已做、两家皆 2 类无登记/入口，
+  argon2-cffi/astral 已登记声明跳过）。
+- 真跑：tools-verify dispatch 待终态回填。
+- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+  不销账，送 QG。

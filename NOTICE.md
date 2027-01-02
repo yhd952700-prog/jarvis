@@ -957,6 +957,28 @@ winner batch 29 division: proven whole in Actions POC
 event_value stays sole event judgement authority,
 queue class 2, not repaid QG owed.
 
+assistant-ui (assistant-ui/assistant-ui, MIT verbatim npm
+tarball LICENSE, Copyright (c) 2026 AgentbaseAI Inc.):
+pinned chat-ui preset @assistant-ui/react 0.16.4, status
+entry assistant-ui-check only; not bundled, src zero
+import, Assistant Cloud not taken. SBOM winner batch 30
+division: proven whole in Actions POC (useLocalRuntime,
+Thread/Message/Composer primitives, append run, message
+repository roundtrip), locked workbench stays sole
+shipped UI authority, chat_value stays sole branch
+judgement authority, queue class 2, not repaid QG owed.
+
+anarlog (fastrepl/anarlog, MIT verbatim LICENSE,
+Copyright (c) 2023-present Fastrepl, Inc., community
+layer only; enterprise/** commercially licensed per
+LICENSING.md, never taken): pinned meeting preset
+desktop_v2.0.22, status entry anarlog-check only; not
+bundled. SBOM winner batch 30 division: proven whole in
+Actions POC (official CLI version/help/auth/capabilities,
+doctor fail-closed, MCP tools/list), note_value stays
+sole meeting-capture judgement authority, queue class 2,
+not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

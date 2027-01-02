@@ -290,6 +290,14 @@ _CATALOG = [
      "MIT，只查状态不导入不发事件，"
      "event_value 仍是唯一事件判定权威）", "ag-ui",
      "MIT"),
+    ("assistant-ui-check", "聊天界面原语预置状态（assistant-ui "
+     "钉版预置、MIT，只查状态不导入不渲染，"
+     "定版工作台仍是唯一界面权威）", "assistant-ui",
+     "MIT"),
+    ("anarlog-check", "会议笔记预置状态（anarlog 钉版预置、"
+     "MIT 社区层 enterprise 排除，只查状态不运行不录音，"
+     "note_value 仍是唯一会议捕获判定权威）", "anarlog",
+     "MIT"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -955,6 +963,8 @@ _EXAMPLES: Dict[str, Any] = {
     "aiofiles-check": ("输入 status 查 aiofiles 异步文件预置状态", "status", {}),
     "a2ui-check": ("输入 status 查 a2ui 界面协议预置状态", "status", {}),
     "ag-ui-check": ("输入 status 查 ag-ui 事件协议预置状态", "status", {}),
+    "assistant-ui-check": ("输入 status 查 assistant-ui 聊天原语预置状态", "status", {}),
+    "anarlog-check": ("输入 status 查 anarlog 会议笔记预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3586,6 +3596,28 @@ def _run_ag_ui_check(text: str,
     return ag_ui_status()
 
 
+def _run_assistant_ui_check(text: str,
+                            options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.assistant_ui_status import assistant_ui_status
+
+    if options:
+        raise _bad("assistant-ui-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("assistant-ui-check text must be: status")
+    return assistant_ui_status()
+
+
+def _run_anarlog_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.anarlog_status import anarlog_status
+
+    if options:
+        raise _bad("anarlog-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("anarlog-check text must be: status")
+    return anarlog_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5691,6 +5723,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "aiofiles-check": _run_aiofiles_check,
     "a2ui-check": _run_a2ui_check,
     "ag-ui-check": _run_ag_ui_check,
+    "assistant-ui-check": _run_assistant_ui_check,
+    "anarlog-check": _run_anarlog_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

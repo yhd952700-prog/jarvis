@@ -6294,6 +6294,20 @@ non_python_components:
     shipped: false
     source: https://github.com/ag-ui-protocol/ag-ui
     evidence: ag-ui-protocol/ag-ui MIT read 2027-01-02 (wheel LICENSE verbatim Copyright (c) 2025 Tawkit Inc. and Markus Ecker); pin ag-ui-protocol 1.0.1 hash-pinned closure packaging/ci-agent-ui-poc-requirements.txt; pinned preset single exit src/common/ag_ui_status.py, status entry ag-ui-check only, src zero ag_ui import, not bundled. 2027-01-02 SBOM winner batch 29 division - proven whole in Actions POC (typed run/text/tool/state events, official EventEncoder SSE, bad event ValidationError fail-closed, protocol 1.0), event_value stays sole shipped event judgement authority and locked workbench stays sole UI authority, queue class 2, real wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: assistant-ui
+    version: 0.16.4
+    license: MIT
+    category: chat-ui
+    shipped: false
+    source: https://github.com/assistant-ui/assistant-ui
+    evidence: assistant-ui/assistant-ui MIT read 2027-01-02 (npm tarball LICENSE verbatim Copyright (c) 2026 AgentbaseAI Inc.); pin @assistant-ui/react 0.16.4 sha512 integrity pinned in scripts/assistant_ui_anarlog_poc.py, Assistant Cloud optional hosted persistence not taken; pinned preset single exit src/common/assistant_ui_status.py, status entry assistant-ui-check only, not a frontend dependency, src zero assistant-ui import, not bundled. 2027-01-02 SBOM winner batch 30 division - proven whole in Actions POC (useLocalRuntime local ChatModelAdapter, Thread/Message/Composer primitives rendered in jsdom, runtime append run, ExportedMessageRepository roundtrip), locked workbench stays sole shipped UI authority and chat_value.judged_message_branch stays sole message-branch judgement authority, queue class 2, real wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: anarlog
+    version: 2.0.22
+    license: MIT
+    category: meeting-notes
+    shipped: false
+    source: https://github.com/fastrepl/anarlog
+    evidence: fastrepl/anarlog MIT read 2027-01-02 (LICENSE verbatim Copyright (c) 2023-present Fastrepl, Inc. community layer; LICENSING.md path boundary - enterprise/** commercially licensed, never taken bundled or run); pin desktop_v2.0.22 official linux x86_64 deb sha256 3ee7dff655e8bfa3f5dc74b0e7e23c71ebfbf1172de13c79116e33f972591e2b in scripts/assistant_ui_anarlog_poc.py; pinned preset single exit src/common/anarlog_status.py, status entry anarlog-check only, not bundled. 2027-01-02 SBOM winner batch 30 division - proven whole in Actions POC (bundled anarlog-cli version/help/auth status/meetings capabilities, doctor empty base fail-closed, MCP initialize + tools/list), note_value.judged_meeting_capture stays sole meeting-capture judgement authority, queue class 2, real capture/transcription NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

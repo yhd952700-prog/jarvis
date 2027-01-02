@@ -71,6 +71,8 @@ EXPECTED = {
     "aiofiles": ("25.1.0", "excluded"),
     "a2ui": ("0.10.0", "excluded"),
     "ag-ui": ("1.0.1", "excluded"),
+    "assistant-ui": ("0.16.4", "excluded"),
+    "anarlog": ("2.0.22", "excluded"),
 }
 
 

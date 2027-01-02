@@ -932,6 +932,28 @@ OSS_FACE_COMPONENTS = (
      "authority, not bundled",
      "https://github.com/ag-ui-protocol/ag-ui",
      "agent-ui", "excluded"),
+    ("assistant-ui", "0.16.4", "MIT",
+     "pkg:npm/%40assistant-ui/react@0.16.4",
+     "OSS chat-ui/log batch 30 assistant-ui preset proven "
+     "whole in Actions POC (useLocalRuntime, Thread/Message/"
+     "Composer primitives, append run, repository roundtrip, "
+     "single exit assistant_ui_status, assistant-ui-check "
+     "entry); queue class-2 preset only, locked workbench "
+     "sole shipped UI authority, Assistant Cloud not taken, "
+     "not bundled",
+     "https://github.com/assistant-ui/assistant-ui",
+     "chat-ui", "excluded"),
+    ("anarlog", "2.0.22", "MIT",
+     "pkg:github/fastrepl/anarlog@desktop_v2.0.22",
+     "OSS chat-ui/log batch 30 anarlog preset proven whole "
+     "in Actions POC (official CLI version/help/auth/"
+     "capabilities, doctor fail-closed, MCP tools/list, "
+     "single exit anarlog_status, anarlog-check entry); "
+     "queue class-2 preset only, note_value sole meeting-"
+     "capture judgement authority, enterprise/** commercial "
+     "excluded, not bundled",
+     "https://github.com/fastrepl/anarlog",
+     "meeting-notes", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

@@ -645,6 +645,18 @@ SEED = [
      "assistant-ui + anarlog whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch30 claimed, buffer
+    # upcoming empty: next 714 class-2 faces astryx + caddy
+    # (both class-2, no registry/status entry yet, division
+    # vs workbench sole UI / shipped server authority to
+    # prove; duplicate-checked: batches 1-30 faces done,
+    # assistant-ui/anarlog class-2 batch30 -- neither
+    # reseeded; argon2-cffi/astral already registered
+    # declared, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 31: design-system/server faces", 2, "heavy",
+     "astryx + caddy whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

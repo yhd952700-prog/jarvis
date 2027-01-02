@@ -1351,6 +1351,34 @@
       "version": "6.4.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/fastrepl/anarlog@desktop_v2.0.22",
+      "name": "anarlog",
+      "version": "2.0.22",
+      "description": "OSS chat-ui/log batch 30 anarlog preset proven whole in Actions POC (official CLI version/help/auth/capabilities, doctor fail-closed, MCP tools/list, single exit anarlog_status, anarlog-check entry); queue class-2 preset only, note_value sole meeting-capture judgement authority, enterprise/** commercial excluded, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/fastrepl/anarlog@desktop_v2.0.22",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fastrepl/anarlog"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L227",
       "description": "requirements line 227: annotated-doc==0.0.7",
       "externalReferences": [
@@ -1601,6 +1629,34 @@
       "purl": "pkg:pypi/asgiref@3.13.0",
       "type": "library",
       "version": "3.13.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40assistant-ui/react@0.16.4",
+      "name": "assistant-ui",
+      "version": "0.16.4",
+      "description": "OSS chat-ui/log batch 30 assistant-ui preset proven whole in Actions POC (useLocalRuntime, Thread/Message/Composer primitives, append run, repository roundtrip, single exit assistant_ui_status, assistant-ui-check entry); queue class-2 preset only, locked workbench sole shipped UI authority, Assistant Cloud not taken, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40assistant-ui/react@0.16.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/assistant-ui/assistant-ui"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L371",
