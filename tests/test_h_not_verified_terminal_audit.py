@@ -17,8 +17,13 @@ database-371b78258d88 refreshed it after the chat step
 double-low QG pass (run 53311418224, chat_step 352.0ms,
 list_warmup 492.9ms); database-5e6d062809e6 refreshed it
 after the mount warmup second QG pass (run 53314108802,
-mount_warmup 1369.8ms, runner uniformly slower disclosed),
-and this guard pins all refreshes' markers.
+mount_warmup 1369.8ms, runner uniformly slower disclosed);
+QG rework of the 4d1ef93b0 refresh corrected the cross-version
+tag evidence throughout: 3 legacy tags, none is a 0.1.0
+archive (workbench-visual-baseline-20261219, v0.4.6-recovered,
+pre-zeroaccount-retire-20261217, all 2026-12-31), cross-version
+still PINNED NOT_VERIFIED 0/4; this guard pins all refreshes'
+markers and forbids the old false tag-count wording.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
 cross-version face is claimed verified while its archive is still
@@ -27,6 +32,7 @@ successful ci.yml run id in the audit doc.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,6 +108,12 @@ REQUIRED = (
     ("1167.4", "mount_warmup"),
     ("53314051193", "queued"),
     ("database-4414b21df1d4", "closed VERIFIED"),
+    # QG rework: corrected tag evidence, 0/4 PINNED unchanged
+    ("3 legacy tags, none is a 0.1.0 archive", "PINNED NOT_VERIFIED"),
+    ("workbench-visual-baseline-20261219", "2026-12-31"),
+    ("v0.4.6-recovered", "2026-12-31"),
+    ("pre-zeroaccount-retire-20261217", "2026-12-31"),
+    ("QG rework of refresh at `4d1ef93b0`", "0/4"),
 )
 
 
@@ -194,6 +206,24 @@ def test_refresh_no_fake_green():
     assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+
+
+def test_no_false_tag_count_wording():
+    # Anti-regression (QG rework): the audit once claimed the
+    # remote had no tags at all, yet 3 legacy tags exist and
+    # none of them is a 0.1.0 archive. That false wording must
+    # never return, in either the refresh headers or item 1.
+    text = _text()
+    assert not re.search(r"remote " r"tags\s+0\b", text), \
+        "false tag-count wording returned to audit doc"
+    assert not re.search(r"ls-remote --" r"tags[^\n]*empty", text), \
+        "false ls-remote tag wording returned to audit doc"
+    for tag in ("workbench-visual-baseline-20261219",
+                "v0.4.6-recovered",
+                "pre-zeroaccount-retire-20261217"):
+        assert tag in text, f"legacy tag dropped: {tag}"
+    assert text.count("3 legacy tags, none is a 0.1.0 archive") >= 10
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
 
 
 def test_uncovered_scripts_still_exist():

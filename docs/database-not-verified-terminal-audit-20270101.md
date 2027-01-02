@@ -1,5 +1,13 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Correction 2027-01-02 PST (QG rework of refresh at `4d1ef93b0`):
+the cross-version evidence wording is corrected throughout this
+doc -- 3 legacy tags (`workbench-visual-baseline-20261219`,
+`v0.4.6-recovered`, `pre-zeroaccount-retire-20261217`, all
+2026-12-31), none is a 0.1.0 archive and none provides the
+0.1.0 dist archive; cross-version stays PINNED NOT_VERIFIED
+0/4, unlock conditions unchanged, no archive invented.
+
 Terminal audit refresh 2027-01-02 PST (database-5e6d062809e6) at
 recovery-branch HEAD `ea485ee09` (= github
 `recovery/ci-root-cause-20261231` tip, verified by ls-remote).
@@ -18,7 +26,9 @@ mount p95 all rose in the same run (352.0 -> 449.4ms,
 uniformly slower, so no mount improvement is claimed from
 this run alone; the margin under the gate held and no cost
 was moved. Cross-version stays PINNED NOT_VERIFIED 0/4
-(item 1, re-verified: no `dist/`, remote tags 0, GitHub
+(item 1, re-verified: no `dist/`,
+3 legacy tags, none is a 0.1.0 archive,
+GitHub
 Releases 0, workflow NOT-covered pin present); whole-CI
 terminal still OWED-BY-CI-WATCH (item 3, latest ci.yml
 queued `53314051193`, prior `53312100249` cancelled,
@@ -37,8 +47,9 @@ was 2160.3ms run `53309114087`, list_continuation=bg,
 slow_count=0, check_fail_count=0, steady list p95 73.0ms,
 mount concurrency p95 971.0ms); no disclosed cold step now
 sits above the steady margins. Cross-version stays PINNED
-NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`, remote tags
-0, GitHub Releases 0, workflow NOT-covered pin present);
+NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`,
+3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0, workflow NOT-covered pin present);
 whole-CI terminal still OWED-BY-CI-WATCH (item 3, latest
 ci.yml queued `53312100249`, prior `53301436266` cancelled,
 latest non-cancelled terminal failure `53218272052`). No new
@@ -97,7 +108,8 @@ seeded as pending database-8f41da3e0bf1 (session chat step
 cold margin investigation), not a verified claim and not a
 gate breach (warmup is not a steady p95 face). Cross-version
 stays PINNED NOT_VERIFIED 0/4 (item 1, re-verified: no
-`dist/`, remote tags 0, GitHub Releases 0, workflow
+`dist/`, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0, workflow
 NOT-covered pin present); whole-CI terminal still
 OWED-BY-CI-WATCH (item 3, refreshed run ids). No new
 NOT_VERIFIED debt was opened by the mount warmup work.
@@ -116,8 +128,9 @@ and chat warmup step 2719.6ms are seeded as pending
 database-3ad5ed52bcf7 (session mount warmup cold margin
 investigation), not a verified claim and not a gate breach
 (warmup is not a steady p95 face). Cross-version stays PINNED
-NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`, remote tags
-0, GitHub Releases 0, workflow NOT-covered pin present);
+NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`,
+3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0, workflow NOT-covered pin present);
 whole-CI terminal still OWED-BY-CI-WATCH (item 3, refreshed run
 ids). No new NOT_VERIFIED debt was opened by the cold warmup
 work. Seven-debt repayment is not claimed.
@@ -134,8 +147,9 @@ cold list_warmup 2291.2ms in that run is disclosed, seeded as
 pending database-93f7294584b1 (session cold warmup margin
 investigation), not a verified claim and not a gate breach
 (warmup is not a steady p95 face). Cross-version stays PINNED
-NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`, remote tags
-0, GitHub Releases 0, workflow NOT-covered pin present);
+NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`,
+3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0, workflow NOT-covered pin present);
 whole-CI terminal still OWED-BY-CI-WATCH (item 3, refreshed run
 ids). No new NOT_VERIFIED debt was opened by the mount work.
 Seven-debt repayment is not claimed.
@@ -151,7 +165,9 @@ refresh (item 2b: index deep p95 239.5ms, single-char degrade
 run is again the thinnest margin vs the 2000ms gate, seeded as
 pending database-a05b79bc5eea (mount third pass), not a verified
 claim. Cross-version stays PINNED NOT_VERIFIED 0/4 (item 1,
-re-verified: no `dist/`, remote tags 0, GitHub Releases 0,
+re-verified: no `dist/`,
+3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0,
 workflow NOT-covered pin present); whole-CI terminal still
 OWED-BY-CI-WATCH (item 3, refreshed run ids). No new
 NOT_VERIFIED debt was opened by the deep-pagination work.
@@ -166,7 +182,9 @@ Since the previous refresh: single-char degrade
 (database-530a717b55e5) closed VERIFIED, each QG-passed with
 Actions evidence re-verified via gh at this refresh (item 2b);
 cross-version stays PINNED NOT_VERIFIED 0/4 (item 1, re-verified:
-no `dist/`, remote tags 0, GitHub Releases 0, workflow NOT-covered
+no `dist/`,
+3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0, workflow NOT-covered
 pin present); whole-CI terminal still OWED-BY-CI-WATCH (item 3,
 refreshed run ids). No new NOT_VERIFIED debt was opened by the
 margin work; seeded next task database-724eb762db06 (search index
@@ -200,9 +218,10 @@ its disposition marker disappears from this file.
 - Item: `scripts/acceptance/backup_cross_version_e2e.py` needs the
   real 0.1.0 dist archive
   `dist/installer/_archive/20261107-mixed-0.1.0-and-0.1.1/jarvis-0.1.0.zip`.
-- Re-checked this audit: no `dist/` in tree, tags only
+- Re-checked this audit: no `dist/` in tree, 3 legacy tags only
   `pre-zeroaccount-retire-20261217`, `v0.4.6-recovered`,
-  `workbench-visual-baseline-20261219`, GitHub Releases empty.
+  `workbench-visual-baseline-20261219` (all 2026-12-31),
+  none is a 0.1.0 archive, GitHub Releases empty.
   Second blocker unchanged: stage-1 `seed()` contract is stale
   (real 0.1.0 gateway has register/login, no local-session).
 - Unlock conditions (all four, from
@@ -217,56 +236,57 @@ its disposition marker disappears from this file.
   partial re-attach fails).
 - Unlock recheck 2027-01-02 (database-5cfe6e0de1a1, commit
   `9a2b6b136`, QG PASS): 0/4 conditions met — archive absent
-  locally and in git history, remote tags 0 + GitHub Releases 0
-  for 0.1.0, stage-1 seed contract still stale at both ends,
+  locally and in git history, 3 legacy tags, none is a 0.1.0 archive, +
+  GitHub Releases 0 for 0.1.0, stage-1 seed contract still
+  stale at both ends,
   workflow still unwired (NOT covered only), pin present; script
   true-run fails closed rc=1. Re-verified at this refresh: no
   `dist/` in tree. Disposition renewed: PINNED NOT_VERIFIED,
   unlock conditions unchanged.
 - Re-verified 2027-01-02 (database-bf9850605a5f): still 0/4 —
-  no `dist/` in tree, remote tags 0 (`ls-remote --tags` empty),
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
   GitHub Releases 0, backup-restore-e2e workflow still carries
   the NOT-covered NOT_VERIFIED pin for this face, script present
   but unwired. Disposition renewed again: PINNED NOT_VERIFIED,
   unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-a8f192607a54): still 0/4 —
-  no `dist/` in tree, remote tags 0 (`ls-remote --tags` empty),
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
   GitHub Releases 0 (`gh release list` empty), backup-restore-e2e
   workflow still carries the NOT-covered NOT_VERIFIED pin,
   `scripts/acceptance/backup_cross_version_e2e.py` present but
   unwired. Disposition renewed again: PINNED NOT_VERIFIED,
   unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-d60128b9fa35): still 0/4 —
-  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
-  empty), GitHub Releases 0 (`gh release list` empty),
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
   NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-2b6ef481f739): still 0/4 —
-  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
-  empty), GitHub Releases 0 (`gh release list` empty),
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
   NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-c096d6bc7b3a): still 0/4 —
-  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
-  empty), GitHub Releases 0 (`gh release list` empty),
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
   NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-371b78258d88): still 0/4 —
-  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
-  empty), GitHub Releases 0 (`gh release list` empty),
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
   NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-5e6d062809e6): still 0/4 —
-  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
-  empty), GitHub Releases 0 (`gh release list` empty),
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
   NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
   present but unwired. Disposition renewed again: PINNED
