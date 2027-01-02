@@ -3479,7 +3479,6 @@ class ConversationStore:
             "notice": "",
         }
 
-
     def search(
         self,
         principal: Optional[str],
