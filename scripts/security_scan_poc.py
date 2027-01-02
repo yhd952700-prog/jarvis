@@ -183,7 +183,11 @@ def trivy_poc(tmp: Path) -> None:
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory() as td:
+    # Trivy container writes its DB cache as root; runner is
+    # ephemeral, cleanup perm error must not mask POC result
+    # (run 53225956335: all PASS, cleanup PermissionError).
+    with tempfile.TemporaryDirectory(
+            ignore_cleanup_errors=True) as td:
         tmp = Path(td)
         exe = fetch_gitleaks(tmp)
         gitleaks_poc(exe, tmp)
