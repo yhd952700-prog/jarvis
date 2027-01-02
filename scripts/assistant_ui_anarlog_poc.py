@@ -204,6 +204,7 @@ def assistant_ui_part(tmp: Path) -> int:
 
 
 def anarlog_part(tmp: Path) -> int:
+    tmp.mkdir(parents=True, exist_ok=True)
     deb = tmp / "anarlog.deb"
     print("downloading", ANARLOG_DEB_URL)
     with urllib.request.urlopen(ANARLOG_DEB_URL,
