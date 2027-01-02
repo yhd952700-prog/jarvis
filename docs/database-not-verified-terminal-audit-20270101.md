@@ -1,5 +1,18 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Re-audit refresh 2027-01-02 PST (database-1bcb0b4bb457) at
+recovery-branch HEAD `4d120cc9e` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the original audit: operator batches 1-3 and PG concurrency
+closed VERIFIED (items 2/4 below, unchanged evidence), session
+mount/list p95 margin faces closed VERIFIED (new item 2b),
+cross-version unlock rechecked 0/4 and stays PINNED (item 1),
+whole-CI terminal still OWED-BY-CI-WATCH (item 3, refreshed run
+ids). No new NOT_VERIFIED debt was opened by the p95 work; the
+seeded next task database-bf299929edce (session search
+single-char degrade p95 margin) is pending work, not a verified
+claim. Seven-debt repayment is not claimed.
+
 Audited 2027-01-01 PST at recovery-branch HEAD `f255b1ef5`
 (`recovery/ci-root-cause-20261231`). Sources: scheduler store
 `.jarvis-autonomous/tasks.db` database-route evidence/review fields
@@ -31,6 +44,14 @@ its disposition marker disappears from this file.
 - Guard: `test_cross_version_pinned_disposition` in
   `tests/test_backup_restore_e2e_workflow_guard.py` (all-or-nothing:
   partial re-attach fails).
+- Unlock recheck 2027-01-02 (database-5cfe6e0de1a1, commit
+  `9a2b6b136`, QG PASS): 0/4 conditions met — archive absent
+  locally and in git history, remote tags 0 + GitHub Releases 0
+  for 0.1.0, stage-1 seed contract still stale at both ends,
+  workflow still unwired (NOT covered only), pin present; script
+  true-run fails closed rc=1. Re-verified at this refresh: no
+  `dist/` in tree. Disposition renewed: PINNED NOT_VERIFIED,
+  unlock conditions unchanged.
 
 ## 2. Full script e2e (census batches 1-8) — SPLIT disposition
 
@@ -173,13 +194,35 @@ them stay terminal dispositions (census batch9, 13 calls), not
 migration debt. Migrated connection faces remain regression-
 pinned in `tests/test_h_bare_connect_fk_audit.py`.
 
+## 2b. Session mount/list p95 margin faces — VERIFIED (refresh)
+
+Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
+
+- Mount concurrency (database-7cc438cf229b): session-scale runs
+  `53273163890` mount p95 1328ms and `53275084410` @`df272e056`
+  mount p95 1595ms, slow_count=0. Honest residual recorded then:
+  run `53274092610` failed mount 2979ms on a uniformly ~1.7x
+  slow runner — runner variance could still breach.
+- List first-screen (database-e86ada291c35): run `53278092635`
+  success @`36fc0089d`, list p95 1371->559ms, page2 p95 869ms,
+  slow_count=0.
+- Mount residual (database-b8d47f4973ec): run `53280147207`
+  success @`a7d05b55c` (re-verified via gh at this refresh),
+  mount p95 920.7ms (was 1906.7ms), p50 795.6ms, slow_count=0,
+  check_fail_count=0, rows=500000. The slow-runner residual is
+  narrowed, not declared impossible; no capacity guarantee.
+
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
 Database batches repeatedly recorded "CI terminal owed". Terminal
-state at audit time (`gh run list --workflow ci.yml`, recovery
-branch): latest run `53244287742` @`8e3a0e17b` in_progress; the
-five before it cancelled by successor pushes; latest completed
-terminal is failure `53218272052` @`59d14c24f`. So the whole-CI
+state at original audit (`gh run list --workflow ci.yml`,
+recovery branch): latest run `53244287742` @`8e3a0e17b`
+in_progress; latest completed terminal failure `53218272052`
+@`59d14c24f`. Refreshed 2027-01-02 (database-1bcb0b4bb457):
+latest ci.yml run `53279797065` @`90a41e1ed` queued, the seven
+before it cancelled by successor pushes, latest completed
+non-cancelled terminal still failure `53218272052` @`59d14c24f`.
+So the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
 green by the database route. Owner is the ci route / ci-watch
 single instance; database guards enter CI collection like every
@@ -239,10 +282,13 @@ above truly run the same code. It does not upgrade item 3.
 
 ## Remaining after this audit
 
-Exactly two live NOT_VERIFIED debts, each with owner + unlock:
-cross-version archive face (item 1, needs a real 0.1.0 archive
-nobody has) and whole-CI terminal + knowledge-converge
-collection (items 3/6, ci-watch / Actions). Operator scripts:
+Exactly two live NOT_VERIFIED debts, each with owner + unlock
+(re-confirmed at 2027-01-02 refresh database-1bcb0b4bb457):
+cross-version archive face (item 1, 0/4 unlock recheck, needs a
+real 0.1.0 archive nobody has) and whole-CI terminal +
+knowledge-converge collection (items 3/6, ci-watch / Actions,
+latest ci.yml queued `53279797065`). Session p95 faces item 2b
+VERIFIED. Operator scripts:
 six batch-1 faces VERIFIED run `53247523557`, two batch-2
 faces VERIFIED run `53253584929`, batch-3
 measure_coldstart_fsync VERIFIED as target-filesystem recorded

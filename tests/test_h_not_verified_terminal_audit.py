@@ -2,7 +2,10 @@
 
 database-9f2f03c0be0e audited every remaining database-route
 NOT_VERIFIED item into VERIFIED / PINNED / OWED-BY-CI-WATCH in
-docs/database-not-verified-terminal-audit-20270101.md. This guard
+the audit doc; database-1bcb0b4bb457 refreshed it 2027-01-02
+(cross-version 0/4 pinned, session p95 faces verified, whole-CI
+still owed) and this guard pins the refresh markers too.
+Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
 cross-version face is claimed verified while its archive is still
 absent, or if whole-CI green is claimed without a recorded
@@ -28,6 +31,14 @@ REQUIRED = (
     ("COLDSTART_FSYNC_EVIDENCE", "target_filesystem=True"),
     ("53270172302", "LOCAL_ATTACK_SURFACE_EVIDENCE"),
     ("Seven-debt repayment is not claimed", "Remaining"),
+    # 2027-01-02 re-audit refresh (database-1bcb0b4bb457)
+    ("database-1bcb0b4bb457", "Re-audit refresh"),
+    ("0/4", "PINNED NOT_VERIFIED"),
+    ("53280147207", "920.7"),
+    ("53278092635", "559"),
+    ("53279797065", "OWED-BY-CI-WATCH"),
+    ("53218272052", "failure"),
+    ("database-bf299929edce", "pending work"),
 )
 
 
@@ -54,6 +65,17 @@ def test_whole_ci_not_claimed_green():
     # until ci-watch records one, the owed marker must stay.
     if "ci.yml` run" not in text or "conclusion success, recorded" in text:
         assert "OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+
+
+def test_refresh_no_fake_green():
+    text = _text()
+    # Refresh markers must coexist with the honest dispositions:
+    # cross-version pinned and whole-CI owed, never upgraded by
+    # the session-p95 verified faces.
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+    assert "cross-version backup restore — VERIFIED" not in text
+    assert "Whole-CI terminal — VERIFIED" not in text
 
 
 def test_uncovered_scripts_still_exist():
