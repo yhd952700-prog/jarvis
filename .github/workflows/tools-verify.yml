@@ -46,6 +46,10 @@ on:
       - "src/common/esbuild_status.py"
       - "src/common/rolldown_status.py"
       - "tests/test_frontend_bundler_batch16.py"
+      - "scripts/toolchain_authority_poc.py"
+      - "src/common/vite_status.py"
+      - "src/common/uv_status.py"
+      - "tests/test_toolchain_authority_batch17.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -190,6 +194,9 @@ jobs:
 
       - name: esbuild + rolldown whole-package POC (batch 16)
         run: python scripts/frontend_bundler_poc.py
+
+      - name: vite + uv whole-package POC (batch 17)
+        run: python scripts/toolchain_authority_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

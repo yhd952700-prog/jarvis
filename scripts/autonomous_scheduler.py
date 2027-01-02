@@ -423,6 +423,14 @@ SEED = [
      "vite + uv whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch17 claimed, buffer
+    # upcoming empty: next 714 winner faces (data engine
+    # division polars + duckdb, both class-1, polars preset
+    # and duckdb already delivered, division to prove).
+    ("sbom", "179/714 OSS ledger winner batch 18: data engine faces", 2, "heavy",
+     "polars + duckdb whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

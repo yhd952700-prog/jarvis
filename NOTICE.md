@@ -832,11 +832,29 @@ lint/format authority ([tool.ruff] single config);
 whole official check/fix/format/rule usage proven in
 Actions POC on temp fixtures.
 
-uv (astral-sh/uv, Apache-2.0): optional dev-time Python
-package/project manager part preset, status entry only;
-not bundled, installed or redistributed, package
-operations stay off, installing and any run need Hughes
-approval.
+uv (astral-sh/uv, MIT OR Apache-2.0, Copyright (c)
+2025-2026 Astral Software Inc., Copyright (c) 2026
+OpenAI, 0.14.0 wheel LICENSE-MIT/LICENSE-APACHE verbatim;
+old Apache-2.0-only registration corrected batch 17):
+Python package/project authority for the lock surface
+(uv.lock, hash-pinned CI install), status entry only in
+product; not bundled or redistributed. SBOM winner
+batch 17 division - whole official init/lock/sync/run/
+pip-list/compile POC in Actions on temp fixtures, pip
+stays hash-pinned CI installer not a second resolver,
+zero deletion honest, not repaid, QG owed.
+
+vite (vitejs/vite, MIT, Copyright (c) 2019-present,
+VoidZero Inc. and Vite contributors, 5.4.21 npm tarball
+LICENSE.md verbatim, bundled-dependency licences noted
+in tarball): frontend build authority, pinned
+devDependency (package.json ^5.4.10, package-lock
+5.4.21, every frontend build:* script), status entry
+only in product; not bundled or redistributed. SBOM
+winner batch 17 division - whole official build POC in
+Actions on temp fixtures, rolldown stays
+proven-not-switched, zero deletion honest, not repaid,
+QG owed.
 
 oxc (oxc-project/oxc, MIT, Copyright (c) 2024-present
 VoidZero Inc. & Contributors, Copyright (c) 2023 Boshen,

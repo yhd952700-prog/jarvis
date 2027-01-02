@@ -535,7 +535,10 @@ _CATALOG = [
      "ruff", "MIT"),
     ("uv-check", "Python 包管理状态（uv 预置、"
      "只查状态不安装不运行不装包不同步，热门零件运行须批准）",
-     "uv", "Apache-2.0"),
+     "uv", "MIT OR Apache-2.0"),
+    ("vite-check", "前端构建状态（vite 构建权威、"
+     "只查状态不安装不运行不构建不预览，热门零件运行须批准）",
+     "vite", "MIT"),
     ("oxc-check", "JS/TS 检查状态（oxc 预置、"
      "只查状态不安装不运行不查不改文件，热门零件运行须批准）",
      "oxc", "MIT"),
@@ -888,7 +891,7 @@ _EXAMPLES: Dict[str, Any] = {
                        "（不联网不用模型）；输入 status 查状态",
                        "run", {}),
     "hindsight-check": ("输入 probe 只查自配服务器版本（不读不写"
-                       "记忆）；输入 status 查状态", "status", {}),
+                        "记忆）；输入 status 查状态", "status", {}),
     "scrapling-check": ("输入 status 查 Scrapling 抓取预置状态", "status", {}),
     "qdrant-check": ("输入 status 查 Qdrant 向量检索状态", "status", {}),
     "paddleocr-check": ("输入 status 查 PaddleOCR OCR 预置状态", "status", {}),
@@ -1054,6 +1057,8 @@ _EXAMPLES: Dict[str, Any] = {
                    "预置状态", "status", {}),
     "uv-check": ("输入 status 查 uv Python 包管理"
                  "预置状态", "status", {}),
+    "vite-check": ("输入 status 查 vite 前端构建"
+                   "权威状态", "status", {}),
     "oxc-check": ("输入 status 查 oxc JS/TS 检查"
                   "预置状态", "status", {}),
     "esbuild-check": ("输入 status 查 esbuild JS/TS 打包"
@@ -4587,6 +4592,16 @@ def _run_uv_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     return uv_status()
 
 
+def _run_vite_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.vite_status import vite_status
+
+    if options:
+        raise _bad("vite-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("vite-check text must be: status")
+    return vite_status()
+
+
 def _run_oxc_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.oxc_status import oxc_status
 
@@ -5495,6 +5510,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "deno-check": _run_deno_check,
     "ruff-check": _run_ruff_check,
     "uv-check": _run_uv_check,
+    "vite-check": _run_vite_check,
     "oxc-check": _run_oxc_check,
     "esbuild-check": _run_esbuild_check,
     "rolldown-check": _run_rolldown_check,

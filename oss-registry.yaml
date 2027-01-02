@@ -6139,11 +6139,18 @@ non_python_components:
     evidence: denoland/deno 109137 stars MIT read 2026-12-30, latest release v2.9.10 linux x64 zip 43006120 bytes, hot JavaScript/TypeScript runtime; pinned dev preset single exit src/common/deno_status.py, status entry deno-check only, never installs or runs Deno or executes code, not bundled, install and any run need Hughes approval.
   - name: uv
     version: preset
-    license: Apache-2.0
+    license: MIT OR Apache-2.0
     category: python-package-manager
     shipped: false
     source: https://github.com/astral-sh/uv
-    evidence: astral-sh/uv 94091 stars Apache-2.0 read 2026-12-30, latest release 0.14.0 linux x86_64 tarball 17300110 bytes, hot Python package/project manager; pinned dev preset single exit src/common/uv_status.py, status entry uv-check only, never installs or runs uv or resolves/syncs/installs packages, not bundled, install and any run need Hughes approval.
+    evidence: astral-sh/uv 94091 stars Apache-2.0 read 2026-12-30, latest release 0.14.0 linux x86_64 tarball 17300110 bytes, hot Python package/project manager; pinned dev preset single exit src/common/uv_status.py, status entry uv-check only, never installs or runs uv or resolves/syncs/installs packages, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 17 division - uv 0.14.0 MIT OR Apache-2.0 wheel LICENSE-MIT verbatim (Copyright (c) 2025-2026 Astral Software Inc., Copyright (c) 2026 OpenAI) plus LICENSE-APACHE, old Apache-2.0-only registration corrected; Python package/project authority for the lock surface (uv.lock, hash-pinned CI install), pip stays hash-pinned CI installer not a second resolver; whole official init/lock/sync/run/pip-list/compile POC in Actions, zero deletion honest, not repaid QG owed.
+  - name: vite
+    version: 5.4.21
+    license: MIT
+    category: frontend-tooling
+    shipped: false
+    source: https://github.com/vitejs/vite
+    evidence: vitejs/vite MIT npm vite 5.4.21 tarball LICENSE.md verbatim (Copyright (c) 2019-present, VoidZero Inc. and Vite contributors, bundled-dependency licences noted in tarball) read 2027-01-01; frontend build authority, devDependency package.json ^5.4.10 with package-lock pin 5.4.21, every frontend build:* script runs vite build, single exit src/common/vite_status.py, status entry vite-check only, never installs or runs vite in product, not bundled or redistributed, any other run needs Hughes approval. 2027-01-01 SBOM winner batch 17 division - whole official build POC in Actions on temp fixtures, rolldown stays proven-not-switched (batch 16), zero deletion honest, not repaid QG owed.
   - name: oxc
     version: preset
     license: MIT

@@ -1556,3 +1556,37 @@
 - 五条件：真装✓（CI npm 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 工具链权威面分工（2027-01-01，SBOM赢家批次17，不销账）
+- 许可证先行逐家核原文：vite 5.4.21 MIT（npm tarball
+  LICENSE.md 逐字，Copyright (c) 2019-present, VoidZero
+  Inc. and Vite contributors，包内 bundled 依赖许可证
+  Apache-2.0/BSD-2-Clause/BlueOak-1.0.0/CC0-1.0/ISC/MIT
+  已注；frontend devDependency ^5.4.10、package-lock
+  钉 5.4.21）、uv 0.14.0 MIT OR Apache-2.0（wheel
+  LICENSE-MIT 逐字，Copyright (c) 2025-2026 Astral
+  Software Inc.、Copyright (c) 2026 OpenAI，另
+  LICENSE-APACHE；旧 Apache-2.0 单写登记本批订正，
+  uv_status/uv-check/registry/NOTICE 同批改）。
+- 分工裁定防第二权威：vite=前端构建唯一权威（全部
+  frontend build:* 脚本 vite build，本批补单出口
+  vite_status + 可点入口 vite-check 状态-only 审批门）；
+  rolldown 维持批次16 证明未切换，不作第二打包权威。
+  uv=Python 包/项目锁面唯一权威（uv.lock、CI 哈希钉版
+  装入，单出口 uv_status + 入口 uv-check 状态-only
+  不变）；pip 只作哈希钉版 CI 安装器，不作第二解析器。
+- 删自研 0 行（如实）：两面无手写 bundler/解析器余面，
+  本批只补 vite 单出口/入口/registry 缺口与整套真跑。
+- 配套同批：NOTICE/oss-registry（vite 新增登记、uv
+  许可证订正）/SBOM（regen 核对）/守卫
+  tests/test_toolchain_authority_batch17.py/四类队列
+  （两家留1类分工登记）/tools-verify 步（POC 临时前缀
+  npm/pip 钉版整装，uv 优先用 CI 哈希钉版）。缓冲
+  upcoming 空，批次18 polars+duckdb 种子已补
+  （scheduler SEED）。
+- 真跑：待 tools-verify 终态回填（NOT_VERIFIED）；本地
+  POC 先行绿（vite build dist marker、uv init/lock/
+  sync/run=5/compile）。vite→rolldown 切换、uv 正式包
+  内置 NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
+  CI△。不销账，送 QG。
