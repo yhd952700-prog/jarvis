@@ -1386,3 +1386,39 @@
 - 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
   CI△（本 workflow 绿，整仓终态另计）。不销账，
   QG 独立验收欠。
+
+## 记忆面分工（2027-01-01，SBOM赢家批次12，不销账）
+- 范围纠正：DB 旧文 crawl4ai+docling 作废（crawl4ai 面7
+  落选已删、docling 批次4 已闭环）；本批 graphiti+hindsight
+  记忆面赢家分工，mem0 面2 已核。
+- 许可证先行逐家核原文：graphiti-core 1.0.1 Apache-2.0
+  （官方 wheel LICENSE 逐字，Copyright Zep Software）、
+  relate-db 1.0.1 Apache-2.0（wheel LICENSE 逐字）、
+  hindsight-client 1.4.1 MIT（wheel LICENSE 逐字，Copyright
+  (c) 2025 Vectorize AI, Inc.）。falkordblite extra 含
+  SSPL/AGPL 严守不装。
+- 分工裁定防第二权威：mem0=knowledge 层抽取/召回；
+  graphiti[relate]=kernels/memory 唯一权威下的时序事实
+  图谱后端（已接线，本批补单出口 graphiti_status +
+  graphiti-check 入口 run 隔离临时图真跑存/查/Space
+  隔离/失效，不联网不用模型，遥测导入前强制关）；
+  hindsight=retain/recall/reflect 仅官方客户端、默认关
+  （服务端 Postgres+pgvector+LLM 是整套记忆系统，随包/
+  默认开即第二记忆真相，不装不默认开），单出口
+  hindsight_status + hindsight-check 入口 probe 只查主人
+  自配服务器 /version，不读不写记忆、密钥不回显。
+- 删自研 0 行（如实）：手写 SemanticMemoryNetwork 已于
+  graphiti 落地时删除，本批两面无自研余面可删。
+- 配套同批：NOTICE/oss-registry/SBOM（两家已在册，
+  regen 核对）/守卫 tests/test_memory_faces_batch12.py/
+  四类队列（两家留1类分工登记）/哈希闭包
+  packaging/ci-memory-faces-poc-requirements.txt（uv.lock
+  闭包 41 包）/tools-verify 步。批次13 altair+cdp-use
+  种子已在册（6cb00fce2）。
+- 真跑：tools-verify 终态待回填（绑定本批 SHA）；
+  graphiti 整包夹具 + hindsight 官方客户端 /version
+  线格式（本地 stub 官方形状）。真模型 episode 抽取、
+  真 Hindsight 服务器 retain/recall/reflect
+  NOT_VERIFIED。
+- 五条件：真装△（锁齐，CI 装）真跑△（终态待回填）
+  入口✓ 配套✓ CI△。不销账，送 QG。

@@ -338,8 +338,11 @@ relate-db (Apache License 2.0): `graphiti-core[relate]==1.0.1` is a
 declared runtime dependency providing the embedded temporal knowledge
 graph backend under the memory kernel (`src/kernels/memory/graph.py`,
 lazy import, telemetry disabled). The relate embedded driver runs
-in-process; no Neo4j/FalkorDB server is bundled or contacted. Full
-license text: https://www.apache.org/licenses/LICENSE-2.0
+in-process; no Neo4j/FalkorDB server is bundled or contacted. Single
+exit `src/common/graphiti_status.py` + clickable graphiti-check entry
+(batch 12 memory division: mem0 extraction/recall, graphiti temporal
+graph, hindsight client-only). Full license text:
+https://www.apache.org/licenses/LICENSE-2.0
 
 OpenTelemetry (Apache License 2.0, 2026-12-21): opentelemetry-api /
 opentelemetry-sdk / opentelemetry-exporter-otlp /
@@ -1404,9 +1407,13 @@ extras taken; declared in pyproject.toml. Its transitive
 libraries pandas (BSD License) and typer (MIT, pinned <0.28
 for docling-core and >=0.24 for specify-cli) are used
 unmodified through it.
-hindsight-client (MIT, vectorize-io/hindsight): memory/knowledge
-client for `src/common/five_pages_hot.py`, used unmodified as a
-library; declared in pyproject.toml.
+hindsight-client (MIT, Copyright (c) 2025 Vectorize AI, Inc.,
+vectorize-io/hindsight): retain/recall/reflect client only, used
+unmodified as a library; declared in pyproject.toml. The Hindsight
+server is not bundled and the client is default off (batch 12 memory
+division: no second memory truth beside the memory kernel); single
+exit `src/common/hindsight_status.py` + clickable hindsight-check
+entry probing only the owner-configured server's /version.
 specify-cli / spec-kit (MIT, Copyright GitHub, Inc.): spec-driven
 scaffolding CLI for the tools page, used unmodified; declared in
 pyproject.toml speckit extra and bundled in the release lock. Its

@@ -251,6 +251,14 @@ _CATALOG = [
      "MIT；输入 probe 本机真启官方服务器查工具表不带密钥"
      "不查文档，输入 status 查状态；联网查文档须启用预置）",
      "@upstash/context7-mcp", "MIT"),
+    ("graphiti-check", "时序记忆图谱（Graphiti 官方包钉版、"
+     "Apache-2.0，记忆内核唯一权威下的图谱后端；输入 run "
+     "在隔离临时图真跑存/查/隔离/失效不联网不用模型，"
+     "输入 status 查状态）", "graphiti-core[relate]", "Apache-2.0"),
+    ("hindsight-check", "记忆客户端状态（Hindsight 官方客户端"
+     "钉版、MIT，只装客户端默认关不建第二记忆真相；输入 "
+     "probe 只查自配服务器版本不读不写记忆，输入 status "
+     "查状态；真服务器未验）", "hindsight-client", "MIT"),
     ("scrapling-check", "网页抓取状态（Scrapling 钉版预置、"
      "自适应元素重定位，只查状态不抓取不联网，运行抓取须批准）",
      "scrapling", "BSD-3-Clause"),
@@ -876,6 +884,11 @@ _EXAMPLES: Dict[str, Any] = {
     "context7-check": ("输入 probe 本机真启 Context7 官方 MCP "
                         "查工具表（无密钥不查文档）；输入 status 查状态",
                         "probe", {}),
+    "graphiti-check": ("输入 run 隔离临时图真跑存/查/隔离/失效"
+                        "（不联网不用模型）；输入 status 查状态",
+                        "run", {}),
+    "hindsight-check": ("输入 probe 只查自配服务器版本（不读不写"
+                         "记忆）；输入 status 查状态", "status", {}),
     "scrapling-check": ("输入 status 查 Scrapling 抓取预置状态", "status", {}),
     "qdrant-check": ("输入 status 查 Qdrant 向量检索状态", "status", {}),
     "paddleocr-check": ("输入 status 查 PaddleOCR OCR 预置状态", "status", {}),
@@ -3389,6 +3402,40 @@ def _run_context7_check(text: str,
     raise _bad("context7-check text must be: status or probe")
 
 
+def _run_graphiti_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.graphiti_status import (
+        graphiti_status, run_graphiti_fixture)
+
+    if options:
+        raise _bad("graphiti-check takes no options")
+    verb = text.strip().lower()
+    if verb == "status":
+        return graphiti_status()
+    if verb == "run":
+        # Isolated temporary graph only: no caller fact/space is
+        # accepted, production memory is never touched.
+        return run_graphiti_fixture()
+    raise _bad("graphiti-check text must be: status or run")
+
+
+def _run_hindsight_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.hindsight_status import (
+        hindsight_status, probe_hindsight)
+
+    if options:
+        raise _bad("hindsight-check takes no options")
+    verb = text.strip().lower()
+    if verb == "status":
+        return hindsight_status()
+    if verb == "probe":
+        # Owner-configured server /version only: no caller URL,
+        # no memory read or written, key never echoed.
+        return probe_hindsight()
+    raise _bad("hindsight-check text must be: status or probe")
+
+
 def _run_scrapling_check(text: str,
                          options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.scrapling_status import scrapling_status
@@ -5365,6 +5412,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,
+    "graphiti-check": _run_graphiti_check,
+    "hindsight-check": _run_hindsight_check,
     "scrapling-check": _run_scrapling_check,
     "qdrant-check": _run_qdrant_check,
     "paddleocr-check": _run_paddleocr_check,

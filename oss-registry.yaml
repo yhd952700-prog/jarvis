@@ -698,8 +698,11 @@ components:
       导入前强制 GRAPHITI_TELEMETRY_ENABLED=false 零出站。钉死
       graphiti-core[relate]==1.0.1（实测版）；1.0.1 已删 Kuzu 驱动，
       falkordblite extra 许可含 SSPL-1.0/AGPL-3.0 严守排除、不装。
-      手写 SemanticMemoryNetwork 已删，不建第二图谱权威。锁/SBOM/
-      许可证清单再生留合并协调员串行。
+      手写 SemanticMemoryNetwork 已删，不建第二图谱权威。批次12
+      记忆分工：单出口 src/common/graphiti_status.py +
+      graphiti-check 入口隔离临时图真跑（存/查/隔离/失效），
+      mem0 抽取/召回、hindsight 仅客户端；真模型 episode
+      抽取 NOT_VERIFIED。
   - name: relate-db
     import_name: relate
     license: Apache-2.0
@@ -1472,10 +1475,13 @@ components:
     used: "yes"
     risk: low
     action: >-
-      2026-12-30 五页热门真装: MIT 原文核实 vectorize-io/hindsight,
-      PyPI 1.4.1 隔离 target 真装 import 成功; 单出口
-      src/common/five_pages_hot.py + five-pages-check 入口;
-      客户端 only, 服务端不随包默认关; 配套同批对齐。
+      2026-12-30 五页热门真装: MIT 原文核实 vectorize-io/hindsight
+      (wheel LICENSE Copyright (c) 2025 Vectorize AI, Inc.),
+      PyPI 1.4.1 真装; 批次12 记忆分工单出口
+      src/common/hindsight_status.py + hindsight-check 入口
+      (probe 只查主人自配服务器 /version, 不读不写记忆);
+      客户端 only, 服务端整套记忆系统不随包默认关防第二
+      记忆真相; 真服务器 retain/recall/reflect NOT_VERIFIED。
   - name: specify-cli
     import_name: specify_cli
     license: MIT
