@@ -513,7 +513,18 @@ components:
     action: >-
       2026-12-29 线6巡逻接管53 直接依赖入锁、接管54 补登记（此前
       只加钉未登记 registry，认账）；src/common/css_color.py 单出口
-      CSS 颜色互转唯一权威，原样使用不修改。
+      CSS 颜色互转唯一权威，原样使用不修改。2027-01-02 SBOM
+      winner batch 43 division - webcolors 26.12.1 BSD-3-Clause
+      verbatim wheel licenses/LICENSE Copyright (c) James Bennett,
+      and contributors. plus Redistribution and use in source and
+      binary forms, wheel sha256 ebe6cfbd pinned; proven whole in
+      Actions POC (name/hex/RGB/percent, CSS4 names 148, unknown
+      rejected), status single exit src/common/webcolors_status.py
+      plus webcolors-check entry status-only, status exit zero
+      import, css_color only src importer; css_parse sole
+      stylesheet parsing authority, render_value sole render
+      judgement authority, queue class 2, zero deletion honest,
+      not repaid QG owed.
   # ---------------- Web / API ----------------
   - name: fastapi
     import_name: fastapi
@@ -5121,7 +5132,19 @@ components:
     category: util
     used: "yes"
     risk: low
-    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+    action: >-
+      保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+      2027-01-02 SBOM winner batch 43 division - utm 0.9.0 MIT
+      verbatim wheel licenses/LICENSE MIT License plus Copyright
+      (c) 2012-2017 Tobias Bieniek plus Permission is hereby
+      granted, free of charge, wheel sha256 76759228 pinned;
+      proven whole in Actions POC (51R/56H round-trip, zone
+      helpers, out-of-range rejected), status single exit
+      src/common/utm_status.py plus utm-check entry status-only,
+      status exit zero import, utm_convert only src importer and
+      sole shipped UTM authority, geo_distance sole geodesic
+      authority, queue class 2, zero deletion honest, not repaid
+      QG owed.
   - name: wcwidth
     import_name: wcwidth
     license: MIT

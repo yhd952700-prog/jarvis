@@ -1614,7 +1614,13 @@ declared in pyproject.toml.
 
 utm (MIT, Copyright (c) 2012-2017 Tobias Bieniek): UTM/WGS84
 coordinate conversion for `src/common/utm_convert.py`, used
-unmodified as a library; declared in pyproject.toml.
+unmodified as a library; declared in pyproject.toml. SBOM
+winner batch 43: 0.9.0 proven whole in Actions POC (wheel
+sha256 76759228 pinned, 51R/56H round-trip, zone helpers,
+out-of-range rejected), status entry utm-check only, status
+exit imports nothing; utm_convert stays sole shipped UTM
+authority and geo_distance sole geodesic authority, queue
+class 2, not repaid QG owed.
 
 hijridate (MIT, Copyright (c) Mohammed Alshehri): Hijri
 (Umm al-Qura) / Gregorian date conversion for
@@ -1638,7 +1644,14 @@ declared in pyproject.toml.
 webcolors (BSD-3-Clause, Copyright (c) James Bennett, and
 contributors): CSS/HTML color name/hex/RGB conversion for
 `src/common/css_color.py`, used unmodified as a library;
-declared in pyproject.toml.
+declared in pyproject.toml. SBOM winner batch 43: 26.12.1
+proven whole in Actions POC (wheel sha256 ebe6cfbd pinned,
+name/hex/RGB/percent, CSS4 names 148, unknown rejected),
+status entry webcolors-check only, status exit imports
+nothing; css_color stays sole shipped CSS color authority,
+css_parse sole stylesheet parsing authority and render_value
+sole render judgement authority, queue class 2, not repaid
+QG owed.
 
 snowballstemmer (BSD-3-Clause, Copyright (c) 2001, Dr Martin Porter;
 Copyright (c) 2004,2005, Richard Boulton; Copyright (c) 2013,

@@ -399,6 +399,16 @@ _CATALOG = [
      "monitor_value/health_value 仍是唯一随包监控/健康判定权威）",
      "uptime-kuma",
      "MIT"),
+    ("utm-check", "UTM 坐标库状态（utm 随包库、"
+     "MIT，只查状态不运行，转换走 utm-convert，"
+     "utm_convert 仍是唯一随包 UTM 转换权威、geo_distance 仍是唯一大地线权威）",
+     "utm",
+     "MIT"),
+    ("webcolors-check", "CSS 颜色库状态（webcolors 随包库、"
+     "BSD-3-Clause，只查状态不运行，转换走 css-color，"
+     "css_color 仍是唯一随包 CSS 颜色权威、render_value 仍是唯一渲染判定权威）",
+     "webcolors",
+     "BSD-3-Clause"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -1090,6 +1100,8 @@ _EXAMPLES: Dict[str, Any] = {
     "stitch-skills-check": ("输入 status 查 stitch-skills 设计技能预置状态", "status", {}),
     "security-audit-skill-check": ("输入 status 查 security-audit-skill 安全审计技能预置状态", "status", {}),
     "uptime-kuma-check": ("输入 status 查 uptime-kuma 可用性监控预置状态", "status", {}),
+    "utm-check": ("输入 status 查 utm UTM 坐标库状态", "status", {}),
+    "webcolors-check": ("输入 status 查 webcolors CSS 颜色库状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -4011,6 +4023,28 @@ def _run_uptime_kuma_check(text: str,
     return uptime_kuma_status()
 
 
+def _run_utm_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.utm_status import utm_status
+
+    if options:
+        raise _bad("utm-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("utm-check text must be: status")
+    return utm_status()
+
+
+def _run_webcolors_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.webcolors_status import webcolors_status
+
+    if options:
+        raise _bad("webcolors-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("webcolors-check text must be: status")
+    return webcolors_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -6142,6 +6176,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "stitch-skills-check": _run_stitch_skills_check,
     "security-audit-skill-check": _run_security_audit_skill_check,
     "uptime-kuma-check": _run_uptime_kuma_check,
+    "utm-check": _run_utm_check,
+    "webcolors-check": _run_webcolors_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

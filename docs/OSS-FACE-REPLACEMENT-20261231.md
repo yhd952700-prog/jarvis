@@ -2905,3 +2905,54 @@
 - 五条件：真装✓（钉版 commit）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
   另计）。不销账，送 QG。
+
+## 地理/颜色面分工（2027-01-02，SBOM赢家批次43，不销账）
+- 许可证先行逐家核原文：utm 0.9.0 MIT（wheel
+  licenses/LICENSE 逐字 MIT License + Copyright (c)
+  2012-2017 Tobias Bieniek + Permission is hereby
+  granted, free of charge，py3 wheel sha256
+  76759228 钉版，与 requirements 锁同哈希）、
+  webcolors 26.12.1 BSD-3-Clause（wheel
+  licenses/LICENSE 逐字 Copyright (c) James Bennett,
+  and contributors. + Redistribution and use in
+  source and binary forms，py3 wheel sha256
+  ebe6cfbd 钉版）。两家皆四类队列 2 类，种子查
+  重复：批次1-42 各面已做、两家已 declared
+  registry used=yes 且随包（utm_convert/css_color
+  单出口、utm-convert/css-color 入口、SBOM required
+  组件、NOTICE 在册），缺整套官方 POC 与 status
+  入口，本批只补缺口不重复登记；superset 重型
+  延后、thinkflowlab 身份未核实，本批跳过。
+- 分工裁定防第二权威：utm 整套官方真跑证明
+  （哈希装入、51R/56H、round-trip、zone helpers、
+  越界拒绝）后单出口 utm_status + 可点入口
+  utm-check 状态-only，status 出口零 import，
+  utm_convert 唯一 src 导入者且唯一随包 UTM 转换
+  权威、geo_distance（GeographicLib）唯一大地线
+  权威；webcolors 整套官方真跑证明（哈希装入、
+  name/hex/RGB/percent、CSS4 names 148、未知拒绝）
+  后单出口 webcolors_status + 入口
+  webcolors-check，css_color 唯一 src 导入者且唯一
+  随包 CSS 颜色权威、css_parse（tinycss2）唯一
+  样式表解析权威、render_value 唯一渲染判定权威，
+  HTML5 legacy 猜色不作权威。
+- 删自研 0 行（如实）：两面已是成熟库单出口，
+  无手写余面可删；本批只补整套真跑证明与
+  status 单出口/入口。SBOM 两家已 required 在册，
+  不重复造 excluded 组件（守卫钉死各恰一组件）。
+- 配套同批：NOTICE（既有 utm/webcolors 段补批次
+  43）/oss-registry（既有两条 action 补批次43
+  分工）/SBOM（regen+--check 核既有组件）/守卫
+  tests/test_utm_webcolors_batch43.py/四类队列
+  （utm/webcolors 留2类分工登记）/tools-verify 步
+  （wheel 哈希钉版×2）。缓冲 upcoming 空，批次44
+  xxhash+zstandard 种子已补（scheduler SEED，核
+  重复：批次1-43 各面已做、两家皆 2 类已登记
+  声明无整套 POC/status，superset 重型延后、
+  thinkflowlab 身份未核实，本批跳过）。
+- 真跑：本地 POC 绿（UTM_POC version=0.9.0
+  zone=51R south=56H roundtrip=ok + WEBCOLORS_POC
+  version=26.12.1 css4_names=148 + BATCH43_POC_OK）；
+  tools-verify 终态待推恢复分支后回填。
+- 五条件：真装✓（wheel 哈希）真跑✓（POC 面）
+  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。

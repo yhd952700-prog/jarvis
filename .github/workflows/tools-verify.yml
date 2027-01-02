@@ -162,6 +162,10 @@ on:
       - "src/common/security_audit_skill_status.py"
       - "src/common/uptime_kuma_status.py"
       - "tests/test_security_audit_uptime_kuma_batch42.py"
+      - "scripts/utm_webcolors_poc.py"
+      - "src/common/utm_status.py"
+      - "src/common/webcolors_status.py"
+      - "tests/test_utm_webcolors_batch43.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -494,3 +498,6 @@ jobs:
 
       - name: security-audit-skill + uptime-kuma whole-official POC (batch 42)
         run: python scripts/security_audit_uptime_kuma_poc.py
+
+      - name: utm + webcolors whole-official POC (batch 43)
+        run: python scripts/utm_webcolors_poc.py

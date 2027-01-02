@@ -1045,6 +1045,18 @@ SEED = [
      "utm + webcolors whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch43 claimed, buffer
+    # upcoming empty: next 714 class-2 faces xxhash +
+    # zstandard (both class-2 declared in registry, no
+    # whole POC/status entry yet, division vs shipped
+    # hash/codec authorities to prove; duplicate-checked:
+    # batches 1-43 faces done, utm/webcolors class-2
+    # batch43 -- neither reseeded; superset deferred
+    # heavy, thinkflowlab identity unverified, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 44: hash/codec faces", 2, "heavy",
+     "xxhash + zstandard whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
