@@ -1313,10 +1313,19 @@ altair transitive dependency, used unmodified as a library.
 pika (BSD-3-Clause, Copyright (c) 2009-2021 Tony Garnock-Jones,
 Gavin M. Roy, Pivotal Software, Inc and others, 1.5.2): AMQP URL
 parsing for `src/common/amqp_url.py`, used unmodified as a
-library; declared in pyproject.toml.
+library; declared in pyproject.toml. SBOM winner batch 7
+(2027-01-01) exercises the whole official client usage
+(publisher confirms, exchange/queue/bind, publish/get/ack/nack)
+in Actions against the MPL-2.0 RabbitMQ server official image
+as an ephemeral digest-pinned fixture only -- server never
+bundled or shipped.
 kafka-python (Apache-2.0, 3.0.13): Kafka bootstrap parsing
 for `src/common/kafka_bootstrap.py`, used unmodified as a
-library; declared in pyproject.toml.
+library; declared in pyproject.toml. SBOM winner batch 7
+(2027-01-01) exercises the whole official client usage
+(admin topics, producer, consumer poll/commit) in Actions
+against the Apache-2.0 Apache Kafka official image as an
+ephemeral digest-pinned fixture only.
 nats-py (Apache-2.0, 2.17.0): NATS server URL parsing for
 `src/common/nats_url.py`, used unmodified as a library;
 declared in pyproject.toml. SBOM winner batch 5 (2027-01-01)

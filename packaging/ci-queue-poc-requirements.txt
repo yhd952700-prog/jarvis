@@ -1,0 +1,12 @@
+# CI queue POC hashed pins (SBOM winner batch 7:
+# pika==1.5.2 + kafka-python==3.0.13 whole official usage).
+# Both packages have zero required runtime dependencies
+# (extras only, PyPI requires_dist re-read 2027-01-01), so
+# the hash closure is exactly these two packages; hashes are
+# the PyPI file digests for the pinned releases (wheel+sdist).
+kafka-python==3.0.13 \
+    --hash=sha256:a415f1d0bf3c890aef37de6d6f7aa5f1f2d41aad320e8f8ce97b284c6a287b9d \
+    --hash=sha256:27161a9f5e0620eb6ec88324e0b3bd16e86d85d204bd29f8b5e8da351f6d11d0
+pika==1.5.2 \
+    --hash=sha256:5957406437e5d8d25ff4d214b155bbb2d619e8ba203becbd3f1a842226f4d6d0 \
+    --hash=sha256:cd4741ed98af317cb56f10907ddfe9f2e21c6ce9fdf8724b12f72920f3bf4ffc

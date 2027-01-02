@@ -837,7 +837,16 @@ components:
       2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
       src/common/amqp_url.py 解析连接串绝不回显凭据，入口
       text-tools amqp-url-check；同批 uv.lock/requirements/
-      NOTICE/许可证清单/SBOM 再生对齐。
+      NOTICE/许可证清单/SBOM 再生对齐。2027-01-01 SBOM
+      赢家批次7 queue 面整套官方用法：AMQP 与 Kafka 不同
+      协议非重复器官，各协议唯一权威双赢家（批次5/6
+      先例），同协议替代客户端落选不装；pika
+      confirm/exchange/queue/bind/publish/get/ack/nack 对
+      RabbitMQ 官方镜像临时 fixture 真跑。RabbitMQ
+      server MPL-2.0（文件级 copyleft）只作 Actions
+      digest 钉版临时 fixture，未修改不随包不分发；
+      Jarvis 队列权威仍 LocalScheduler+SQLite outbox，
+      生产 RabbitMQ NOT_VERIFIED。
   - name: kafka-python
     import_name: kafka
     license: Apache-2.0
@@ -852,6 +861,12 @@ components:
       src/common/kafka_bootstrap.py 解析代理列表只解析不连接，
       入口 text-tools kafka-bootstrap-check；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。
+      2027-01-01 SBOM 赢家批次7 queue 面整套官方用法：
+      kafka-python admin 建/列/删 topic + producer +
+      consumer poll/commit 对 Apache Kafka 官方镜像
+      （server Apache-2.0）digest 钉版临时 fixture
+      真跑，不随包；生产 Kafka 集群/TLS/auth
+      NOT_VERIFIED。
   - name: nats-py
     import_name: nats
     license: Apache-2.0
