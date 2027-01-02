@@ -14,9 +14,14 @@ to local-session owner/employee scope and
 usage_ledger_reconciliation to owner contract + stub provider
 (Ollama wire shape, deterministic provider usage; not a real
 Ollama model claim), both wired with evidence lines.
-Still pinned (per-script disposition in the audit doc):
-local_attack_surface_e2e (Windows DACL/named-pipe core),
-measure_coldstart_fsync (filesystem-class bench numbers).
+Batch 3 (database-ce278eaeecfd) re-aims local_attack_surface_e2e
+to the local-session owner contract (kernel recovery rotate +
+DACL named-pipe handoff) and wires it on a windows-2022 job with
+seeded private-file DACL readback and negative controls that
+must exit 1 (0/4); a Linux partial run prints no evidence line.
+measure_coldstart_fsync stays out of CI: its face is a recorded
+run on the target filesystem (tmpfs/overlay work dirs refused
+by the script itself), disposition in the audit doc.
 """
 from __future__ import annotations
 
@@ -39,10 +44,11 @@ WIRED = (
      "AUDIT_TRACEABILITY_EVIDENCE"),
     ("scripts/acceptance/usage_ledger_reconciliation.py",
      "USAGE_LEDGER_EVIDENCE"),
+    ("scripts/acceptance/local_attack_surface_e2e.py",
+     "LOCAL_ATTACK_SURFACE_EVIDENCE"),
 )
 
 PINNED = (
-    "local_attack_surface_e2e",
     "measure_coldstart_fsync",
 )
 
@@ -51,7 +57,7 @@ def _workflow() -> str:
     return WORKFLOW.read_text(encoding="utf-8")
 
 
-def test_workflow_wires_eight_scripts_with_evidence():
+def test_workflow_wires_nine_scripts_with_evidence():
     text = _workflow()
     for script, evidence in WIRED:
         # Trigger path (push + pull_request) and the run step.
@@ -98,6 +104,18 @@ def test_reaimed_scripts_use_local_session_owner_contract():
     assert "prompt_eval_count" in usage
     assert "NOT a real" in usage or "does NOT prove a real" in usage
     assert "ollama_ready" not in usage
+    attack = (ROOT / "scripts/acceptance/local_attack_surface_e2e.py"
+              ).read_text(encoding="utf-8")
+    assert "/v1/auth/local-session" in attack
+    assert "deleted surface stays 404" in attack
+    assert "rotate_recovery_code" in attack
+    assert "LOCAL_ATTACK_SURFACE_EVIDENCE" in attack
+    assert "LOCAL_ATTACK_NEGATIVE_CONTROL_EVIDENCE" in attack
+    # Evidence line is Windows-gated: Linux partial cannot claim.
+    assert 'if not failed and os.name == "nt":' in attack
+    # Register/login/rotate only as 404 negative controls.
+    assert attack.count("/v1/accounts/register") == 1
+    assert attack.count("/v1/auth/login") == 1
 
 
 def test_pinned_scripts_not_claimed_wired():
@@ -110,6 +128,26 @@ def test_pinned_scripts_not_claimed_wired():
         assert f"python scripts/{name}.py" not in text, name
         assert f"python scripts/acceptance/{name}.py" not in text, name
     assert "PINNED" in audit
+    # measure_coldstart_fsync: script itself refuses non-target
+    # filesystems; CI overlay numbers are never evidence.
+    cold = (ROOT / "scripts/measure_coldstart_fsync.py"
+            ).read_text(encoding="utf-8")
+    assert "NON_TARGET_FILESYSTEMS" in cold
+    assert "target_filesystem" in cold
+    assert "COLDSTART_FSYNC_EVIDENCE" in cold
+    assert "--allow-non-target-filesystem" in cold
+
+
+def test_windows_job_is_real_windows_core():
+    text = _workflow()
+    assert "local-attack-surface-windows:" in text
+    assert "runs-on: windows-2022" in text
+    assert "--negative-control" in text
+    assert "LOCAL_ATTACK_NEGATIVE_CONTROL_EVIDENCE checks=4 failed=4" in text
+    assert "allow_missing_installed=False" in text
+    # The skip flag must never be passed on the windows face.
+    assert " --allow-missing-installed" not in text
+    assert "tighten_current_user_only" in text
 
 
 def test_audit_projection_keeps_target_past_truncation():

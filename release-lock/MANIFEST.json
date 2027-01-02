@@ -121,8 +121,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "2601bca34154985fde74b25f9def0ac1476f59c06f06b77154d0cbe23025c14e",
-      "size": 70848,
+      "sha256": "3e5f65cae92bca476556660df33041121c66c39280a957e6d03f57a37c46f585",
+      "size": 73759,
       "source": "scripts/acceptance/local_attack_surface_e2e.py",
       "target": "scripts/acceptance/local_attack_surface_e2e.py"
     },
@@ -296,9 +296,9 @@
     }
   ],
   "git_author": "King Ye",
-  "reason": "CI 53233898245 shard10: sync exact lock copy verify_dependency_declaration_surface drifted by a62fef2 dep-surface gate evolution, restamp seq7 bookkeeping (MANIFEST/CURRENT/STAMP-LOG)",
+  "reason": "database-ce278eaeecfd batch3: sync exact lock copy local_attack_surface_e2e owner re-aim (local-session bootstrap, kernel recovery rotate), restamp seq8",
   "schema": "liuhao.release-lock/1",
-  "seq": 7,
-  "source_commit": "fe0a6e47f6f5faf8dc5619d76b437d8f976fb33f",
-  "stamped_at": "2027-01-02T02:29:27+00:00"
+  "seq": 8,
+  "source_commit": "1de02653cb50b451a5472d1d43c56876b62c5766",
+  "stamped_at": "2027-01-02T07:01:33+00:00"
 }

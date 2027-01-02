@@ -29,6 +29,18 @@
 全部命中；⑧ 故意留下自启项与托盘进程，残留检查器必须判红。负向对照全绿即
 证明探针不是“永远绿”。
 
+Batch 3 re-aim (database-ce278eaeecfd, 2027-01-01): bootstrap
+moved from the deleted register/login account surface to the
+loopback local-session owner contract (deleted surfaces asserted
+404); the recovery code for case 6 is issued through the kernel
+``rotate_recovery_code`` in a subprocess carrying the isolated
+instance env -- the documented reissue path after
+``/v1/accounts/recovery/rotate`` was deleted -- then handed off
+through the same DACL named pipe. The Windows core (pipe DACL
+readback, restricted-token denial, installed-file DACL, uninstall
+residue) only counts on a windows runner; a Linux partial run
+skipping it is not evidence and prints no evidence line.
+
 脚本自己起一台隔离网关（临时数据目录 + 随机回环端口），以及若干本地假上游
 （只用于验证，会记录收到的 ``Authorization``），跑完全部回收；任何 FAIL
 都会让退出码非零。
@@ -71,7 +83,6 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts", "acceptance"))
 
 from account_tree_e2e import (  # noqa: E402
-    PASSWORDS,
     PY,
     Instance,
     Report,
@@ -316,26 +327,38 @@ class MockUpstream:
 # 网关侧小工具
 # --------------------------------------------------------------------------- #
 
-def bootstrap(inst: Instance) -> str:
-    """注册根账号并登录，返回访问令牌。"""
+OWNER = "owner"
+
+
+def bootstrap(report: Report, inst: Instance) -> str:
+    """现行唯一入口：回环 local-session 直达主人，返回访问令牌。
+
+    Deleted register/login surfaces are asserted to stay 404
+    (negative control only, never a bootstrap path).
+    """
+    item = "owner-session"
+    for path, payload in (
+        ("/v1/accounts/register",
+         {"principal": "root1", "password": "x", "display_name": "x"}),
+        ("/v1/auth/login", {"principal": OWNER, "secret": "x"}),
+        ("/v1/accounts/recovery/rotate", {}),
+    ):
+        status, _ = request("POST", inst.base + path, payload)
+        report.check(item, f"deleted surface stays 404 {path}",
+                     status, 404)
     status, body = request(
         "POST",
-        inst.base + "/v1/accounts/register",
-        {"principal": "root1", "password": PASSWORDS[0], "display_name": "攻击面验收"},
+        inst.base + "/v1/auth/local-session",
+        {"client": "web"}, headers={"Origin": inst.base},
     )
-    if status != 200:
-        raise RuntimeError(f"register root failed: {status} {body}")
-    status, body = request(
-        "POST",
-        inst.base + "/v1/auth/login",
-        {"principal": "root1", "secret": PASSWORDS[0]},
-    )
-    if status != 200:
-        raise RuntimeError(f"login root failed: {status} {body}")
-    token = str(body.get("access_token") or "")
-    if not token:
-        raise RuntimeError(f"login returned no token: {body}")
-    return token
+    if status != 200 or not isinstance(body, dict) or body.get("principal") != OWNER:
+        raise RuntimeError(f"local-session failed: {status} {body}")
+    tok = str(body.get("access_token") or "")
+    if not tok:
+        raise RuntimeError(f"local-session returned no token: {body}")
+    report.check(item, "local-session owner principal",
+                 body.get("principal"), OWNER)
+    return tok
 
 
 def create_model(
@@ -1004,6 +1027,37 @@ def _helper_token(data_dir: Path) -> Tuple[str, int]:
     return str(info["handoff_token"]), bound
 
 
+def _kernel_rotate_recovery_code(inst: Instance) -> str:
+    """Issue the owner's recovery code through the kernel.
+
+    ``/v1/accounts/recovery/rotate`` was deleted with the account
+    surface; owner_data documents the reissue path as kernel
+    ``rotate_recovery_code`` + local handoff. A subprocess carrying
+    the isolated instance env performs it against the instance
+    identity store; the gateway merge-refreshes identity state
+    from the store, so the handoff code matches the root hash.
+    """
+    script = (
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "from src.kernels.identity import get_identity_manager\n"
+        "print(get_identity_manager().rotate_recovery_code('owner'))\n"
+    )
+    proc = subprocess.run(
+        [PY, "-c", script, REPO],
+        capture_output=True, timeout=120, env=inst.env,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            "kernel rotate_recovery_code failed: "
+            + proc.stderr.decode("utf-8", "replace")[:400]
+        )
+    lines = proc.stdout.decode("utf-8", "replace").strip().splitlines()
+    if not lines or not lines[-1].startswith("RC-"):
+        raise RuntimeError(f"kernel rotate returned no code: {lines!r}")
+    return lines[-1]
+
+
 def _scan_tree_for(root: Path, needle: str) -> List[str]:
     """在实例目录里找明文令牌；命中即说明令牌落盘。"""
     hits: List[str] = []
@@ -1113,15 +1167,12 @@ def case_local_proof(report: Report, inst: Instance, token: str) -> None:
     # -- 4. 一次性 handoff token：换人 403 / 属主可用 / 取用即焚 --------------
     from src.common.local_proof_ipc import HANDOFF_HEADER
 
-    status, body = request(
-        "POST", inst.base + "/v1/accounts/recovery/rotate", {}, token=token
-    )
-    code = str(body.get("recovery_code") or "") if isinstance(body, dict) else ""
-    report.check(item, "取到恢复码（rotate）", (status, bool(code)), (200, True))
+    code = _kernel_rotate_recovery_code(inst)
+    report.check(item, "recovery code via kernel rotate", bool(code), True)
     if not code:
         return
 
-    handoff_file = _write_handoff(Path(inst.data_dir), "root1", code)
+    handoff_file = _write_handoff(Path(inst.data_dir), OWNER, code)
     report.check(item, "交接文件已写入", handoff_file.is_file(), True, str(handoff_file))
 
     # “换人使用”：另一个进程取得令牌后退出（绑定进程已死），再拿来用必须 403。
@@ -1841,6 +1892,10 @@ def run_negative_controls() -> int:
 
     failed = report.failed()
     print(f"结果：{len(report.rows) - len(failed)}/{len(report.rows)} 通过")
+    if failed and len(failed) == len(report.rows):
+        print(f"LOCAL_ATTACK_NEGATIVE_CONTROL_EVIDENCE "
+              f"checks={len(report.rows)} failed={len(failed)} "
+              f"windows={os.name == 'nt'}")
     return 1 if failed else 0
 
 
@@ -1881,7 +1936,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     attacker: Optional[MockUpstream] = None
     other: Optional[MockUpstream] = None
     try:
-        token = bootstrap(inst)
+        token = bootstrap(report, inst)
         # ④⑦ 最多同时用两个假上游；先跑完再建 ①②③ 的三个，峰值并发 = 3，
         # 不超过白名单的 4 个端口（脚本里任何时刻都不应需要第 5 个端口）。
         case_loopback_ports(report, inst, token)
@@ -1925,6 +1980,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"  FAIL {row['item']} · {row['check']}: got={row['got']!r} "
             f"expected={row['expected']!r} {row['evidence']}"
         )
+    if not failed and os.name == "nt":
+        # Evidence only on the Windows core face: a Linux partial
+        # run (cases 5/6/8 skipped) must never print this line.
+        print(f"LOCAL_ATTACK_SURFACE_EVIDENCE "
+              f"checks={len(report.rows)} failed=0 "
+              f"contract=local-session-owner windows=True "
+              f"allow_missing_installed={args.allow_missing_installed}")
     return 1 if failed else 0
 
 

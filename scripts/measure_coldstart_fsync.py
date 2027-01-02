@@ -9,6 +9,15 @@ The work dir MUST be on the same filesystem as the real data dir
 putting the audit DB on tmpfs would fake the result. Gateway runs use
 isolated data dirs under --work; nothing touches real user data.
 Ready = first HTTP 200 from /v1/ready (also records /v1/health, /ui2/).
+
+Batch 3 (database-ce278eaeecfd): the work-dir filesystem is read
+from /proc/mounts and recorded; tmpfs/overlay/ramfs work dirs are
+refused (exit 2) unless --allow-non-target-filesystem is passed
+explicitly, in which case the evidence line says
+target_filesystem=False and the numbers must not be quoted as
+capacity evidence. A CI overlay run is never a recorded run.
+Exit is nonzero when audit verify fails, concurrent appends
+error, or any coldstart run never reaches /v1/ready 200.
 """
 from __future__ import annotations
 
@@ -27,6 +36,35 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 BANNED_PORTS = {9051, 9123, 8991, 8992, 8993, 9041, 9042}
+NON_TARGET_FILESYSTEMS = {"tmpfs", "overlay", "ramfs"}
+
+
+def filesystem_of(path: Path) -> str:
+    """Filesystem type of the mount containing ``path``.
+
+    Longest-prefix match over /proc/mounts; "unknown" when the
+    mount table is unavailable (non-Linux), which the caller
+    treats as non-target unless explicitly allowed.
+    """
+    try:
+        lines = Path("/proc/mounts").read_text(
+            encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return "unknown"
+    target = str(path)
+    best_len, best_type = -1, "unknown"
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        mount = parts[1].replace("\\040", " ")
+        if target == mount or target.startswith(mount.rstrip("/") + "/"):
+            # >= : stacked mounts on the same point, the later
+            # /proc/mounts entry is the visible one (this host
+            # stacks btrfs /home/hatch over an overlay entry).
+            if len(mount) >= best_len:
+                best_len, best_type = len(mount), parts[2]
+    return best_type
 
 
 def pct(sorted_ms, q):
@@ -224,13 +262,26 @@ def main() -> int:
     ap.add_argument("--skip-coldstart", action="store_true")
     ap.add_argument("--skip-audit", action="store_true")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--allow-non-target-filesystem", action="store_true",
+                    help="run on tmpfs/overlay anyway; evidence line "
+                         "marks target_filesystem=False")
     args = ap.parse_args()
     if args.port in BANNED_PORTS:
         print(f"port {args.port} is banned for this measurement", file=sys.stderr)
         return 2
     work = Path(args.work).expanduser().resolve()
     work.mkdir(parents=True, exist_ok=True)
+    fstype = filesystem_of(work)
+    target_fs = fstype not in NON_TARGET_FILESYSTEMS and fstype != "unknown"
+    if not target_fs and not args.allow_non_target_filesystem:
+        print(f"work dir {work} is on {fstype}: fsync numbers would "
+              f"not be target-filesystem evidence; refusing "
+              f"(pass --allow-non-target-filesystem to run anyway)",
+              file=sys.stderr)
+        return 2
     result = {"repo": str(REPO), "port": args.port,
+              "work_dir": str(work), "filesystem": fstype,
+              "target_filesystem": target_fs,
               "loadavg_start": os.getloadavg()}
     if not args.skip_audit:
         result["audit"] = audit_bench(work, args.audit_n)
@@ -249,9 +300,39 @@ def main() -> int:
             print(json.dumps(run, indent=1), flush=True)
         result["coldstart_runs"] = runs
     result["loadavg_end"] = os.getloadavg()
+    problems = []
+    audit = result.get("audit") or {}
+    if audit:
+        if not audit.get("verify_ok"):
+            problems.append("audit verify failed")
+        if audit.get("concurrent_errors"):
+            problems.append(
+                f"concurrent errors: {audit['concurrent_errors'][:3]}")
+    runs = result.get("coldstart_runs") or []
+    for run in runs:
+        if "first_ready_200_s" not in run:
+            problems.append(f"coldstart {run.get('label')} never ready")
+    result["problems"] = problems
     out = work / "t4-results.json"
     out.write_text(json.dumps(result, indent=1), encoding="utf-8")
     print(f"results -> {out}")
+    if problems:
+        print(f"COLDSTART_FSYNC_FAILED problems={problems}",
+              file=sys.stderr)
+        return 1
+    ready = [r["first_ready_200_s"] for r in runs]
+    print(
+        "COLDSTART_FSYNC_EVIDENCE "
+        f"filesystem={fstype} target_filesystem={target_fs} "
+        f"audit_n={args.audit_n if audit else 0} "
+        f"verify_ok={audit.get('verify_ok')} "
+        f"verify_count={audit.get('verify_count')} "
+        f"single_p50_ms={audit.get('single_append', {}).get('p50_ms')} "
+        f"single_p95_ms={audit.get('single_append', {}).get('p95_ms')} "
+        f"bare_fsync_p50_ms={audit.get('bare_fsync', {}).get('p50_ms')} "
+        f"coldstart_runs={len(runs)} "
+        f"ready_median_s={statistics.median(ready) if ready else None} "
+        f"ready_max_s={max(ready) if ready else None}")
     return 0
 
 

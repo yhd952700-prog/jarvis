@@ -25,6 +25,8 @@ REQUIRED = (
     ("OWED-BY-CI-WATCH", "NOT_VERIFIED"),
     ("PG concurrency", "NOT_VERIFIED"),
     ("knowledge-converge", "PINNED to CI"),
+    ("COLDSTART_FSYNC_EVIDENCE", "target_filesystem=True"),
+    ("local_attack_surface_e2e", "windows-2022"),
     ("Seven-debt repayment is not claimed", "Remaining"),
 )
 

@@ -102,19 +102,57 @@ root cause) and usage ledger reconciliation:
   This is explicitly NOT a real Ollama `qwen2.5:3b` model
   claim; a real-model run remains a local-machine check.
 
-Still PINNED NOT_VERIFIED, per-script disposition (batch 3
-seeds in the scheduler pool):
+Operator scripts batch 3 (database-ce278eaeecfd, 2027-01-01):
+the last two pinned scripts get their honest faces -- neither
+is a Linux-partial or CI-overlay claim:
 
-- `local_attack_surface_e2e`: core checks are Windows-only
-  (win32security DACL readback, named-pipe identity) plus stale
-  register/login. A Linux partial run skipping the DACL/pipe
-  core would be fake green. Unlock: windows-runner workflow +
-  owner re-aim.
-- `measure_coldstart_fsync`: bench numbers are filesystem-class
-  dependent by its own docstring (work dir must share the real
-  data filesystem, /home btrfs + user quota; CI overlay numbers
-  are meaningless as capacity evidence). Unlock: recorded run
-  on target-class filesystem, not a CI claim.
+- `local_attack_surface_e2e` re-aimed to the local-session
+  owner contract (deleted register/login/recovery-rotate
+  asserted 404; recovery code issued via kernel
+  `rotate_recovery_code` in a subprocess carrying the isolated
+  instance env, then DACL named-pipe handoff) and wired as a
+  `windows-2022` job in the same workflow: pipe DACL readback
+  (protected, only current-user SID), restricted-token denial
+  with Users-pipe negative control, seeded private files
+  tightened by the product ACL authority then DACL-read-back
+  (proves checker+tighten on a windows runner; does NOT claim
+  an installer produced them -- installer face stays
+  windows-installer / real-machine), backup-no-secrets,
+  uninstall residue, key-egress cases. Negative controls must
+  exit 1 with 0/4 (LOCAL_ATTACK_NEGATIVE_CONTROL_EVIDENCE);
+  the main evidence line is Windows-gated in the script, and
+  the workflow fails on any [SKIP]. Release-lock exact copy
+  synced same batch (restamp seq8, changed=1).
+  Status at wiring commit: NOT_VERIFIED until the windows job
+  run is recorded below; a Linux partial run is not evidence.
+- `measure_coldstart_fsync` recorded run on the target
+  filesystem (not CI): script now reads the work-dir mount
+  from /proc/mounts (stacked mounts: later entry wins --
+  this host stacks btrfs /home/hatch over an overlay entry),
+  refuses tmpfs/overlay/ramfs/unknown work dirs exit 2
+  (negative control: /tmp tmpfs refused), and exits nonzero
+  if audit verify fails or any coldstart never reaches
+  /v1/ready. Recorded 2027-01-01 on this host, work dir
+  ~/workspace/jarvis-coldstart-recorded-20270101/recorded-batch3
+  (btrfs + user quota, same filesystem class as the real data
+  dir), defaults audit-n=100, fresh 3 + existing 3, base HEAD
+  `1de02653c`, script blob `e3e8257eb`, loadavg ~0.9-1.5.
+  Interpreter was an existing project venv read-only
+  (baseline tree has no .venv; tools-venv lacks cachetools
+  and its gateway attempt failed exit 1 -- environment, not
+  script); local Node 24.22.1, not the pinned 24.24.0.
+  COLDSTART_FSYNC_EVIDENCE filesystem=btrfs
+  target_filesystem=True audit_n=100 verify_ok=True
+  verify_count=200 single_p50_ms=51.72 single_p95_ms=79.27
+  bare_fsync_p50_ms=15.45 coldstart_runs=6
+  ready_median_s=26.44 ready_max_s=29.48. Detail: pragmas
+  journal=delete synchronous=FULL(2); concurrent 100 appends
+  wall 1.05s, errors none, per-call p50 145.82ms; raw matrix
+  p50 DELETE/FULL 50.70, DELETE/NORMAL 32.86, PERSIST/FULL
+  48.63, TRUNCATE/FULL 62.39 ms; ready fresh 29.48/27.01/
+  28.12s, existing 25.74/25.86/25.88s. These are this-host
+  recorded numbers under load, not a capacity guarantee and
+  not a CI claim. VERIFIED as recorded-run face.
 
 Raw-ceiling / never-imports-src / cross-tree bare connects inside
 them stay terminal dispositions (census batch9, 13 calls), not
@@ -187,11 +225,14 @@ above truly run the same code. It does not upgrade item 3.
 
 ## Remaining after this audit
 
-Exactly three live NOT_VERIFIED debts, each with owner + unlock:
+Exactly two live NOT_VERIFIED debts, each with owner + unlock:
 cross-version archive face (item 1, needs a real 0.1.0 archive
-nobody has), two operator scripts still pinned (item 2 batch 3;
-six batch-1 faces VERIFIED run `53247523557`, two batch-2 faces
-VERIFIED run `53253584929`), whole-CI terminal +
-knowledge-converge collection (items 3/6, ci-watch / Actions).
+nobody has) and whole-CI terminal + knowledge-converge
+collection (items 3/6, ci-watch / Actions). Operator scripts:
+six batch-1 faces VERIFIED run `53247523557`, two batch-2
+faces VERIFIED run `53253584929`, batch-3
+measure_coldstart_fsync VERIFIED as target-filesystem recorded
+run above, local_attack_surface_e2e windows face wired and
+NOT_VERIFIED until its windows-2022 run id is recorded here.
 PG concurrency (item 4) closed by run `53246896700` above.
 Seven-debt repayment is not claimed.

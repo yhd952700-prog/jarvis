@@ -28,10 +28,17 @@ name: operator-scripts-e2e
 #      (owner contract + in-process stub provider on the Ollama
 #      wire shape with deterministic provider usage; NOT a real
 #      Ollama model claim)
-# NOT covered, pinned per-script in the audit doc (batch 3):
-# local_attack_surface_e2e (Windows DACL/named-pipe core),
+# Batch 3 (database-ce278eaeecfd) adds a windows-2022 job:
+#   9. scripts/acceptance/local_attack_surface_e2e.py
+#      (owner re-aim: local-session bootstrap, kernel recovery
+#      rotate + DACL named-pipe handoff; pipe DACL readback,
+#      restricted-token denial, seeded private-file DACL,
+#      uninstall residue; negative controls must exit 1 with
+#      0/4. A Linux partial run is not evidence.)
+# NOT covered here, pinned in the audit doc:
 # measure_coldstart_fsync (bench numbers are filesystem-class
-# dependent; CI overlay numbers would be fake evidence).
+# dependent; CI overlay numbers would be fake evidence -- its
+# face is a recorded run on the target filesystem, not CI).
 # No production data, no secrets: every script seeds isolated
 # temp dirs only.
 
@@ -49,6 +56,7 @@ on:
       - "scripts/lifespan_live_smoke.py"
       - "scripts/acceptance/audit_traceability_e2e.py"
       - "scripts/acceptance/usage_ledger_reconciliation.py"
+      - "scripts/acceptance/local_attack_surface_e2e.py"
       - "tests/test_operator_scripts_e2e_workflow_guard.py"
       - "docs/database-not-verified-terminal-audit-20270101.md"
       - "pyproject.toml"
@@ -65,6 +73,7 @@ on:
       - "scripts/lifespan_live_smoke.py"
       - "scripts/acceptance/audit_traceability_e2e.py"
       - "scripts/acceptance/usage_ledger_reconciliation.py"
+      - "scripts/acceptance/local_attack_surface_e2e.py"
       - "tests/test_operator_scripts_e2e_workflow_guard.py"
       - "docs/database-not-verified-terminal-audit-20270101.md"
       - "pyproject.toml"
@@ -322,6 +331,125 @@ jobs:
         with:
           name: operator-scripts-e2e-evidence
           path: /tmp/operator-e2e-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
+  local-attack-surface-windows:
+    name: local-attack-surface-windows
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (pinned, dual-engine sidecar)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Set up Go (hash engine)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          cache: false
+          cache-dependency-path: go-engine/go.mod
+
+      - name: Build Go engine (win-amd64, backup hash path)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force go-engine\bin | Out-Null
+          Push-Location go-engine
+          go build -trimpath -o bin/jarvis-go-engine.exe .
+          Pop-Location
+          if (-not (Test-Path go-engine\bin\jarvis-go-engine.exe)) { throw "go engine missing" }
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned, same as ci.yml)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked, pywin32 via win32 marker)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv sync --frozen --no-dev --extra tests
+          "$env:GITHUB_WORKSPACE\.venv\Scripts" >> $env:GITHUB_PATH
+          .venv\Scripts\python.exe -c "import win32security, win32pipe; print('pywin32 ok')"
+
+      # Seeded private files tightened with the product ACL
+      # authority, so case 5 DACL readback runs for real instead
+      # of skipping case 5. This proves the DACL
+      # checker + tighten path on a windows runner; it does not
+      # claim an installer produced these files (installer face
+      # stays windows-installer / real-machine).
+      - name: Seed installed private files (product ACL tighten)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $seed = "$env:RUNNER_TEMP\jarvis-installed-seed\data"
+          $env:JARVIS_SEED_DATA = $seed
+          @'
+          import os
+          from pathlib import Path
+          from src.common.windows_acl import tighten_current_user_only
+          root = Path(os.environ["JARVIS_SEED_DATA"])
+          for rel in ("config/app.env", "config/auth_secrets.json",
+                      "data/model_config.key"):
+              path = root / rel
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_text("seed", encoding="utf-8")
+              assert tighten_current_user_only(path), rel
+              print(f"seeded+tightened {rel}")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "seed failed" }
+
+      - name: Negative controls (must exit 1, 0/4)
+        shell: pwsh
+        run: |
+          $seed = "$env:RUNNER_TEMP\jarvis-installed-seed\data"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\operator-e2e-evidence" | Out-Null
+          python scripts/acceptance/local_attack_surface_e2e.py --negative-control 2>&1 |
+            Tee-Object "$env:RUNNER_TEMP\operator-e2e-evidence\local-attack-negative.log"
+          if ($LASTEXITCODE -ne 1) { throw "negative control exit $LASTEXITCODE != 1" }
+          $log = Get-Content "$env:RUNNER_TEMP\operator-e2e-evidence\local-attack-negative.log" -Raw
+          if ($log -notmatch "LOCAL_ATTACK_NEGATIVE_CONTROL_EVIDENCE checks=4 failed=4 windows=True") { throw "negative evidence line missing" }
+          if ($log -match "\[SKIP\]") { throw "negative control skipped a windows case" }
+          Write-Host "negative controls judged red as required"
+          exit 0
+
+      - name: Local attack surface e2e (windows DACL/named-pipe core)
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $seed = "$env:RUNNER_TEMP\jarvis-installed-seed\data"
+          python scripts/acceptance/local_attack_surface_e2e.py --installed-data-dir $seed 2>&1 |
+            Tee-Object "$env:RUNNER_TEMP\operator-e2e-evidence\local-attack-surface.log"
+          if ($LASTEXITCODE -ne 0) { throw "local attack surface exit $LASTEXITCODE" }
+          $log = Get-Content "$env:RUNNER_TEMP\operator-e2e-evidence\local-attack-surface.log" -Raw
+          if ($log -notmatch "LOCAL_ATTACK_SURFACE_EVIDENCE checks=[0-9]+ failed=0 contract=local-session-owner windows=True allow_missing_installed=False") { throw "evidence line missing" }
+          if ($log -match "\[SKIP\]") { throw "a windows case was skipped; partial run is not evidence" }
+          Write-Host "local attack surface windows core green, no skips"
+
+      - name: Archive windows e2e evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: local-attack-surface-windows-evidence
+          path: ${{ runner.temp }}/operator-e2e-evidence/
           if-no-files-found: warn
           retention-days: 14
           overwrite: true

@@ -1784,9 +1784,12 @@
   资产下载）。缓冲 upcoming 空，批次23 threejs+r3f
   种子已补（scheduler SEED，核重复：nats/kafka 批次
   5/7、ollama/llama.cpp 本批）。
-- 真跑：tools-verify Actions 终态待推恢复分支验，CI
-  绿前五条件 CI 项标待验；本机 1.5 核未装两家重资产，
-  真装真跑只走 Actions 哈希钉版。
-- 五条件：真装△（Actions 哈希钉版待验）真跑△（POC
-  面待 Actions 终态）入口✓ 配套✓ CI△（待 Actions
-  终态，整仓终态另计）。不销账，送 QG。
+- 真跑：tools-verify run 53262218767 success @1de02653c，
+  ollama+llama.cpp 步绿（两资产 sha256 OK、ollama
+  0.40.26 smollm:135m family=llama eval_count=16、未知
+  模型 404、llama.cpp b13895 同 blob tokens=16、
+  blob_sha256=ok）；本机 1.5 核未装两家重资产。真大
+  模型/GPU/切换 NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
