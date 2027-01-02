@@ -40,6 +40,7 @@ TRIGGER_PATHS = (
     "tests/test_session_search_bounded_fetch.py",
     "tests/test_session_search_scan_p95_hardening_guard.py",
     "tests/test_session_search_deep_offset_merged_guard.py",
+    "tests/test_session_search_deep_pagination_p95_guard.py",
     "pyproject.toml",
     "uv.lock",
 )

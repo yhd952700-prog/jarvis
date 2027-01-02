@@ -1281,6 +1281,25 @@ class ConversationStore:
                 "CREATE INDEX IF NOT EXISTS idx_conv_principal_seq "
                 "ON conversation_turns(principal_id, seq)"
             )
+            # Search deep-pagination p95 margin
+            # (database-724eb762db06, run 53290491133 index deep
+            # p95 856.6ms + single-char degrade 789.7ms vs the
+            # 2000ms gate): every scan-face search is owner
+            # equality + ORDER BY seq DESC, but idx_conv_owner is
+            # (owner_principal, turn, seq), so the planner walked
+            # the owner turn-major (scattered row fetches for
+            # content) and sorted the whole hit set in a temp
+            # B-tree per request. The (owner_principal, seq)
+            # index serves the ordered page directly and lets
+            # the partition count in _run_search scan the tail
+            # in seq order; turn-keyed faces keep idx_conv_owner.
+            # 200k-row local component: deep page 423 -> 87ms,
+            # single-char 219 -> 111ms, single-char deep
+            # 300 -> 146ms (index build ~137ms one-time).
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_conv_owner_seq "
+                "ON conversation_turns(owner_principal, seq)"
+            )
             # E11（2026-12-10）：共享话题加归属列。老库补列（与
             # owner_principal 同 pattern）：SQLite 以列默认值回填老行，
             # 老话题统一落入 ``__unassigned__`` 隔离区（与记忆库
@@ -2700,6 +2719,7 @@ class ConversationStore:
         params: List[Any],
         limit: int,
         offset: int,
+        partition: bool = False,
     ) -> Tuple[int, List[Any]]:
         """执行一次"总数 + 当前页"查询；调用方持锁。
 
@@ -2718,8 +2738,32 @@ class ConversationStore:
         statement, same snapshot, same order/total. Local
         200k-row component: wide window 335ms -> deferred
         248ms median; count-only lower() drop 296 -> 194ms.
+
+        Partition count, scan face only
+        (database-724eb762db06, run 53290491133 index deep
+        p95 856.6ms + single-char 789.7ms): the window still
+        materialised and temp-B-tree-sorted every hit before
+        LIMIT could bite, so a deep page paid for the whole
+        500k hit set. The page query now runs first in
+        idx_conv_owner_seq order (early exit once the page is
+        filled); a full page proves ``offset`` hits sit above
+        it, so the exact total is offset + limit + hits below
+        the page's last seq -- page scan and tail count
+        partition the owner's rows, each row's instr() runs
+        exactly once, no hit-set sort. A short page proves
+        exhaustion (total = offset + page); only an empty
+        page past the tail falls back to the full count, as
+        before. Both statements share one read transaction
+        (when the caller is not already in one) so the pair
+        keeps the window form's single snapshot. The FTS5
+        face keeps the window form: its page query cannot
+        early-exit past the MATCH posting scan, so partition
+        would scan the hit set twice there.
         """
         assert self._conn is not None
+        if partition:
+            return self._run_search_partition(
+                join, where, params, limit, offset)
         rows = self._conn.execute(
             "WITH hits AS ("
             "SELECT t.seq AS _seq, COUNT(*) OVER() AS _total "
@@ -2741,6 +2785,50 @@ class ConversationStore:
             ).fetchone()[0]
         )
         return total, []
+
+    def _run_search_partition(
+        self,
+        join: str,
+        where: str,
+        params: List[Any],
+        limit: int,
+        offset: int,
+    ) -> Tuple[int, List[Any]]:
+        """Scan-face page + tail-count partition; caller holds
+        the lock. See _run_search for the accounting proof."""
+        assert self._conn is not None
+        own_txn = not self._conn.in_transaction
+        if own_txn:
+            self._conn.execute("BEGIN")
+        try:
+            rows = self._conn.execute(
+                "SELECT t.seq, t.principal_id, t.turn, t.role, "
+                "t.content, t.created_at "
+                f"{join} WHERE {where} "
+                "ORDER BY t.seq DESC LIMIT ? OFFSET ?",
+                params + [limit, offset],
+            ).fetchall()
+            if limit > 0 and len(rows) == limit:
+                rest = int(self._conn.execute(
+                    "SELECT COUNT(*) " + join + " WHERE " + where
+                    + " AND t.seq < ?",
+                    params + [rows[-1][0]],
+                ).fetchone()[0])
+                total = offset + limit + rest
+            elif rows or offset == 0:
+                total = offset + len(rows)
+            else:
+                total = int(self._conn.execute(
+                    "SELECT COUNT(*) " + join + " WHERE " + where,
+                    params,
+                ).fetchone()[0])
+        except BaseException:
+            if own_txn:
+                self._rollback_quietly()
+            raise
+        if own_txn:
+            self._conn.execute("COMMIT")
+        return total, rows
 
     def _resolve_owner_principal(
         self, principal_id: str, known_principals: Sequence[str]
@@ -2830,7 +2918,7 @@ class ConversationStore:
             # Fingerprint total_len memo (database-90ba6bd17436):
             # SUM(LENGTH(content)) reads every row body on every
             # search (500k rows -> seconds). Count+max_seq come
-            # from idx_conv_owner; total_len is recomputed only
+            # from idx_conv_owner_seq; total_len is recomputed only
             # when they change. Same-count/max in-place rewrite
             # within one process lifetime is the accepted narrow
             # window (append/clear/delete all move count or max).
@@ -3075,7 +3163,9 @@ class ConversationStore:
         )
         with self._lock:
             try:
-                total, rows = self._run_search(join, where, params, limit_i, offset_i)
+                total, rows = self._run_search(
+                    join, where, params, limit_i, offset_i,
+                    partition=not use_fts)
             except sqlite3.Error as exc:
                 if not use_fts:
                     raise ConversationStoreError(
@@ -3092,7 +3182,8 @@ class ConversationStore:
                 where = f"{owner_clause} AND {scan_sql}"
                 params = [*owner_params, scan_param]
                 total, rows = self._run_search(
-                    join, where, params, limit_i, offset_i
+                    join, where, params, limit_i, offset_i,
+                    partition=True
                 )
 
         results = [
