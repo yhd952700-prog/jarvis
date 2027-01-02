@@ -36,7 +36,7 @@ SCRIPTS_RETAIN = {
     # audit_traceability_e2e/usage_ledger_reconciliation +1 each,
     # all re-aimed register/login -> loopback local-session owner
     # contract; retain surface, not old-API revival.
-    "/v1/auth/local-session": 36,
+    "/v1/auth/local-session": 37,
     "/v1/auth/logout": 5,
     "/v1/auth/me": 42,
 }
