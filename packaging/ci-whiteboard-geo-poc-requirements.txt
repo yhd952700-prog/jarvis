@@ -1,0 +1,14 @@
+# whiteboard/geo batch33 POC hashed pins:
+# geopy==2.5.0 (MIT verbatim wheel LICENSE Copyright
+# (c) 2006-2018 geopy authors) plus geographiclib==2.2
+# (already-shipped geodesic authority, cross-check
+# only); hashes are the full PyPI release file set for
+# each pin (universal, pip --require-hashes).
+# excalidraw half is npm @excalidraw/excalidraw@0.18.1
+# sha512-pinned in scripts/excalidraw_geopy_poc.py.
+geographiclib==2.2 \
+    --hash=sha256:952e9b9134b7f03c619ce481ea2fc19414c3cefd0b08a4152b95cadae6275427 \
+    --hash=sha256:a9bc607a19088210cd331ef72336c091252f9b4425c669ac73af75c26e39e726
+geopy==2.5.0 \
+    --hash=sha256:8ad8cc226b505ca4d272ae9a2eeba08b8a2c565fc9a04eaefc33ad49c32b51aa \
+    --hash=sha256:7b6c849f18108dcce4faa3d614e2801107b465f7b05fd3c1db9db12e225ae950

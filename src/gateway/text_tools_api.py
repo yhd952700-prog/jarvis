@@ -314,6 +314,14 @@ _CATALOG = [
      "Apache-2.0，只查状态不运行不连服务器，"
      "workflow_value 仍是唯一恢复判定权威）", "conductor",
      "Apache-2.0"),
+    ("excalidraw-check", "白板预置状态（excalidraw 钉版预置、"
+     "MIT，只查状态不导入不渲染，"
+     "定版工作台仍是唯一界面权威）", "excalidraw",
+     "MIT"),
+    ("geopy-check", "地理编码预置状态（geopy 钉版预置、"
+     "MIT，只查状态不运行不联网编码，"
+     "geo_distance 仍是唯一大地线判定权威）", "geopy",
+     "MIT"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -985,6 +993,8 @@ _EXAMPLES: Dict[str, Any] = {
     "caddy-check": ("输入 status 查 caddy HTTPS 服务器预置状态", "status", {}),
     "caveman-check": ("输入 status 查 caveman 上下文压缩预置状态", "status", {}),
     "conductor-check": ("输入 status 查 conductor 持久工作流预置状态", "status", {}),
+    "excalidraw-check": ("输入 status 查 excalidraw 白板预置状态", "status", {}),
+    "geopy-check": ("输入 status 查 geopy 地理编码预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3682,6 +3692,28 @@ def _run_conductor_check(text: str,
     return conductor_status()
 
 
+def _run_excalidraw_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.excalidraw_status import excalidraw_status
+
+    if options:
+        raise _bad("excalidraw-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("excalidraw-check text must be: status")
+    return excalidraw_status()
+
+
+def _run_geopy_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.geopy_status import geopy_status
+
+    if options:
+        raise _bad("geopy-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("geopy-check text must be: status")
+    return geopy_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5793,6 +5825,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "caddy-check": _run_caddy_check,
     "caveman-check": _run_caveman_check,
     "conductor-check": _run_conductor_check,
+    "excalidraw-check": _run_excalidraw_check,
+    "geopy-check": _run_geopy_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

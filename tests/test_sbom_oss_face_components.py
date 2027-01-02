@@ -77,6 +77,8 @@ EXPECTED = {
     "caddy": ("2.11.9", "excluded"),
     "caveman": ("5.1.0", "excluded"),
     "conductor": ("2.1.0", "excluded"),
+    "excalidraw": ("0.18.1", "excluded"),
+    "geopy": ("2.5.0", "excluded"),
 }
 
 

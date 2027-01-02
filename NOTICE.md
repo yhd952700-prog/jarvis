@@ -1030,6 +1030,33 @@ stays sole durable-resume judgement authority, shipped
 scheduler stays sole workflow authority, queue class
 2, not repaid QG owed.
 
+excalidraw (excalidraw/excalidraw, MIT verbatim
+upstream LICENSE at v0.18.1 Copyright (c) 2020
+Excalidraw; npm tarball package.json license MIT, no
+LICENSE file in tarball as read; Excalidraw+ hosted
+collaboration never taken): pinned whiteboard preset
+@excalidraw/excalidraw 0.18.1, status entry
+excalidraw-check only; not bundled, not a frontend
+dependency, src zero import. SBOM winner batch 33
+division: proven whole in Actions POC (convert
+elements, serialize/restore round-trip, scene version,
+bounds, exportToSvg in jsdom), locked workbench stays
+sole shipped UI authority, render_value stays sole
+design-component judgement authority, queue class 2,
+not repaid QG owed.
+
+geopy (geopy/geopy, MIT verbatim wheel LICENSE
+Copyright (c) 2006-2018 geopy authors): pinned
+geocoding preset geopy 2.5.0, status entry geopy-check
+only; not bundled, src zero import. SBOM winner batch
+33 division: proven whole offline in Actions POC
+(Point, geodesic + great_circle cross-checked vs
+shipped geo_distance, units, Location, Nominatim
+constructed no network, RateLimiter, bad coordinate
+fail-closed), shipped geo_distance (GeographicLib)
+stays sole geodesic authority, queue class 2, not
+repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

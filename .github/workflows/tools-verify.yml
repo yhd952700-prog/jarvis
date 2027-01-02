@@ -119,6 +119,11 @@ on:
       - "src/common/caveman_status.py"
       - "src/common/conductor_status.py"
       - "tests/test_caveman_conductor_batch32.py"
+      - "scripts/excalidraw_geopy_poc.py"
+      - "packaging/ci-whiteboard-geo-poc-requirements.txt"
+      - "src/common/excalidraw_status.py"
+      - "src/common/geopy_status.py"
+      - "tests/test_excalidraw_geopy_batch33.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -419,3 +424,8 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-skills-workflow-poc-requirements.txt
           python scripts/caveman_conductor_poc.py
+
+      - name: excalidraw + geopy whole-official POC (batch 33)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-whiteboard-geo-poc-requirements.txt
+          python scripts/excalidraw_geopy_poc.py

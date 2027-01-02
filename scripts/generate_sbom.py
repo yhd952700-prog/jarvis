@@ -1001,6 +1001,30 @@ OSS_FACE_COMPONENTS = (
      "workflow authority, not bundled",
      "https://github.com/conductor-oss/conductor",
      "durable-workflow", "excluded"),
+    ("excalidraw", "0.18.1", "MIT",
+     "pkg:npm/%40excalidraw/excalidraw@0.18.1",
+     "OSS whiteboard/geo batch 33 excalidraw preset "
+     "proven whole in Actions POC (convert elements, "
+     "serialize/restore round-trip, scene version, "
+     "bounds, exportToSvg, single exit excalidraw_status, "
+     "excalidraw-check entry); queue class-2 preset only, "
+     "locked workbench sole UI authority, render_value "
+     "sole design-component judgement, hosted "
+     "collaboration not taken, not bundled",
+     "https://github.com/excalidraw/excalidraw",
+     "whiteboard", "excluded"),
+    ("geopy", "2.5.0", "MIT",
+     "pkg:pypi/geopy@2.5.0",
+     "OSS whiteboard/geo batch 33 geopy preset proven "
+     "whole offline in Actions POC (Point parse/format, "
+     "geodesic + great_circle cross-checked vs shipped "
+     "geo_distance, units, Location, Nominatim "
+     "constructed no network, RateLimiter, bad "
+     "coordinate fail-closed, single exit geopy_status, "
+     "geopy-check entry); queue class-2 preset only, "
+     "geo_distance sole geodesic authority, not bundled",
+     "https://github.com/geopy/geopy",
+     "geocoding", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

@@ -740,6 +740,18 @@ SEED = [
      "excalidraw + geopy whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch33 claimed, buffer
+    # upcoming empty: next 714 class-2 faces google/skills
+    # + home-assistant (both class-2, no registry/status
+    # entry yet, division vs shipped authorities to prove;
+    # duplicate-checked: batches 1-33 faces done,
+    # excalidraw/geopy class-2 batch33 -- neither
+    # reseeded; glom/hijridate/holidays already registered
+    # declared, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 34: skills/home faces", 2, "heavy",
+     "google/skills + home-assistant whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

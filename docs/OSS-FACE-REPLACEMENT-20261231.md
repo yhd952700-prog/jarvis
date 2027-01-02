@@ -2305,3 +2305,47 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 白板/地理面分工（2027-01-02，SBOM赢家批次33，不销账）
+- 许可证先行逐家核原文：excalidraw MIT
+  （excalidraw/excalidraw 上游 v0.18.1 LICENSE 逐字
+  Copyright (c) 2020 Excalidraw；npm tarball
+  package.json license MIT、无 LICENSE 文件如实记，
+  Excalidraw+ 托管协作绝不拿；@excalidraw/excalidraw
+  0.18.1 sha512 完整性钉版）、geopy MIT（geopy/geopy
+  wheel licenses/LICENSE 逐字 Copyright (c) 2006-2018
+  geopy authors，geopy 2.5.0 哈希钉版闭包）。两家皆
+  四类队列 2 类。
+- 分工裁定防第二权威：excalidraw 整套官方真跑证明
+  （convertToExcalidrawElements 矩形/椭圆/文本、
+  serializeAsJSON+restore 往返、scene version、
+  common bounds、exportToSvg jsdom、Excalidraw 组件
+  出口在位）后钉版预置单出口 excalidraw_status +
+  可点入口 excalidraw-check 状态-only，定版工作台留
+  唯一随包界面权威、render_value.
+  judged_design_system_component 留唯一设计组件判定
+  权威，不作第二白板权威、不加 frontend 依赖，src
+  零 excalidraw import；geopy 整套官方真跑证明
+  （Point 解析/格式化、geodesic+great_circle 与随包
+  geo_distance 交叉一致、units、Location、Nominatim
+  只构造不联网、RateLimiter、坏坐标 fail-closed）
+  后单出口 geopy_status + 入口 geopy-check，随包
+  geo_distance（GeographicLib）留唯一大地线权威，
+  不作第二距离权威、不发真地理编码请求。真接线/真
+  地理编码服务 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写白板/地理编码余面可删，
+  本批只补两家整套真跑证明与单出口/入口、SBOM
+  缺口（两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（excalidraw+geopy
+  批次33 登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check，1270→1272 组件）/守卫
+  tests/test_excalidraw_geopy_batch33.py/四类队列
+  （excalidraw/geopy 留2类分工登记）/tools-verify
+  步（npm sha512 + pip 哈希钉版）。缓冲 upcoming
+  空，批次34 google/skills+home-assistant 种子已补
+  （scheduler SEED，核重复：批次1-33 各面已做、两家
+  皆 2 类无登记/入口，glom/hijridate/holidays 已登记
+  声明跳过）。
+- 真跑：tools-verify dispatch 待终态回填。
+- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+  不销账，送 QG。

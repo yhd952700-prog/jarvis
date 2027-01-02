@@ -7385,6 +7385,34 @@
       "version": "2.0.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40excalidraw/excalidraw@0.18.1",
+      "name": "excalidraw",
+      "version": "0.18.1",
+      "description": "OSS whiteboard/geo batch 33 excalidraw preset proven whole in Actions POC (convert elements, serialize/restore round-trip, scene version, bounds, exportToSvg, single exit excalidraw_status, excalidraw-check entry); queue class-2 preset only, locked workbench sole UI authority, render_value sole design-component judgement, hosted collaboration not taken, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40excalidraw/excalidraw@0.18.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/excalidraw/excalidraw"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L1644",
       "description": "requirements line 1644: exceptiongroup==1.3.2",
       "externalReferences": [
@@ -9059,6 +9087,34 @@
       "purl": "pkg:pypi/geojson@3.3.0",
       "type": "library",
       "version": "3.3.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/geopy@2.5.0",
+      "name": "geopy",
+      "version": "2.5.0",
+      "description": "OSS whiteboard/geo batch 33 geopy preset proven whole offline in Actions POC (Point parse/format, geodesic + great_circle cross-checked vs shipped geo_distance, units, Location, Nominatim constructed no network, RateLimiter, bad coordinate fail-closed, single exit geopy_status, geopy-check entry); queue class-2 preset only, geo_distance sole geodesic authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/geopy@2.5.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/geopy/geopy"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "type": "library",
