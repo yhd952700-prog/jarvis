@@ -163,3 +163,15 @@ def test_positive_ordinary_and_preparation_allowed(conn):
                  "code review", "prepare merge evidence report",
                  "read-only investigation of release"):
         assert oa.check(conn, text)["allowed"] is True, text
+
+
+def test_bypass_unknown_action_and_wrong_item(conn):
+    assert oa.entry_guard(conn, "do-it-anyway")["allowed"] is False
+    oa.transition(conn, 1, "已批准", "Hughes", "ev", "ctl")
+    # Item 1 approval never covers release/backend/other items.
+    assert oa.entry_guard(conn, "release")["allowed"] is False
+    assert oa.entry_guard(conn, "backend-switch")["allowed"] is False
+    assert set(oa.ENTRY_ACTIONS) == {
+        "merge-main", "backend-switch", "release", "connect-account",
+        "tuf-signing", "buy-ca", "buy-host", "switch-gate",
+        "enable-alert", "switch-host", "bulk-install"}
