@@ -13985,6 +13985,14 @@
         {
           "name": "liuhao:category",
           "value": "oss-face"
+        },
+        {
+          "name": "liuhao:ci-npm-manifest",
+          "value": "packaging/ci-npm-feishu-cli/package-lock.json"
+        },
+        {
+          "name": "liuhao:ci-npm-locked-packages",
+          "value": "7"
         }
       ]
     },
@@ -51443,6 +51451,14 @@
         {
           "name": "liuhao:category",
           "value": "oss-face"
+        },
+        {
+          "name": "liuhao:ci-npm-manifest",
+          "value": "packaging/ci-npm-pi/package-lock.json"
+        },
+        {
+          "name": "liuhao:ci-npm-locked-packages",
+          "value": "121"
         }
       ]
     },
@@ -61436,6 +61452,14 @@
         {
           "name": "liuhao:category",
           "value": "oss-face"
+        },
+        {
+          "name": "liuhao:ci-npm-manifest",
+          "value": "packaging/ci-npm-tauri-cli/package-lock.json"
+        },
+        {
+          "name": "liuhao:ci-npm-locked-packages",
+          "value": "12"
         }
       ]
     },

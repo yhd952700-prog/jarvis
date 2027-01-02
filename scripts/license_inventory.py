@@ -23,6 +23,13 @@
   npm 预置/可选 extra/CI 门禁二进制，2026-12-31 配套线补登记后
   本脚本同读该真相表，CI#458 shard9 14 项误报漂移根因），
   多/少/版本不符即漂移（--check exit 1）。
+- ci-npm 清单（packaging/ci-npm-*/package.json+package-lock.json，
+  CI-only 锁定安装）：清单 JSON/MD 带 ``ci_npm_manifests`` 段
+  （直达依赖名/版/许可证/锁内包数，真相源 generate_sbom.py
+  ci_npm_direct_deps 同读 manifests+locks）；items/count 口径仍为
+  requirements 锁定包，ci-npm 直达依赖已在 SBOM oss-face 登记
+  （scope=excluded），不重复计入 items。manifest 改版未再生
+  清单即漂移（merge-gate CI 53307939206 防复发）。
 
 口径差根因（2026-12-22 tier1 合入后 CI S片）：generate_sbom 新增
 trimmed 类别（headroom-ai）并重生 SBOM，本脚本漂移口径未同步，
@@ -227,6 +234,25 @@ def oss_face_components(root: Path = REPO_ROOT) -> Dict[str, str]:
     return components
 
 
+def ci_npm_manifests(root: Path = REPO_ROOT) -> list:
+    """ci-npm 清单直达依赖登记（真相源 generate_sbom 同读 locks）。
+
+    只取清单段需要的字段；表形状变更会在这里 loud fail。
+    """
+    module = _generate_sbom_module(root)
+    manifests = []
+    for dep in module.ci_npm_direct_deps(root):
+        manifests.append({
+            "manifest": dep["manifest"],
+            "lock": dep["lock"],
+            "name": dep["name"],
+            "version": dep["version"],
+            "license": dep["license"],
+            "locked_packages": dep["locked_packages"],
+        })
+    return manifests
+
+
 def _norm(name: str) -> str:
     return name.strip().lower().replace("_", "-")
 
@@ -288,8 +314,11 @@ def parse_sbom(path: Path = SBOM) -> Dict[str, str]:
 
 
 def build_inventory(
-    pins: Dict[str, str], registry: Dict[str, Dict[str, Any]]
+    pins: Dict[str, str], registry: Dict[str, Dict[str, Any]],
+    ci_npm: list | None = None,
 ) -> Dict[str, Any]:
+    if ci_npm is None:
+        ci_npm = ci_npm_manifests()
     items = []
     for name in sorted(pins):
         entry = registry.get(name) or {}
@@ -313,6 +342,7 @@ def build_inventory(
         "sbom": "docs/compliance/sbom-cyclonedx.json",
         "count": len(items),
         "unregistered": [i["name"] for i in items if not i["registered"]],
+        "ci_npm_manifests": ci_npm,
         "items": items,
     }
 
@@ -334,6 +364,23 @@ def render_markdown(inventory: Dict[str, Any]) -> str:
         lines.append(
             f"| {item['name']} | {item['version']} | {item['license']} | {item['risk']} |"
         )
+    ci_npm = inventory.get("ci_npm_manifests") or []
+    if ci_npm:
+        lines += [
+            "",
+            "## CI-only npm 锁定清单（packaging/ci-npm-*）",
+            "",
+            "> 直达依赖已在 SBOM 以 scope=excluded 登记，不计入上表"
+            " count；锁内传递包的许可证/integrity 以各 package-lock.json 为准。",
+            "",
+            "| 清单 | 直达依赖 | 版本 | 许可证 | 锁内包数 |",
+            "|---|---|---|---|---|",
+        ]
+        for dep in ci_npm:
+            lines.append(
+                f"| {dep['manifest']} | {dep['name']} | {dep['version']} "
+                f"| {dep['license']} | {dep['locked_packages']} |"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -348,6 +395,7 @@ def check_drift(
     trimmed: Dict[str, str] | None = None,
     oss_face: Dict[str, str] | None = None,
     registry: Dict[str, Dict[str, Any]] | None = None,
+    ci_npm: list | None = None,
 ) -> list[str]:
     """返回漂移说明列表；空 = 一致。
 
@@ -422,6 +470,12 @@ def check_drift(
             drift.append(f"版本漂移 {name}: 锁定 {pins[name]} vs SBOM {sbom[name]}")
     if inventory is not None:
         drift.extend(judged_inventory_drift(inventory, pins, registry))
+        if ci_npm is None:
+            ci_npm = ci_npm_manifests()
+        if inventory.get("ci_npm_manifests") != ci_npm:
+            drift.append(
+                "清单文件 ci_npm_manifests 与 packaging/ci-npm-* "
+                "manifests+locks 不一致（重新生成清单）")
     return drift
 
 
@@ -463,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
             f" + {len(DEV_GATE_COMPONENTS)} dev-gate 组件"
             f" + {len(trimmed_components())} trimmed 组件"
             f" + {len(oss_face_components())} oss-face 组件"
+            f"（含 {len(ci_npm_manifests())} ci-npm 直达依赖）"
             f" = SBOM 组件，清单文件一致；"
             f"未登记 {len(inventory['unregistered'])} 项"
         )

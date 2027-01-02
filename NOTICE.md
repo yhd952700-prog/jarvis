@@ -3,11 +3,11 @@
 Third-party components included in or adapted into this repository remain
 under their own licenses; see the NOTICE / THIRD_PARTY_NOTICES files in
 src/integrations/* and packaging/licenses/, and
-compliance/LICENSE-INVENTORY.json (460 locked packages) for the
+compliance/LICENSE-INVENTORY.json (459 locked packages) for the
 full inventory; docs/compliance/THIRD-PARTY-NOTICES.txt is the
 build-time payload snapshot.
 
-本仓库包含第三方开源组件，各组件分别适用其自身的许可证；完整清单见 compliance/LICENSE-INVENTORY.json（460 个锁定包）
+本仓库包含第三方开源组件，各组件分别适用其自身的许可证；完整清单见 compliance/LICENSE-INVENTORY.json（459 个锁定包）
 与 packaging/licenses/ 目录；docs/compliance/THIRD-PARTY-NOTICES.txt
 为构建期 payload 快照。
 本文件不改变、也不限制您依这些许可证享有的权利。
@@ -2236,4 +2236,4 @@ OpenTelemetry Collector contrib (otel/opentelemetry-collector-contrib:0.167.0, A
 Pipecat (pipecat-ai 1.19.0, BSD-2-Clause, Copyright (c) 2024-2026, Daily): pinned preset only, status single exit `src/common/pipecat_status.py`, entry pipecat-check; not a direct runtime dependency, not bundled, shipped src/voice session pipeline stays sole realtime authority. SBOM winner batch 21 division - whole official Pipeline/PipelineWorker/WorkerRunner POC in Actions only, switching NOT_VERIFIED pending QG/Hughes ruling, zero deletion honest, not repaid.
 LiveKit Agents (livekit-agents 1.9.8, Apache-2.0, Copyright 2023 LiveKit, Inc.): pinned preset only, status single exit `src/common/livekit_agents_status.py`, entry livekit-agents-check; not a direct runtime dependency, not bundled, livekit-api stays shipped room/token SDK and shipped voice pipeline stays sole realtime authority. SBOM winner batch 21 division - whole official Agent/ChatContext/function_tool POC in Actions only, room agent NOT_VERIFIED pending Hughes keys/approval, zero deletion honest, not repaid.
 
-
+CI-only locked npm manifests (packaging/ci-npm-feishu-cli/package.json: @larksuite/cli 1.0.102, MIT, 7 locked packages; packaging/ci-npm-pi/package.json: @earendil-works/pi-coding-agent 1.11.0, MIT, 121 locked packages; packaging/ci-npm-tauri-cli/package.json: @tauri-apps/cli 2.13.1, Apache-2.0 OR MIT, 12 locked packages): GitHub Actions installs these CLIs with npm ci from the committed manifest+package-lock.json pairs (zizmor adhoc-packages remediation), never ad-hoc; not bundled in the product. Transitive packages remain under their own licenses as recorded per-package in each package-lock.json (MIT, Apache-2.0, BSD-3-Clause, ISC, BlueOak-1.0.0, 0BSD, Apache-2.0 OR MIT); the direct dependencies are registered in docs/compliance/sbom-cyclonedx.json (scope excluded, ci-npm lock provenance) and compliance/LICENSE-INVENTORY.json ci_npm_manifests.
