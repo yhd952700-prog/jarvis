@@ -110,6 +110,34 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/%40react-three/fiber@8.18.0",
+      "name": "@react-three/fiber",
+      "version": "8.18.0",
+      "description": "OSS 3d frontend batch 23 React renderer preset over three (sole shipped 3D engine 0.188.0), whole official headless POC via @react-three/test-renderer 8.2.4 CI-only (tools-verify Actions, single exit r3f_status, r3f-check entry); not a frontend dependency, not bundled, no second scene authority",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40react-three/fiber@8.18.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/pmndrs/react-three-fiber"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/@tanstack/react-table@8.21.3",
       "name": "@tanstack/react-table",
       "version": "8.21.3",

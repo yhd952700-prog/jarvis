@@ -566,6 +566,14 @@ _CATALOG = [
     ("rolldown-check", "JS/TS 打包状态（rolldown 预置、"
      "只查状态不安装不运行不打包文件，热门零件运行须批准）",
      "rolldown", "MIT"),
+    ("three-check", "3D 引擎状态（three.js 唯一 3D 引擎权威、"
+     "懒 chunk 钉版 r188，只查状态不安装不运行不渲染，"
+     "热门零件运行须批准）",
+     "three", "MIT"),
+    ("r3f-check", "3D 声明式渲染状态（React Three Fiber 预置、"
+     "three 之上渲染层不作第二场景权威，只查状态不安装"
+     "不运行不渲染，热门零件运行须批准）",
+     "@react-three/fiber", "MIT"),
     ("openmausbot-check", "整机智能体状态（OpenMausBot 预置、"
      "只查状态不安装不运行不起机器人/虚拟机，整机对手只学"
      "设计抽零件，运行须批准）",
@@ -1088,6 +1096,10 @@ _EXAMPLES: Dict[str, Any] = {
                       "预置状态", "status", {}),
     "rolldown-check": ("输入 status 查 rolldown JS/TS 打包"
                        "预置状态", "status", {}),
+    "three-check": ("输入 status 查 three.js 3D 引擎"
+                    "权威状态", "status", {}),
+    "r3f-check": ("输入 status 查 React Three Fiber 3D "
+                  "渲染预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
                           "智能体预置状态", "status", {}),
     "kafka-bootstrap-check": ("粘贴 Kafka 代理列表",
@@ -4711,6 +4723,26 @@ def _run_rolldown_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     return rolldown_status()
 
 
+def _run_three_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.three_status import three_status
+
+    if options:
+        raise _bad("three-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("three-check text must be: status")
+    return three_status()
+
+
+def _run_r3f_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.r3f_status import r3f_status
+
+    if options:
+        raise _bad("r3f-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("r3f-check text must be: status")
+    return r3f_status()
+
+
 def _run_biome_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.biome_status import biome_status
 
@@ -5598,6 +5630,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "oxc-check": _run_oxc_check,
     "esbuild-check": _run_esbuild_check,
     "rolldown-check": _run_rolldown_check,
+    "three-check": _run_three_check,
+    "r3f-check": _run_r3f_check,
     "openmausbot-check": _run_openmausbot_check,
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,
     "nats-url-check": _run_nats_url_check,

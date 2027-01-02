@@ -5616,7 +5616,14 @@ non_python_components:
     category: frontend
     shipped: true
     source: https://github.com/mrdoob/three.js
-    evidence: 前端懒 chunk 依赖（3D Living 办公室二级视图唯一渲染引擎+官方 addons，2026-12-21 Hughes 批准室内版装入）；frontend/package.json 实测 0.188.0；全文 docs/compliance/licenses/ThreeJs-MIT.txt。场景资产 rogue-dev-studio/virtual-3d-agents-office（MIT，上游 kantor-rpg MIT、PolyHaven CC0）登记 ui2-clean/assets/living3d/LICENSE+NOTICE-kantor-rpg.txt。Kenney CC0 官网下载 403 未取到不打包不明镜像；Colyseus 评估不采用（第二同步权威）。
+    evidence: 前端懒 chunk 依赖（3D Living 办公室二级视图唯一渲染引擎+官方 addons，2026-12-21 Hughes 批准室内版装入）；frontend/package.json 实测 0.188.0；全文 docs/compliance/licenses/ThreeJs-MIT.txt。场景资产 rogue-dev-studio/virtual-3d-agents-office（MIT，上游 kantor-rpg MIT、PolyHaven CC0）登记 ui2-clean/assets/living3d/LICENSE+NOTICE-kantor-rpg.txt。Kenney CC0 官网下载 403 未取到不打包不明镜像；Colyseus 评估不采用（第二同步权威）。2027-01-01 SBOM winner batch 23 division - three 0.188.0 MIT (Copyright (c) 2010-2026 three.js authors, licence text docs/compliance/licenses/ThreeJs-MIT.txt, npm sha512 integrity pinned in POC) stays sole shipped 3D engine authority (package-lock pin r188, render_value THREE_PINNED_REVISION refuse_second_engine, lazy living-3d chunk), whole official headless scene POC in Actions, single exit three_status, entry three-check status-only, zero deletion honest, real WebGL/GPU NOT_VERIFIED, not repaid QG owed.
+  - name: "@react-three/fiber"
+    version: 8.18.0
+    license: MIT
+    category: frontend-3d
+    shipped: false
+    source: https://github.com/pmndrs/react-three-fiber
+    evidence: pmndrs/react-three-fiber 34872 stars MIT read 2027-01-01, upstream LICENSE verbatim Copyright (c) 2019-2025 Poimandres, npm @react-three/fiber 8.18.0 tarball licence field MIT with no LICENSE file in tarball, peer react >=18 <19 and three >=0.133 pairing shipped react 18.3.1 and three 0.188.0 (fiber/react majors 8<->18); pinned preset single exit src/common/r3f_status.py, status entry r3f-check only, never installs or runs fiber, never renders scenes, not a frontend dependency, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 23 division - React renderer layer over three proven whole in Actions POC via official @react-three/test-renderer 8.2.4 (MIT same monorepo, CI-only never shipped), sha512 integrity pins in POC, three stays sole 3D engine and imperative living3d chunk stays shipped scene authority, no second scene/UI authority, declarative wiring needs QG/Hughes ruling, zero deletion honest, real WebGL/GPU NOT_VERIFIED, not repaid QG owed.
   # ---------------- be-add2 分片 C（2026-12-20） ----------------
   - name: tantivy
     import_name: tantivy

@@ -528,6 +528,17 @@ SEED = [
      "threejs + r3f whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch23 claimed, buffer
+    # upcoming empty: next 714 winner faces (runtime/solver
+    # division deno + ortools, both class-1 preset with
+    # status entries already in place, node stays JS runtime
+    # authority, no second runtime/solver authority;
+    # duplicate-checked: threejs/r3f batch23 and earlier
+    # batches 1-22 faces already done).
+    ("sbom", "179/714 OSS ledger winner batch 24: runtime/solver faces", 2, "heavy",
+     "deno + ortools whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

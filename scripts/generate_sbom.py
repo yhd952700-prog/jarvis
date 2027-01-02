@@ -821,6 +821,16 @@ OSS_FACE_COMPONENTS = (
      "extra, no second model authority",
      "https://github.com/ggml-org/llama.cpp",
      "local-inference", "excluded"),
+    ("@react-three/fiber", "8.18.0", "MIT",
+     "pkg:npm/%40react-three/fiber@8.18.0",
+     "OSS 3d frontend batch 23 React renderer preset over "
+     "three (sole shipped 3D engine 0.188.0), whole official "
+     "headless POC via @react-three/test-renderer 8.2.4 "
+     "CI-only (tools-verify Actions, single exit r3f_status, "
+     "r3f-check entry); not a frontend dependency, not "
+     "bundled, no second scene authority",
+     "https://github.com/pmndrs/react-three-fiber",
+     "frontend-3d", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

@@ -1793,3 +1793,46 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 3D前端面分工（2027-01-01，SBOM赢家批次23，不销账）
+- 许可证先行逐家核原文：three 0.188.0 MIT（Copyright
+  (c) 2010-2026 three.js authors，全文
+  docs/compliance/licenses/ThreeJs-MIT.txt，npm sha512
+  integrity 钉版）、@react-three/fiber 8.18.0 MIT（上游
+  LICENSE 逐字，Copyright (c) 2019-2025 Poimandres；npm
+  tarball 只有 MIT licence 字段、无 LICENSE 文件，如实
+  注记；sha512 integrity 钉版）。官方无头渲染器
+  @react-three/test-renderer 8.2.4（MIT，同 monorepo）
+  只在 CI 真跑，不进仓不随包。
+- 分工裁定防第二权威：three 留唯一随包 3D 引擎权威
+  （frontend package-lock 钉 r188、懒 chunk
+  living-3d.js、render_value THREE_PINNED_REVISION +
+  refuse_second_engine），单出口 three_status（本批补）+
+  可点入口 three-check 状态-only，3D 办公室二级视图为
+  随包可点入口；r3f=three 之上 React 渲染层整套官方
+  真跑证明（声明式两 mesh 场景/reconciler diff/useFrame
+  advance/unmount，与 three 命令式同场景 mesh 数交叉），
+  peer react >=18 <19 配随包 react 18.3.1（fiber/react
+  大版本 8<->18），单出口 r3f_status（本批补）+ 入口
+  r3f-check 状态-only，不加 frontend 依赖、不作第二
+  场景/UI 权威，声明式接线待 QG/Hughes 裁定。真
+  WebGL/GPU/真用户场景 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写 3D 引擎余面可删，命令式
+  living3d chunk 为随包场景权威不变，本批只补两家整套
+  真跑交叉证明与单出口/入口/SBOM 缺口。
+- 配套同批：NOTICE/oss-registry（两家批次23 分工
+  登记，r3f 新登记 frontend-3d excluded）/SBOM（r3f
+  组件缺口补齐 regen+--check，three 随包组件已在）/
+  守卫 tests/test_three_r3f_batch23.py/四类队列（两家
+  留1类分工登记）/tools-verify 步（npm 精确版+sha512
+  integrity 钉版整装）。缓冲 upcoming 空，批次24
+  deno+ortools 种子已补（scheduler SEED，核重复：
+  批次1-22 各面与本批 threejs/r3f 已做）。
+- 真跑：tools-verify 终态待回填（推恢复分支后等 run
+  终态再补 run id 与日志证据）。本机只做守卫预检与
+  POC 夹具轻量预演，真跑证据以 Actions 为准。真
+  WebGL/GPU/真用户场景 NOT_VERIFIED（待 QG/Hughes
+  裁定）。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI 待终态回填（整仓终态另计）。
+  不销账，送 QG。

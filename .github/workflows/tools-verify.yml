@@ -74,6 +74,10 @@ on:
       - "src/common/ollama_status.py"
       - "src/common/llama_cpp_status.py"
       - "tests/test_local_inference_batch22.py"
+      - "scripts/three_r3f_poc.py"
+      - "src/common/three_status.py"
+      - "src/common/r3f_status.py"
+      - "tests/test_three_r3f_batch23.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -256,6 +260,9 @@ jobs:
           test -x "$OLLAMA_BIN" && test -x "$LLAMA_SERVER_BIN"
           "$OLLAMA_BIN" --version
           python scripts/local_inference_poc.py
+
+      - name: threejs + r3f whole-official POC (batch 23)
+        run: python scripts/three_r3f_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

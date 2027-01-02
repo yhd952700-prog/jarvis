@@ -519,6 +519,26 @@ the user opens the 3D office secondary view. Scene assets under
 rogue-dev-studio/virtual-3d-agents-office (MIT; upstream
 kantor-rpg MIT, PolyHaven CC0), licences in that directory.
 Full text: `docs/compliance/licenses/ThreeJs-MIT.txt`.
+SBOM winner batch 23 division: three 0.188.0 stays the sole
+shipped 3D engine authority (package-lock pin r188,
+render_value pinned revision, no second engine), proven
+whole in Actions POC (headless scene graph, raycast,
+animation, JSON roundtrip, dispose; real WebGL/GPU
+NOT_VERIFIED); status entry three-check only.
+
+React Three Fiber (MIT License, Copyright (c) 2019-2025
+Poimandres, upstream LICENSE verbatim; npm tarball carries
+the MIT licence field, no LICENSE file): `@react-three/fiber`
+8.18.0 is a pinned preset only -- not a frontend dependency,
+not bundled, installed or redistributed. SBOM winner batch
+23 division: React renderer layer over three proven whole
+in Actions POC via the official pmndrs headless renderer
+`@react-three/test-renderer` 8.2.4 (MIT, same monorepo,
+CI-only, never shipped), pairing react 18.3.1 (fiber/react
+majors 8<->18); it does not become a second scene/UI
+authority, declarative wiring needs a QG/Hughes ruling.
+Status entry r3f-check only; installing and any run need
+Hughes approval.
 
 agent-desktop (Apache License 2.0, optional computer-control engine):
 Copyright vercel-labs contributors. Used only as an external CLI
