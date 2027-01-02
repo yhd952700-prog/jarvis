@@ -37,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "src/common/image_value.py": (3, 3, 0, 1),
-    "src/common/index_value.py": (2, 2, 0, 1),
+    "src/common/index_value.py": (3, 2, 1, 1),
     "src/common/invite_value.py": (3, 3, 0, 1),
     "src/common/journal_value.py": (3, 3, 0, 0),
 }
