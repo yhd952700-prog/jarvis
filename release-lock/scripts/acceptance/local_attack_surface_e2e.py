@@ -1679,12 +1679,15 @@ def _installer_spec_audit(text: str) -> Dict[str, bool]:
             r"(?im)^\s*closeapplications\s*=\s*yes\s*$", setup
         )
         is not None,
+        # Whitespace/newlines in the .iss call layout must not
+        # false-fail the guard (CI 53269057195): collapse runs.
         "autostart_orphan_sweep_owned": (
-            "regquerystringvalue(hkcu" in clean
+            "regquerystringvalue(hkcu" in re.sub(r"\s+", "", clean)
             and "currentversion\\run" in clean
             and "jarvisaios" in clean
-            and "expandconstant('{app}') + '\\'" in clean
-            and "regdeletevalue(hkcu" in clean
+            and "expandconstant('{app}')+'\\'" in re.sub(
+                r"\s+", "", clean)
+            and "regdeletevalue(hkcu" in re.sub(r"\s+", "", clean)
         ),
     }
 
