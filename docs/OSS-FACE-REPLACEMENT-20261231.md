@@ -2114,6 +2114,16 @@
   assistant-ui+anarlog 种子已补（scheduler SEED，
   核重复：批次1-29 各面已做、两家皆 2 类无登记/
   入口）。
-- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
-- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
-  tools-verify 终态为准。不销账，送 QG。
+- 真跑：tools-verify run 53276404199 success
+  @cad832ab6，a2ui+ag-ui 步绿
+  （A2UI_AGUI_POC a2ui-core=0.10.0 protocol=1.0
+  components=18 surface=lifecycle-ok
+  bad=INTEGRITY_ERROR ag-ui-protocol=1.0.1
+  protocol=1.0 events=9 sse=ok bad=ValidationError
+  total=27）；首跑即绿。守卫 12 passed
+  （--noconftest 标注，含批次28 守卫）+ ruff F,E9
+  clean + SBOM regen/--check 绿（1262→1264 组件）。
+  真接线 NOT_VERIFIED。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
