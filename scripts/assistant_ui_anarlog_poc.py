@@ -66,13 +66,21 @@ import { JSDOM } from 'jsdom';
 const dom = new JSDOM('<!doctype html><html><body>' +
   '<div id="root"></div></body></html>',
   { url: 'http://localhost/' });
-globalThis.window = dom.window;
-globalThis.document = dom.window.document;
-globalThis.navigator = dom.window.navigator;
-globalThis.HTMLElement = dom.window.HTMLElement;
-globalThis.Element = dom.window.Element;
-globalThis.Node = dom.window.Node;
-globalThis.getComputedStyle = dom.window.getComputedStyle;
+for (const [key, value] of Object.entries({
+  window: dom.window, document: dom.window.document,
+  navigator: dom.window.navigator,
+  HTMLElement: dom.window.HTMLElement,
+  Element: dom.window.Element, Node: dom.window.Node,
+  getComputedStyle: dom.window.getComputedStyle,
+  MutationObserver: dom.window.MutationObserver,
+  ResizeObserver: dom.window.ResizeObserver ||
+    class { observe() {} unobserve() {} disconnect() {} },
+  IntersectionObserver: dom.window.IntersectionObserver ||
+    class { observe() {} unobserve() {} disconnect() {} },
+})) {
+  Object.defineProperty(globalThis, key,
+    { value, configurable: true, writable: true });
+}
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
