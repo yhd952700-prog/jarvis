@@ -1490,3 +1490,33 @@
 - 五条件：真装✓（CI 哈希真装）真跑✓（POC 面）入口✓
   配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 前端lint面分工（2027-01-01，SBOM赢家批次15，不销账）
+- 许可证先行逐家核原文：@biomejs/biome 2.6.12
+  MIT OR Apache-2.0（npm tarball LICENSE-MIT 逐字，
+  Copyright (c) 2023 Biome Developers and Contributors；
+  frontend devDependency 钉版）、oxlint 1.100.0 MIT
+  （npm tarball LICENSE 逐字，Copyright (c) 2024-present
+  VoidZero Inc. & Contributors、Copyright (c) 2023
+  Boshen；状态预置钉版）。
+- 分工裁定防第二权威：biome=前端 lint/format 唯一权威
+  （frontend/biome.json 单一配置、lint:biome 脚本，单
+  出口 biome_status + 可点入口 biome-check 状态-only
+  审批门不变）；oxc/oxlint=整套官方真跑证明，但本批
+  不作第二仓门——不加 oxlint devDependency/仓门，待
+  QG/Hughes 切门裁定，不对存量加 repo-wide oxlint 门
+  造红。单出口 oxc_status + 可点入口 oxc-check
+  状态-only 不变。
+- 删自研 0 行（如实）：两面无手写 linter/formatter
+  余面。
+- 配套同批：NOTICE/oss-registry/SBOM（biome 已在册，
+  oxlint 预置登记同 ty 先例，regen 核对）/守卫
+  tests/test_frontend_lint_batch15.py/四类队列（两家
+  留1类分工登记）/tools-verify 步（POC 临时前缀
+  npm 钉版整装）。缓冲 upcoming 空，批次16
+  esbuild+rolldown 种子已补（scheduler SEED）。
+- 真跑：待 tools-verify 终态回填（NOT_VERIFIED）。
+  repo-wide oxlint 门切换 NOT_VERIFIED（待 QG/Hughes
+  裁定）。
+- 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
+  CI△。不销账，送 QG。

@@ -405,6 +405,15 @@ SEED = [
      "biome + oxc whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch15 claimed, buffer
+    # upcoming empty: next 714 winner faces (frontend
+    # bundler division esbuild + rolldown, vite already the
+    # build authority, both class-1 presets with status
+    # exits/entries already in place).
+    ("sbom", "179/714 OSS ledger winner batch 16: frontend bundler faces", 2, "heavy",
+     "esbuild + rolldown whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

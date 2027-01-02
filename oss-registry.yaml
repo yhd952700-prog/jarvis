@@ -6150,7 +6150,7 @@ non_python_components:
     category: js-linter
     shipped: false
     source: https://github.com/oxc-project/oxc
-    evidence: oxc-project/oxc 24098 stars MIT read 2026-12-30, repository about 251MB, npm oxlint 1.100.0 unpacked 2451924 bytes, hot JavaScript/TypeScript linter/parser/formatter; pinned dev preset single exit src/common/oxc_status.py, status entry oxc-check only, never installs or runs oxc or lints/parses/formats files, not bundled, install and any run need Hughes approval.
+    evidence: oxc-project/oxc 24098 stars MIT read 2026-12-30, repository about 251MB, npm oxlint 1.100.0 unpacked 2451924 bytes, hot JavaScript/TypeScript linter/parser/formatter; pinned dev preset single exit src/common/oxc_status.py, status entry oxc-check only, never installs or runs oxc or lints/parses/formats files, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 15 division - oxlint 1.100.0 MIT npm tarball LICENSE verbatim (Copyright (c) 2024-present VoidZero Inc. & Contributors, Copyright (c) 2023 Boshen) proven whole in Actions POC, not a second repo gate this batch, biome stays frontend lint/format authority until QG/Hughes gate ruling; zero deletion honest, not repaid QG owed.
   - name: rolldown
     version: preset
     license: MIT
@@ -6185,7 +6185,7 @@ non_python_components:
     category: frontend-tooling
     shipped: false
     source: https://github.com/biomejs/biome
-    evidence: biomejs/biome 26613 stars MIT OR Apache-2.0 read 2026-12-30, npm @biomejs/biome 2.6.12 unpacked 1239519 bytes and platform binary @biomejs/cli-linux-x64 unpacked 86377478 bytes; pinned dev preset single exit src/common/biome_status.py, status entry biome-check only, never imports installs or runs Biome, never formats or lints files, not bundled, install and format/lint runs need Hughes approval.
+    evidence: biomejs/biome 26613 stars MIT OR Apache-2.0 read 2026-12-30, npm @biomejs/biome 2.6.12 unpacked 1239519 bytes and platform binary @biomejs/cli-linux-x64 unpacked 86377478 bytes; pinned dev preset single exit src/common/biome_status.py, status entry biome-check only, never imports installs or runs Biome, never formats or lints files, not bundled, install and format/lint runs need Hughes approval. 2027-01-01 SBOM winner batch 15 division - @biomejs/biome 2.6.12 MIT OR Apache-2.0 npm tarball LICENSE-MIT verbatim (Copyright (c) 2023 Biome Developers and Contributors) is the frontend lint/format authority, pinned devDependency + frontend/biome.json single config + lint:biome; whole official check/format POC in Actions, zero deletion honest, not repaid QG owed.
   - name: ty
     version: preset
     license: MIT

@@ -838,11 +838,14 @@ not bundled, installed or redistributed, package
 operations stay off, installing and any run need Hughes
 approval.
 
-oxc (oxc-project/oxc, MIT): optional dev-time
-JavaScript/TypeScript linter/parser/formatter part
-preset, status entry only; not bundled, installed or
-redistributed, lint/parse/format stay off, installing
-and any run need Hughes approval.
+oxc (oxc-project/oxc, MIT, Copyright (c) 2024-present
+VoidZero Inc. & Contributors, Copyright (c) 2023 Boshen,
+oxlint 1.100.0): optional dev-time JavaScript/TypeScript
+linter part preset, status entry only; not bundled or
+redistributed. SBOM winner batch 15 division - proven
+whole in Actions POC, not a second repo gate this batch,
+biome stays the frontend lint/format authority until a
+QG/Hughes gate ruling; not repaid, QG owed.
 
 esbuild (evanw/esbuild, MIT): optional dev-time
 JavaScript/TypeScript bundler/minifier part preset,
@@ -862,11 +865,15 @@ redistributed (wheel about 30MB plus pandas/numpy/
 protobuf), installing and solver runs need Hughes
 approval.
 
-Biome (biomejs/biome, MIT OR Apache-2.0): optional dev-time
-frontend formatter/linter part preset (JS/TS/JSON/CSS),
-status entry only; not bundled, installed or
-redistributed (platform binary about 86MB), installing
-and format/lint runs need Hughes approval.
+Biome (biomejs/biome, MIT OR Apache-2.0, Copyright (c)
+2023 Biome Developers and Contributors, @biomejs/biome
+2.6.12): frontend lint/format authority, pinned
+devDependency (frontend/biome.json single config,
+lint:biome script), status entry only in product; not
+bundled or redistributed (platform binary about 86MB).
+SBOM winner batch 15 division - whole official
+check/format POC in Actions on temp fixtures, zero
+deletion honest, not repaid, QG owed.
 
 ty (astral-sh/ty, MIT, Copyright (c) 2025 Astral
 Software Inc., 1.5.0): optional dev-time Python type

@@ -38,6 +38,10 @@ on:
       - "src/common/ruff_status.py"
       - "src/common/ty_status.py"
       - "tests/test_lint_type_batch14.py"
+      - "scripts/frontend_lint_poc.py"
+      - "src/common/biome_status.py"
+      - "src/common/oxc_status.py"
+      - "tests/test_frontend_lint_batch15.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -176,6 +180,9 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-lint-type-poc-requirements.txt
           python scripts/lint_type_poc.py
+
+      - name: biome + oxc whole-package POC (batch 15)
+        run: python scripts/frontend_lint_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |
