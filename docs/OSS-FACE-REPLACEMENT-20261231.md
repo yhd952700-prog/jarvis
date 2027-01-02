@@ -1584,9 +1584,13 @@
   npm/pip 钉版整装，uv 优先用 CI 哈希钉版）。缓冲
   upcoming 空，批次18 polars+duckdb 种子已补
   （scheduler SEED）。
-- 真跑：待 tools-verify 终态回填（NOT_VERIFIED）；本地
-  POC 先行绿（vite build dist marker、uv init/lock/
-  sync/run=5/compile）。vite→rolldown 切换、uv 正式包
-  内置 NOT_VERIFIED（待 QG/Hughes 裁定）。
-- 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
-  CI△。不销账，送 QG。
+- 真跑：tools-verify run 53243363425 success
+  （SHA 59ae4a5ad，batch17 步绿）：vite version=5.4.21
+  build=dist marker=jarvis-vite-poc bad=unresolved PASS；
+  uv version=0.14.0 init+lock+sync+run=5 pip-list=ok
+  compile=packaging==24.2 bad=unresolved PASS。
+  vite→rolldown 切换、uv 正式包内置 NOT_VERIFIED
+  （待 QG/Hughes 裁定）。
+- 五条件：真装✓（CI npm/pip 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
