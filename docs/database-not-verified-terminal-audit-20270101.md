@@ -1,5 +1,26 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-8f41da3e0bf1
+chat step third pass, awaiting QG) at recovery-branch HEAD
+`4b16e75ad` (= github `recovery/ci-root-cause-20261231` tip,
+verified by ls-remote). Bounded list warmup probe
+(probe_limit=50): session-scale run `53309114087` success
+@`4b16e75ad`, chat_step 314.5ms (was 1941.2ms run
+`53307722604`, probes 1745.3ms of it; now probes 89.9ms =
+list_probe 81.7ms + mount_probe 8.3ms, imports 206.8ms,
+store 216.5ms), slow_count=0, check_fail_count=0, steady
+list p95 73.2ms, mount concurrency p95 922.1ms. Honest
+disclosure: list_warmup_ms rose to 2160.3ms (was 541.9ms
+run `53303764871`) -- the bounded probe no longer
+pre-judges all 1000 persisted keys in background warmup,
+so first-list judgement of remaining ids lands in
+list_warmup; cost moved, not hidden, steady gates
+unchanged and green. Full list semantics unchanged
+(probe_limit only bounds warmup; garbage limit = full
+list, guard test). Cross-version stays PINNED
+NOT_VERIFIED 0/4; whole-CI terminal still
+OWED-BY-CI-WATCH. Seven-debt repayment is not claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-c096d6bc7b3a) at
 recovery-branch HEAD `e66ea7efb` (= github
 `recovery/ci-root-cause-20261231` tip, verified by ls-remote).
