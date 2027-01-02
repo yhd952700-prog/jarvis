@@ -45,7 +45,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 PINS = ["@excalidraw/excalidraw@0.18.1", "react@18.3.1",
-        "react-dom@18.3.1", "jsdom@31.3.0"]
+        "react-dom@18.3.1", "jsdom@31.3.0",
+        "esbuild@0.28.2"]
 INTEGRITY = {
     "node_modules/@excalidraw/excalidraw":
         "sha512-6i5Gt7IDTOH//qa0Z315Ly5iVRhjWpu2whrlQFqkuwrkKUWgRsMk0P5qdE7bpyDpai7jeLeWYkyj1eVAfni1lw==",
@@ -55,6 +56,8 @@ INTEGRITY = {
         "sha512-5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==",
     "node_modules/jsdom":
         "sha512-hyf2HAV7ephSEDFJmJDEgNqPb303dTULcAgSJWnbNMzSd1Rcaj/CNZ6NUKnA3b59WvlMnq4jufTJ1x9TNY1fmQ==",
+    "node_modules/esbuild":
+        "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
 }
 
 FIXTURE = r"""
@@ -157,7 +160,25 @@ def excalidraw_part() -> dict:
         assert pkg["version"] == "0.18.1", pkg["version"]
         assert pkg["license"] == "MIT", pkg["license"]
         (base / "fixture.mjs").write_text(FIXTURE)
-        run = _run(["node", "fixture.mjs"], cwd=base, env=env)
+        # Official consumption is via a bundler: the ESM
+        # bundle imports open-color.json without an import
+        # attribute, which bare Node 24 refuses
+        # (ERR_IMPORT_ATTRIBUTE_MISSING, run 53295154809).
+        # Bundle with pinned esbuild (batch 16 minifier
+        # authority), jsdom external, then run whole.
+        bundle = _run(
+            ["node", "-e",
+             "require('esbuild').buildSync({"
+             "entryPoints:['fixture.mjs'],bundle:true,"
+             "platform:'node',format:'esm',"
+             "external:['jsdom'],"
+             "outfile:'fixture.bundle.mjs',"
+             "define:{'process.env.NODE_ENV':"
+             "'\"production\"'}})"],
+            cwd=base, env=env)
+        assert bundle.returncode == 0, bundle.stderr[-2000:]
+        run = _run(["node", "fixture.bundle.mjs"],
+                   cwd=base, env=env)
         assert run.returncode == 0, (
             run.stdout[-2000:] + run.stderr[-2000:])
         out = json.loads(run.stdout.strip().splitlines()[-1])
