@@ -520,6 +520,26 @@ SEED = [
      "lowering, no rerun-as-fix",
      "Actions success + warmup evidence, guard same batch, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 chat step double-low QG pass (run
+    # 53311418224 chat_step 352.0ms list_warmup 492.9ms,
+    # database done55 queue empty): mount_warmup 1167.4ms is
+    # now the highest disclosed cold cost vs the 2000ms gate
+    # (steady mount p95 971.0ms that run).
+    ("database", "Session mount warmup cold margin second pass",
+     1, "heavy",
+     "Cold mount_warmup 1167.4ms run 53311418224 disclosed; "
+     "root-cause cold mount path, no gate lowering, no cost "
+     "moving into chat/list double-low, no rerun-as-fix",
+     "Actions success + mount/chat/list warmup evidence, "
+     "guard same batch, QG pass",
+     "replenish"),
+    ("database", "Database terminal audit refresh after mount warmup second",
+     2, "light",
+     "Refresh NOT_VERIFIED terminal audit after mount warmup "
+     "second pass; cross-version 0/4 pinned + whole-CI owed "
+     "honest, seven-debt not claimed",
+     "Audit doc + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
