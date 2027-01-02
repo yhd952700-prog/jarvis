@@ -3157,17 +3157,16 @@ def chat_sessions(
             for session_id in sessions
         }
     # Hermes lifecycle fields (additive; old clients ignore them).
+    # Reuse the titles resolve (database-e86ada291c35): resolving
+    # the same page twice was 50 extra has_rows walks per list
+    # request and cannot pick a different key within one request.
     lifecycle: Dict[str, str] = {}
     try:
         conv = get_conversation_store()
-        keys = {
-            session_id: _resolve_history_principal(
-                users.get(session_id), session_id)
-            for session_id in sessions
-        }
-        by_key = conv.session_lifecycle_statuses(list(keys.values()))
+        by_key = conv.session_lifecycle_statuses(
+            list(_title_keys.values()))
         lifecycle = {
-            session_id: by_key.get(keys[session_id], "active")
+            session_id: by_key.get(_title_keys[session_id], "active")
             for session_id in sessions
         }
     except Exception:  # noqa: BLE001 - 生命周期字段不拖垮列表

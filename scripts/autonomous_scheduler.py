@@ -381,6 +381,25 @@ SEED = [
      "else keep pinned disposition with evidence",
      "Evidence or pinned disposition + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database queue empty (done 38,
+    # audit starved_after_delivery): session-list first-screen
+    # p95 margin is the thinnest remaining row.
+    ("database", "Session list first-screen p95 margin hardening",
+     1, "heavy",
+     "Session list p95 1310/1371ms vs 2000ms gate at 1000 "
+     "sessions/500k rows; root-cause per-request work and "
+     "harden list path, no gate lowering, no rerun-as-fix",
+     "Actions success + list p95 evidence with margin, guard "
+     "same batch, QG pass",
+     "replenish"),
+    ("database", "Session mount residual runner-fluctuation margin",
+     2, "heavy",
+     "Mount p95 residual after batch3 judged-transport fix; "
+     "slow-runner fluctuation (2979ms at 1.7x runner) margin "
+     "from less per-read work only, no gate lowering",
+     "Actions success + mount p95 evidence with margin, guard "
+     "same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

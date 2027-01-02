@@ -1287,14 +1287,7 @@ COMMAND_MAX_ITEMS = 64
 COMMAND_ITEM_MAX_CHARS = 4096
 
 
-def chat_session_id_or_none(value: Any) -> Optional[str]:
-    """Chat session bare id / persisted key, or None.
-
-    Persisted keys (``jarvis-{owner}-{session}``) run longer
-    than a bare token, so the bound is wider; shape is the
-    same single token -- a list previously registered the
-    repr key ``jarvis-['s1']`` and a blank id ``jarvis-``.
-    """
+def _chat_session_id_or_none_uncached(value: Any) -> Optional[str]:
     judged = session_id_or_none(value, CHAT_SESSION_ID_MAX_CHARS)
     if judged is not None:
         return judged
@@ -1310,6 +1303,35 @@ def chat_session_id_or_none(value: Any) -> Optional[str]:
                     and "-" in rest:
                 return text
     return None
+
+
+# Session-list p95 hardening (database-e86ada291c35): the list
+# face re-judges every persisted key on every request (1000
+# distinct rests at 1000 sessions, ~49ms of the ~55ms
+# list_session_ids locally, list p95 1310/1371ms vs the
+# 2000ms gate). The verdict is a pure function of the exact
+# input; memoise bounded like the stored_* mount hardening.
+# Only exact str within a short bound is cached (evil
+# subclasses / overlong inputs judge direct, uncached).
+from functools import lru_cache as _lru_cache
+
+
+@_lru_cache(maxsize=8192)
+def _chat_session_id_cached(value: str) -> Optional[str]:
+    return _chat_session_id_or_none_uncached(value)
+
+
+def chat_session_id_or_none(value: Any) -> Optional[str]:
+    """Chat session bare id / persisted key, or None.
+
+    Persisted keys (``jarvis-{owner}-{session}``) run longer
+    than a bare token, so the bound is wider; shape is the
+    same single token -- a list previously registered the
+    repr key ``jarvis-['s1']`` and a blank id ``jarvis-``.
+    """
+    if type(value) is str and len(value) <= 256:
+        return _chat_session_id_cached(value)
+    return _chat_session_id_or_none_uncached(value)
 
 
 def session_token_set_or_none(

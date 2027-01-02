@@ -162,7 +162,7 @@ def chat_content_or_none(value: Any) -> Optional[str]:
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def chat_principal_or_none(value: Any) -> Optional[str]:
+def _chat_principal_or_none_uncached(value: Any) -> Optional[str]:
     # Chat check e: NBSP/multi-space/NFD spellings split one
     # principal into two histories (write trimmed, reads used
     # the raw spelling), reserved role:/principal:/global_legacy
@@ -200,6 +200,26 @@ def chat_principal_or_none(value: Any) -> Optional[str]:
     if judged_participant_id(label) is None:
         return None
     return label
+
+
+# Session-list p95 hardening (database-e86ada291c35): the list
+# face judges the same page keys repeatedly per request
+# (has_rows resolve + titles bulk, ~0.25ms per judgement
+# locally). Pure verdict of the exact input; memoise bounded
+# like the stored_* mount hardening below. Only exact str
+# within a short bound is cached; garbage judges direct.
+from functools import lru_cache as _principal_lru_cache
+
+
+@_principal_lru_cache(maxsize=8192)
+def _chat_principal_cached(value: str) -> Optional[str]:
+    return _chat_principal_or_none_uncached(value)
+
+
+def chat_principal_or_none(value: Any) -> Optional[str]:
+    if type(value) is str and len(value) <= 256:
+        return _chat_principal_cached(value)
+    return _chat_principal_or_none_uncached(value)
 
 
 def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
