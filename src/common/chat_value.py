@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from src.common.principal_names import RESERVED_SPACE_IDS
 from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, JOINER_CHARS, clamped_int_or_none
-from src.common.policy_value import WINDOWS_ADS_SUFFIXES
+from src.common.policy_value import SHADOW_IL_VARIANTS, WINDOWS_ADS_SUFFIXES
 
 import json
 import math
@@ -197,7 +197,7 @@ def _titles_session_gate(label: str) -> bool:
     if any(part.startswith("xox") for part in preceding):
         return False
     joined = "-".join(preceding)
-    for one in ("l", "i"):
+    for one in SHADOW_IL_VARIANTS:
         folded = joined.translate(str.maketrans(
             {"0": "o", "1": one, "3": "e", "4": "a",
              "5": "s", "7": "t"}))
