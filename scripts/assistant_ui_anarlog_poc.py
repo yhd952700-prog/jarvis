@@ -251,7 +251,7 @@ def anarlog_part(tmp: Path) -> int:
               probe.returncode, probe.stdout.strip()[:120],
               probe.stderr.strip()[:200])
         if ANARLOG_VERSION in probe.stdout:
-            cli, ver = cand, probe
+            cli = cand
             break
     assert cli is not None, "no anarlog CLI answered version"
     print("anarlog cli", cli.relative_to(dest))

@@ -103,6 +103,8 @@ BARE_CONNECT_REGISTRY = {
     "scripts/measure_coldstart_fsync.py": (1, "bench"),
     "scripts/ops/db_migration_drill.py": (2, "drill"),
     "scripts/upgrade_drill.py": (3, "drill"),
+    "scripts/assistant_ui_anarlog_poc.py": (1, "bench"),
+    "scripts/owner_approval.py": (1, "entry-body"),
 }
 
 _CONNECT_RE = re.compile(r"\bsqlite3\.connect\s*\(")
