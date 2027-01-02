@@ -367,6 +367,14 @@ _session_users: Dict[str, str] = {}
 _MAX_SESSIONS_DEFAULT = 128
 _session_last_used: Dict[str, float] = {}
 _sessions_lock = threading.Lock()
+# Register memo (database-90ba6bd17436): read-history re-register
+# of the same (key, principal, space) in one process is idempotent
+# apart from updated_at; skipping repeats removes an upsert+commit
+# +full-row judgement per history read (20-concurrent mount).
+# Different space still registers (cross-Space mismatch preserved);
+# delete_session invalidates.
+_registered_sessions: set = set()
+_registered_lock = threading.Lock()
 # 冷会话构造锁按会话粒度：``JarvisAssistant(...)``（历史加载 + 工具生命周期）
 # 在全局锁**外**执行，不同会话可并发冷启动；同一会话仍严格只构造一次。
 # mutex-check-c: entries are [lock, refs] -- removing the entry
@@ -540,8 +548,17 @@ def _register_chat_session(
             )
             # Hermes lifecycle: create/register binds the request Space
             # (write-once) and touches activity; cross-Space fails closed.
-            register(history_principal, principal or "",
-                     space_id=_clean_space_id(space_id), source="gateway")
+            _memo_key = (history_principal, principal or "",
+                         _clean_space_id(space_id))
+            with _registered_lock:
+                _seen = _memo_key in _registered_sessions
+            if not _seen:
+                register(history_principal, principal or "",
+                         space_id=_clean_space_id(space_id),
+                         source="gateway")
+                with _registered_lock:
+                    if len(_registered_sessions) < 100000:
+                        _registered_sessions.add(_memo_key)
             from ..integrations.hermes.session_lifecycle import (
                 session_lifecycle_enabled,
             )
@@ -803,6 +820,11 @@ def delete_session(session_id: str, principal: Optional[str] = None) -> bool:
     此时按同一套新旧键规则清空持久库，保证列表里的会话能删掉。
     """
     key = _session_key(principal, session_id)
+    with _registered_lock:
+        _registered_sessions.difference_update(
+            {item for item in _registered_sessions
+             if item[0] in _history_principal_candidates(
+                 principal, session_id)})
     with _sessions_lock:
         assistant = _sessions.pop(key, None)
         _session_users.pop(key, None)
@@ -3049,10 +3071,25 @@ def chat_sessions(
             "has_more": offset + len(sliced) < total, "offset": offset}
     users = {sid: users[sid] for sid in sliced if sid in users}
     sessions = page["sessions"]
-    titles = {
-        session_id: session_title(session_id, users.get(session_id))
+    # Bulk titles (database-90ba6bd17436): one page, two queries,
+    # not 50x get_chat_session+load(1) judgements.
+    _title_keys = {
+        session_id: _resolve_history_principal(
+            users.get(session_id), session_id)
         for session_id in sessions
     }
+    try:
+        _bulk = get_conversation_store().session_titles_bulk(
+            list(_title_keys.values()))
+        titles = {
+            session_id: _bulk.get(_title_keys[session_id], "")
+            for session_id in sessions
+        }
+    except Exception:  # noqa: BLE001 - 标题批量失败回落逐个
+        titles = {
+            session_id: session_title(session_id, users.get(session_id))
+            for session_id in sessions
+        }
     # Hermes lifecycle fields (additive; old clients ignore them).
     lifecycle: Dict[str, str] = {}
     try:

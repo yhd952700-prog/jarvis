@@ -87,3 +87,5 @@ def test_gateway_search_bounded_fetch_pinned():
     store = (ROOT / "src" / "ai" / "conversation_store.py").read_text(
         encoding="utf-8")
     assert "_tantivy_len_memo" in store
+    assert "session_titles_bulk" in store
+    assert "_registered_sessions" in chat

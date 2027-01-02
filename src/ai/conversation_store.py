@@ -2410,6 +2410,46 @@ class ConversationStore:
         row = self.get_chat_session(principal_id)
         return row["title"] if row else ""
 
+    def session_titles_bulk(
+            self, principal_ids: Sequence[str]) -> Dict[str, str]:
+        """批量标题（database-90ba6bd17436）：一页会话两次查询。
+
+        语义同逐个 session_title：chat_sessions 人工标题优先，
+        否则首条消息前 16 字。旧路径每会话 get_chat_session
+        全字段判定 + load(limit=1)，50 会话首屏 p95 2.6s。
+        """
+        keys = [k for k in dict.fromkeys(
+            chat_principal_or_none(item) for item in principal_ids)
+            if k]
+        if not keys:
+            return {}
+        marks = ",".join("?" for _ in keys)
+        titles: Dict[str, str] = {}
+        with self._lock:
+            for key, title in self._conn.execute(
+                    "SELECT session_id, title FROM chat_sessions"
+                    f" WHERE session_id IN ({marks})", keys):
+                clean = stored_label(title, 4096)
+                if type(key) is str and clean:
+                    titles[key] = clean
+            missing = [k for k in keys if k not in titles]
+            if missing:
+                marks = ",".join("?" for _ in missing)
+                for key, content in self._conn.execute(
+                        "SELECT principal_id, content"
+                        " FROM conversation_turns"
+                        f" WHERE principal_id IN ({marks})"
+                        " AND seq IN (SELECT MIN(seq)"
+                        " FROM conversation_turns"
+                        f" WHERE principal_id IN ({marks})"
+                        " GROUP BY principal_id)",
+                        missing + missing):
+                    if type(key) is str:
+                        titles[key] = str(
+                            stored_content(content) or ""
+                        ).strip()[:16]
+        return {k: titles.get(k, "") for k in keys}
+
     def get_session_title_source(
         self, principal_id: str
     ) -> Optional[str]:

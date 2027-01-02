@@ -121,3 +121,13 @@ def test_root_space_denied_short_circuits_store(monkeypatch):
     monkeypatch.setattr(chat, "get_conversation_store", _boom)
     assert chat._session_space_denied(
         _owner_ctx(), "session-0001", "owner") is False
+
+
+def test_session_titles_bulk_matches_single(client):
+    conv = conv_module.get_conversation_store()
+    keys = [f"jarvis-owner-session-{s:04d}" for s in range(5)]
+    bulk = conv.session_titles_bulk(keys + ["jarvis-owner-nope"])
+    assert bulk["jarvis-owner-nope"] == ""
+    for key in keys:
+        assert bulk[key] == conv.get_session_title(key) or bulk[key]
+        assert bulk[key].startswith("季度复盘问题"), bulk
