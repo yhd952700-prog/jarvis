@@ -455,6 +455,17 @@ IMPORT_ROOT_ALIASES: Dict[str, str] = {
     "kokoro": "kokoro-onnx",
     "llama_cpp": "llama-cpp-python",
     "pydantic_ai": "pydantic-ai-slim",
+    # POC 预置（钉版在 packaging/ci-*-requirements.txt，不进 pyproject
+    # 主依赖）：import 根名与分发名不同，缺别名时门禁看不见已钉版的
+    # 声明面，误报 UNDECLARED。a2ui-core/ag-ui-protocol 见
+    # ci-agent-ui-poc-requirements.txt，conductor-python 见
+    # ci-skills-workflow-poc-requirements.txt，pipecat-ai 见
+    # ci-realtime-voice-poc-requirements.txt；别名只做名字映射，
+    # 钉版被删时 declared_packages() 不再含该分发名，仍会判红。
+    "a2ui": "a2ui-core",
+    "ag_ui": "ag-ui-protocol",
+    "conductor": "conductor-python",
+    "pipecat": "pipecat-ai",
 }
 
 
@@ -653,11 +664,22 @@ def test_extra_packages(extra: str = TEST_EXTRA) -> List[str]:
     return sorted(set(names))
 
 
-def requirements_provides_test_extra() -> Tuple[bool, str]:
-    """Does ``requirements.txt`` actually pin the ``[tests]`` extra's packages?"""
-    if not REQUIREMENTS.is_file():
-        return False, "requirements.txt not found"
-    text = REQUIREMENTS.read_text(encoding="utf-8")
+def requirements_provides_test_extra(
+    path: Path | None = None,
+) -> Tuple[bool, str]:
+    """Does a requirements file actually pin the ``[tests]`` extra's packages?
+
+    Defaults to the root ``requirements.txt``. Any other file a job really
+    installs via ``-r <path>`` (e.g. a hashed
+    ``packaging/ci-*-requirements.txt`` preset) is judged on its own pins:
+    补 pin 到该文件是满足测试面的正规路线，门禁读真实文件而不是认文件名。
+    """
+    req = REQUIREMENTS if path is None else path
+    label = req.name if path is None else str(req.relative_to(REPO)) \
+        if req.is_relative_to(REPO) else str(req)
+    if not req.is_file():
+        return False, f"{label} not found"
+    text = req.read_text(encoding="utf-8")
     pinned = {normalize(m) for m in re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", text, re.MULTILINE)}
     # Derived from pyproject, never hard-coded -- see test_extra_packages().
     extra_pkgs = test_extra_packages()
@@ -665,8 +687,8 @@ def requirements_provides_test_extra() -> Tuple[bool, str]:
         return False, "could not read the [tests] extra package list from pyproject.toml"
     missing = [p for p in extra_pkgs if normalize(p) not in pinned]
     if missing:
-        return False, f"requirements.txt does not pin {', '.join(missing)}"
-    return True, f"requirements.txt pins {', '.join(extra_pkgs)}"
+        return False, f"{label} does not pin {', '.join(missing)}"
+    return True, f"{label} pins {', '.join(extra_pkgs)}"
 
 
 def job_installs_test_surface(installs: List[str]) -> Tuple[bool, str]:
@@ -687,14 +709,22 @@ def job_installs_test_surface(installs: List[str]) -> Tuple[bool, str]:
             r"--extra[= ]tests\b|--all-extras\b", cmd
         ):
             return True, f"asks for the extra directly: {cmd}"
-        if "requirements.txt" in cmd and not saw_requirements:
+        # Judge the file the job actually installs (-r <path>), never a
+        # substring: "packaging/ci-approval-gate-requirements.txt" contains
+        # "requirements.txt" but is a hashed minimal preset, not the root
+        # default-dependencies compile -- reading the root file for it
+        # reported pins the job never claimed to install.
+        for req_path in re.findall(
+            r"(?:-r|--requirement)[= ]+(\S+)", cmd
+        ):
             saw_requirements = True
-            ok, why = requirements_provides_test_extra()
+            ok, why = requirements_provides_test_extra(
+                REPO / req_path.strip("'\""))
             if ok:
                 return True, why
             requirements_reason = why
     if saw_requirements:
-        return False, f"installs requirements.txt, but {requirements_reason}"
+        return False, f"installs a requirements file, but {requirements_reason}"
     return False, "no install command requests the test surface"
 
 
@@ -729,15 +759,33 @@ def pytest_scope_needs_extra(commands: List[str]) -> Tuple[bool, bool, str]:
         # A bare `pytest` with no path runs the whole configured testpaths.
         targets = ["tests"]
 
+    # A directory target scans its whole tree; a *file* target scans only
+    # that file (plus the conftest.py chain pytest really loads for it).
+    # Scanning a file target's parent directory instead demanded the extra
+    # for every gated test in tests/ even when the job runs one stdlib-only
+    # file (approval-gate-verify.yml -> tests/test_owner_approval_gate.py):
+    # a false red that trains people to ignore this gate.
     roots: List[Path] = []
+    scan_files: List[Path] = []
     for target in targets:
         candidate = REPO / target
         if candidate.is_dir():
             roots.append(candidate)
+            scan_files.extend(sorted(candidate.rglob("*.py")))
         elif candidate.is_file():
-            roots.append(candidate.parent)
-        elif (REPO / target).exists():
-            roots.append(REPO / target)
+            roots.append(candidate)
+            scan_files.append(candidate)
+        else:
+            continue
+        # conftest.py files on the path from tests/ down to the target are
+        # loaded by pytest for any target under them, so they are in scope.
+        anchor = candidate if candidate.is_dir() else candidate.parent
+        for parent in [anchor, *anchor.parents]:
+            if parent == REPO:
+                break
+            conftest = parent / "conftest.py"
+            if conftest.is_file() and conftest not in scan_files:
+                scan_files.append(conftest)
     if not roots:
         return (
             True,
@@ -747,14 +795,13 @@ def pytest_scope_needs_extra(commands: List[str]) -> Tuple[bool, bool, str]:
         )
 
     gated: List[str] = []
-    for root in roots:
-        for path in root.rglob("*.py"):
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            if any(re.search(rf"\b{re.escape(pkg)}\b", text) for pkg in tokens):
-                gated.append(str(path.relative_to(REPO)).replace("\\", "/"))
+    for path in scan_files:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if any(re.search(rf"\b{re.escape(pkg)}\b", text) for pkg in tokens):
+            gated.append(str(path.relative_to(REPO)).replace("\\", "/"))
 
     if not gated:
         return False, True, (f"no test under {'/'.join(t.name for t in roots)} references "

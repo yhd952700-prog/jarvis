@@ -191,6 +191,68 @@ def test_scope_without_gated_tests_is_not_asserted():
     assert "gated test file" in why
 
 
+def test_poc_import_roots_map_to_pinned_preset_distributions():
+    """POC 预置钉版在 packaging/ci-*-requirements.txt，不进 pyproject。
+
+    import 根名与分发名不同（a2ui->a2ui-core 等）；缺别名时门禁看不见
+    已钉版的声明面，误报 UNDECLARED（CI 53344758491 Guardrails）。
+    别名只做名字映射：分发名必须真的被钉版文件声明。
+    """
+    declared = gate.declared_packages()
+    for root, dist in (
+        ("a2ui", "a2ui-core"),
+        ("ag_ui", "ag-ui-protocol"),
+        ("conductor", "conductor-python"),
+        ("pipecat", "pipecat-ai"),
+    ):
+        assert dist in gate.distribution_names_for(root), root
+        assert dist in declared, f"{dist} must stay pinned in a ci-*-requirements preset"
+
+
+def test_single_file_pytest_scope_scans_only_that_file():
+    """单文件目标只扫该文件（+conftest 链），不扩扫整个 tests/。
+
+    approval-gate-verify.yml 只跑 stdlib-only 的
+    tests/test_owner_approval_gate.py，却被要求 [tests] extra——
+    扩扫父目录的假红。反面：本身引用 gated 包的单文件仍判需要。
+    """
+    needs, verified, _ = gate.pytest_scope_needs_extra(
+        ["python -m pytest tests/test_owner_approval_gate.py -q"]
+    )
+    assert verified is True
+    assert needs is False
+
+    needs, verified, why = gate.pytest_scope_needs_extra(
+        ["python -m pytest tests/test_dependency_declaration_surface.py -q"]
+    )
+    assert verified is True
+    assert needs is True
+    assert "gated test file" in why
+
+
+def test_ci_requirements_preset_is_not_root_requirements(tmp_path):
+    """ci-*-requirements.txt 含子串 requirements.txt，但不是根清单。
+
+    门禁须按 -r 的真实路径读钉版：最小预置缺 extra 包仍判不满足
+    （且理由点名该文件），补齐 pin 的预置则满足——补 pin 是正规路线。
+    """
+    ok, why = gate.job_installs_test_surface(
+        ["python -m pip install --require-hashes "
+         "-r packaging/ci-approval-gate-requirements.txt"]
+    )
+    assert ok is False
+    assert "ci-approval-gate-requirements.txt" in why
+    assert "fakeredis" in why
+
+    preset = tmp_path / "ci-preset-requirements.txt"
+    preset.write_text(
+        "".join(f"{name}==1.0\n" for name in gate.test_extra_packages()),
+        encoding="utf-8",
+    )
+    ok, why = gate.requirements_provides_test_extra(preset)
+    assert ok is True, why
+
+
 def test_unresolvable_pytest_target_is_not_verified():
     """A target the gate cannot resolve was NOT measured: never report a pass."""
     needs, verified, why = gate.pytest_scope_needs_extra(
