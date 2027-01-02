@@ -547,6 +547,9 @@ def space_id_or_none(value: Any) -> Optional[str]:
     return text
 
 
+_SYSTEM_SLIP_RE = re.compile(r"apr_[0-9a-f]{12}")
+
+
 def approval_id_or_none(value: Any) -> Optional[str]:
     """Approval id token, or None (bad ids read as missing)."""
     if _exact_text(value, MAX_APPROVAL_ID_CHARS) is None \
@@ -554,8 +557,20 @@ def approval_id_or_none(value: Any) -> Optional[str]:
             or _joiner(value):
         return None
     text = _canonical_token(value)
+    # System-minted slip (ApprovalWorkflow.submit: apr_<12 hex>):
+    # the hex tail is opaque, so an all-digit tail that happens
+    # to contain a phone-shaped run (CI 53344758491 shard 31:
+    # apr_018932031122) is an identifier, not labelled phone
+    # PII.  The entity/labelled scan must not refuse the very
+    # ids the system mints -- probation then raised "invalid
+    # approval slip shape" and assign surfaced a bogus 404.
+    # Every other check (secret/reserved/component/...) still
+    # judges the slip; non-slip labelled values still refuse.
+    minted_slip = _SYSTEM_SLIP_RE.fullmatch(text) is not None
     if not _ID_RE.fullmatch(text) or _secret(text) \
-            or _invisible(text) or _entity_or_injection_identity(text) \
+            or _invisible(text) \
+            or (not minted_slip
+                and _entity_or_injection_identity(text)) \
             or _reserved_identity(text) \
             or _mixed_homoglyph(text) \
             or not _component_identity(text) \

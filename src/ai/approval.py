@@ -466,8 +466,22 @@ class ApprovalWorkflow:
                     resolve_bot_space(requester)) or None
             except Exception:  # noqa: BLE001 - 解析失败按未绑定，不假装
                 resolved_space = None
+        # Mint only ids the approval authority itself accepts:
+        # a minted slip the judge refuses (CI 53344758491 shard
+        # 31, phone-shaped hex tail) persisted as an orphan and
+        # probation raised, surfacing as a bogus assign 404.
+        # Bounded re-mint before any persistence; fail closed
+        # rather than loop forever if the judge ever drifts.
+        slip_id = ""
+        for _ in range(100):
+            candidate = f"apr_{uuid.uuid4().hex[:12]}"
+            if approval_id_or_none(candidate) == candidate:
+                slip_id = candidate
+                break
+        if not slip_id:
+            raise ValueError("invalid approval slip shape")
         req = ApprovalRequest(
-            id=f"apr_{uuid.uuid4().hex[:12]}",
+            id=slip_id,
             subject=judged_subject,
             action=judged_action,
             requester=requester,
