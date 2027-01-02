@@ -222,22 +222,37 @@ def anarlog_part(tmp: Path) -> int:
     dest.mkdir()
     ext = run(["dpkg-deb", "-x", str(deb), str(dest)])
     assert ext.returncode == 0, ext.stderr[-2000:]
-    candidates = [p for p in dest.rglob("*")
-                  if p.is_file() and p.name in
-                  ("anarlog-cli", "anarlog")]
-    assert candidates, "no anarlog cli in deb"
-    cli = sorted(candidates, key=lambda p: p.name)[0]
-    cli.chmod(0o755)
-    print("anarlog cli", cli.relative_to(dest))
+    named = [p for p in dest.rglob("*") if p.is_file()
+             and "anarlog" in p.name.lower()]
+    for p in named:
+        print("anarlog file", p.relative_to(dest),
+              p.stat().st_size)
+    assert named, "no anarlog files in deb"
     env = dict(os.environ, HOME=str(tmp / "home"))
     (tmp / "home").mkdir(exist_ok=True)
+    # usr/bin/anarlog is the GPUI desktop binary (needs GUI
+    # libs); the bundled CLI is a separate executable.
+    # Prefer cli-named files, probe each with --version.
+    ordered = sorted(
+        named, key=lambda p: ("cli" not in p.name.lower(),
+                              p.stat().st_size))
+    cli = None
+    ver = None
+    for cand in ordered:
+        cand.chmod(0o755)
+        probe = run([str(cand), "--version"], env=env,
+                    timeout=60)
+        print("probe", cand.relative_to(dest),
+              probe.returncode, probe.stdout.strip()[:120],
+              probe.stderr.strip()[:200])
+        if ANARLOG_VERSION in probe.stdout:
+            cli, ver = cand, probe
+            break
+    assert cli is not None, "no anarlog CLI answered version"
+    print("anarlog cli", cli.relative_to(dest))
 
     def cli_run(*args, **kw):
         return run([str(cli), *args], env=env, **kw)
-
-    ver = cli_run("--version")
-    print(ver.stdout.strip(), ver.stderr.strip())
-    assert ANARLOG_VERSION in ver.stdout, ver.stdout
     help_out = cli_run("--help")
     assert help_out.returncode == 0, help_out.stderr
     for word in ("meetings", "doctor", "mcp"):
