@@ -209,3 +209,11 @@ def test_cross_version_pinned_disposition():
                        "CROSS_VERSION_HASH_EVIDENCE",
                        "NOT_VERIFIED"):
             assert marker in runbook, marker
+        # A pinned disposition must carry a dated unlock recheck
+        # with fresh archive/tags/releases counts -- the 2027-01-01
+        # claim alone must not sit unverified forever
+        # (database-5cfe6e0de1a1 recheck, 2027-01-02, 0/4 met).
+        for marker in ("解锁复查", "远端 tags 为 0",
+                       "GitHub Releases 为 0", "0/4 齐",
+                       "fail-closed"):
+            assert marker in runbook, marker

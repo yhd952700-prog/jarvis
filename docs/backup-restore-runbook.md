@@ -88,6 +88,20 @@ local-session、错/缺口令与截断拒绝、Key 材料不随包须重填）�
      （归档 sha256 + 恢复后计数/哈希）；
   4. 同批删守卫 NOT_VERIFIED pin、更新本节为已验证并记
      Actions run ID。未齐之前本面保持 NOT_VERIFIED。
+- 解锁复查（database-5cfe6e0de1a1，2027-01-02 实查，0/4 齐）：
+  1. 归档仍不存在：仓内无 `dist/`、钉住路径 git 历史从未提交、
+     本地 recovery/your_files 无 `jarvis-0.1.0*`；远端 tags 为 0
+     （`git ls-remote` + GitHub API 实查）、GitHub Releases 为 0，
+     本地 tags 仍只有上述三枚，无一枚 0.1.0 来源；
+  2. 阶段 1 契约仍未重对准：`seed()` 仍断言 register 404 +
+     local-session，cross-version 阶段 2 仍断言原密码
+     `POST /v1/auth/login`，两头都与对方版本契约不符，未真跑；
+  3. workflow 仍未接线：只有 NOT covered 具名段，无触发路径、
+     无步骤、无 `CROSS_VERSION_HASH_EVIDENCE` 证据行；
+  4. 守卫 pin 与本节 NOT_VERIFIED 仍在，无 Actions run ID 可记。
+  脚本真跑 fail-closed：缺归档 rc=1。不接线、不假绿，
+  pinned disposition 续期；下次复查须更新本条日期与计数，
+  守卫钉住本条标记，删复查记录即红。
 本地手动跑：
 ```bash
 TMPDIR=/tmp python scripts/ops/backup_restore_drill.py --port 18773 --evidence drill.json
