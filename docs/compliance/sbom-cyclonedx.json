@@ -6672,6 +6672,34 @@
       "version": "0.7.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/denoland/deno@v2.9.10",
+      "name": "deno",
+      "version": "2.9.10",
+      "description": "OSS runtime/solver batch 24 JS/TS runtime preset proven whole in Actions POC (sha256-pinned official zip, TypeScript run permission fail-closed, single exit deno_status, deno-check entry); not bundled, Node 24.24.0 sole JS runtime authority, no second runtime authority",
+      "scope": "excluded",
+      "purl": "pkg:github/denoland/deno@v2.9.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/denoland/deno"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L1556",
       "description": "requirements line 1556: deprecated==3.0.1",
       "externalReferences": [
@@ -20011,6 +20039,34 @@
       "purl": "pkg:pypi/orgparse@0.5.20260926",
       "type": "library",
       "version": "0.5.20260926"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/ortools@9.15.6755",
+      "name": "ortools",
+      "version": "9.15.6755",
+      "description": "OSS runtime/solver batch 24 optimization preset proven whole in Actions POC (hash-pinned wheel closure, CP-SAT + GLOP cross-check, single exit ortools_status, ortools-check entry); not a runtime dependency, not bundled, no solver authority",
+      "scope": "excluded",
+      "purl": "pkg:pypi/ortools@9.15.6755",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/google/or-tools"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "type": "library",

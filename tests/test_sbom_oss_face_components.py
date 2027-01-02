@@ -61,6 +61,8 @@ EXPECTED = {
     "ollama": ("0.40.26", "excluded"),
     "llama.cpp": ("b13895", "excluded"),
     "@react-three/fiber": ("8.18.0", "excluded"),
+    "deno": ("2.9.10", "excluded"),
+    "ortools": ("9.15.6755", "excluded"),
 }
 
 

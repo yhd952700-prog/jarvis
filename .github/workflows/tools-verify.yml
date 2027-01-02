@@ -78,6 +78,11 @@ on:
       - "src/common/three_status.py"
       - "src/common/r3f_status.py"
       - "tests/test_three_r3f_batch23.py"
+      - "scripts/deno_ortools_poc.py"
+      - "packaging/ci-runtime-solver-poc-requirements.txt"
+      - "src/common/deno_status.py"
+      - "src/common/ortools_status.py"
+      - "tests/test_deno_ortools_batch24.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -263,6 +268,17 @@ jobs:
 
       - name: threejs + r3f whole-official POC (batch 23)
         run: python scripts/three_r3f_poc.py
+
+      - name: deno + ortools whole-official POC (batch 24)
+        run: |
+          curl -sSfL -o /tmp/deno.zip https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip
+          echo "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63  /tmp/deno.zip" | sha256sum -c -
+          mkdir -p /tmp/deno-dist && python3 -c "import zipfile; zipfile.ZipFile('/tmp/deno.zip').extractall('/tmp/deno-dist')"
+          chmod +x /tmp/deno-dist/deno
+          export DENO_BIN=/tmp/deno-dist/deno
+          "$DENO_BIN" --version
+          python -m pip install --require-hashes -r packaging/ci-runtime-solver-poc-requirements.txt
+          python scripts/deno_ortools_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

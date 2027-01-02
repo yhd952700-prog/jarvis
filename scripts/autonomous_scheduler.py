@@ -539,6 +539,17 @@ SEED = [
      "deno + ortools whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch24 claimed, buffer
+    # upcoming empty: next 714 winner faces (crawl/code-graph
+    # division crawl4ai + graphify, both class-1, graphify
+    # shipped sole code-graph authority, crawl4ai preset to
+    # prove, division/no-second-crawler to prove;
+    # duplicate-checked: deno/ortools batch24 and earlier
+    # batches 1-23 faces already done).
+    ("sbom", "179/714 OSS ledger winner batch 25: crawl/code-graph faces", 2, "heavy",
+     "crawl4ai + graphify whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

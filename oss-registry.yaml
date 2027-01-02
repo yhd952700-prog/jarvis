@@ -6225,12 +6225,12 @@ non_python_components:
     source: https://github.com/Thysrael/Horizon
     evidence: Thysrael/Horizon 24564 stars MIT and about 20MB repository read 2026-12-30, personal AI news radar aggregating and filtering news into a daily signal briefing; pinned dev preset single exit src/common/horizon_status.py, status entry horizon-check only, never imports horizon or fetches news or calls a model, not bundled, install and any run need Hughes approval.
   - name: deno
-    version: preset
+    version: 2.9.10
     license: MIT
     category: js-runtime
     shipped: false
     source: https://github.com/denoland/deno
-    evidence: denoland/deno 109137 stars MIT read 2026-12-30, latest release v2.9.10 linux x64 zip 43006120 bytes, hot JavaScript/TypeScript runtime; pinned dev preset single exit src/common/deno_status.py, status entry deno-check only, never installs or runs Deno or executes code, not bundled, install and any run need Hughes approval.
+    evidence: denoland/deno 109137 stars MIT read 2026-12-30, latest release v2.9.10 linux x64 zip 43006120 bytes, hot JavaScript/TypeScript runtime; pinned dev preset single exit src/common/deno_status.py, status entry deno-check only, never installs or runs Deno or executes code, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 24 division - deno 2.9.10 MIT (upstream LICENSE.md verbatim Copyright 2018-2026 the Deno authors, linux x64 zip sha256 8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63 pinned in tools-verify) proven whole in Actions POC (TypeScript run explicit --allow-read, permission-denied fail-closed, deno check, optimum cross-checked vs node), Node 24.24.0 .nvmrc pin stays sole JS/TS runtime authority, no second runtime authority, queue class 3 duplicate loser proven not promoted, zero deletion honest, real user code NOT_VERIFIED, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0
@@ -6274,12 +6274,12 @@ non_python_components:
     source: https://github.com/astral-sh/ruff
     evidence: astral-sh/ruff 52335 stars MIT read 2026-12-30, latest release 0.17.8 linux x64 tarball 10288236 bytes, hot Python linter/formatter; pinned dev preset single exit src/common/ruff_status.py, status entry ruff-check only, never installs or runs Ruff or lints/formats files, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 14 division - ruff 0.17.4 MIT wheel LICENSE verbatim (Copyright (c) 2022 Charles Marsh; uv.lock dev pin, preset notes newer 0.17.8 tarball) is the Python lint/format authority, [tool.ruff] single config; whole official check/fix/format/rule POC in Actions on temp fixtures, zero deletion honest, not repaid QG owed.
   - name: ortools
-    version: preset
+    version: 9.15.6755
     license: Apache-2.0
     category: optimization
     shipped: false
     source: https://github.com/google/or-tools
-    evidence: google/or-tools 16979 stars Apache-2.0 read 2026-12-30, PyPI ortools 9.15.6755 manylinux x86_64 wheel 29802795 bytes plus pandas numpy protobuf absl-py; pinned dev preset single exit src/common/ortools_status.py, status entry ortools-check only, never imports ortools or runs a solver, not bundled, install and solver runs need Hughes approval.
+    evidence: google/or-tools 16979 stars Apache-2.0 read 2026-12-30, PyPI ortools 9.15.6755 manylinux x86_64 wheel 29802795 bytes plus pandas numpy protobuf absl-py; pinned dev preset single exit src/common/ortools_status.py, status entry ortools-check only, never imports ortools or runs a solver, not bundled, install and solver runs need Hughes approval. 2027-01-01 SBOM winner batch 24 division - ortools 9.15.6755 Apache-2.0 (upstream LICENSE verbatim, hash-pinned wheel closure packaging/ci-runtime-solver-poc-requirements.txt) proven whole in Actions POC (CP-SAT OPTIMAL + GLOP cross-check, optimum agreed deno/node brute force), pinned preset only, not a runtime dependency, src zero ortools import, no solver authority created, wiring needs QG/Hughes ruling, zero deletion honest, real user data NOT_VERIFIED, not repaid QG owed.
   - name: biome
     version: 2.6.12
     license: MIT OR Apache-2.0

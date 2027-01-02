@@ -831,6 +831,25 @@ OSS_FACE_COMPONENTS = (
      "bundled, no second scene authority",
      "https://github.com/pmndrs/react-three-fiber",
      "frontend-3d", "excluded"),
+    ("deno", "2.9.10", "MIT",
+     "pkg:github/denoland/deno@v2.9.10",
+     "OSS runtime/solver batch 24 JS/TS runtime preset "
+     "proven whole in Actions POC (sha256-pinned official "
+     "zip, TypeScript run permission fail-closed, single "
+     "exit deno_status, deno-check entry); not bundled, "
+     "Node 24.24.0 sole JS runtime authority, no second "
+     "runtime authority",
+     "https://github.com/denoland/deno",
+     "js-runtime", "excluded"),
+    ("ortools", "9.15.6755", "Apache-2.0",
+     "pkg:pypi/ortools@9.15.6755",
+     "OSS runtime/solver batch 24 optimization preset "
+     "proven whole in Actions POC (hash-pinned wheel "
+     "closure, CP-SAT + GLOP cross-check, single exit "
+     "ortools_status, ortools-check entry); not a runtime "
+     "dependency, not bundled, no solver authority",
+     "https://github.com/google/or-tools",
+     "optimization", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

@@ -867,10 +867,19 @@ briefing), status entry only; not bundled, installed
 or redistributed, fetching and model calls stay off,
 installing and any run need Hughes approval.
 
-Deno (denoland/deno, MIT): optional dev-time JS/TS
-runtime part preset, status entry only; not bundled,
+Deno (denoland/deno, MIT, Copyright 2018-2026 the Deno
+authors, upstream LICENSE.md verbatim): optional dev-time
+JS/TS runtime part preset, status entry only; not bundled,
 installed or redistributed, code execution stays off,
 installing and any run need Hughes approval.
+SBOM winner batch 24 division: deno 2.9.10 (linux x64 zip
+sha256 8ce63c0f pinned) proven whole in Actions POC
+(TypeScript run with explicit --allow-read, permission-
+denied fail-closed, deno check; optimum cross-checked
+against node), but Node 24.24.0 (.nvmrc pin) stays the
+sole JS/TS runtime authority -- no second runtime
+authority, queue class 3 duplicate loser proven not
+promoted; status entry deno-check only, not repaid QG owed.
 
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
@@ -935,12 +944,19 @@ bundler authority this batch, vite stays the frontend
 build authority until a QG/Hughes switch ruling; not
 repaid, QG owed.
 
-OR-Tools (google/or-tools, Apache-2.0): optional dev-time
-optimization part preset (CP-SAT/routing/scheduling),
-status entry only; not bundled, installed or
-redistributed (wheel about 30MB plus pandas/numpy/
-protobuf), installing and solver runs need Hughes
-approval.
+OR-Tools (google/or-tools, Apache-2.0, upstream LICENSE
+verbatim): optional dev-time optimization part preset
+(CP-SAT/routing/scheduling), status entry only; not
+bundled, installed or redistributed (wheel about 30MB
+plus pandas/numpy/protobuf), installing and solver runs
+need Hughes approval.
+SBOM winner batch 24 division: ortools 9.15.6755 proven
+whole in Actions POC (hash-pinned wheel closure, CP-SAT
+OPTIMAL + GLOP linear cross-check, optimum agreed with
+deno/node brute force), pinned preset only -- not a
+runtime dependency, src zero ortools import, no solver
+authority created, wiring needs a QG/Hughes ruling;
+status entry ortools-check only, not repaid QG owed.
 
 Biome (biomejs/biome, MIT OR Apache-2.0, Copyright (c)
 2023 Biome Developers and Contributors, @biomejs/biome

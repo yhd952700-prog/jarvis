@@ -1842,3 +1842,45 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 运行时/求解器面分工（2027-01-01，SBOM赢家批次24，不销账）
+- 许可证先行逐家核原文：deno 2.9.10 MIT（上游
+  LICENSE.md 逐字，Copyright 2018-2026 the Deno
+  authors；linux x64 zip 43,006,120 bytes，sha256
+  8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648
+  e882e09cb2b63 钉版）、ortools 9.15.6755 Apache-2.0
+  （上游 LICENSE 逐字；PyPI wheel 哈希钉版闭包
+  packaging/ci-runtime-solver-poc-requirements.txt，
+  uv.lock 闭包版本为约束）。
+- 分工裁定防第二权威：Node 24.24.0（.nvmrc 钉版，
+  随包 sidecar/前端工具链）留 JS/TS 运行时唯一权威，
+  deno 整套官方真跑证明（TypeScript 显式 --allow-read
+  运行、权限拒绝 fail-closed、deno check）后仍钉版
+  预置单出口 deno_status + 可点入口 deno-check
+  状态-only，不打包不安装不作第二运行时权威（四类
+  队列 3 类落选，证明不升格）；ortools 整套官方真跑
+  证明（CP-SAT OPTIMAL + GLOP 线性求解交叉）后钉版
+  预置单出口 ortools_status + 入口 ortools-check，
+  不进运行依赖、src 零 ortools import、不建求解器
+  权威，接线待 QG/Hughes 裁定。两家最优值与 node
+  暴力交叉一致（optimum=20）。真用户代码/数据
+  NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写 JS 运行时/求解器余面
+  可删，本批只补两家整套真跑交叉证明与 SBOM 缺口。
+- 配套同批：NOTICE/oss-registry（两家批次24 分工
+  登记，version preset 订正为钉版）/SBOM（deno+
+  ortools 组件缺口补齐 regen+--check）/守卫
+  tests/test_deno_ortools_batch24.py/四类队列（deno
+  留3类、or-tools 留2类分工登记）/tools-verify 步
+  （deno 官方 zip sha256 钉版整装 + ortools 哈希
+  钉版闭包）。缓冲 upcoming 空，批次25
+  crawl4ai+graphify 种子已补（scheduler SEED，核
+  重复：批次1-23 各面与本批 deno/ortools 已做）。
+- 真跑：本机 POC 绿（deno 2.9.10 optimum=20、权限
+  拒绝 fail-closed、node optimum=20、cpsat OPTIMAL
+  x=0 y=10、glop optimum=20）；tools-verify 终态待
+  回填。真用户代码/数据 NOT_VERIFIED（待 QG/Hughes
+  裁定）。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI△（tools-verify 终态待回填，整仓
+  终态另计）。不销账，送 QG。
