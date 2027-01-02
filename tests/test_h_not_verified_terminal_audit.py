@@ -299,3 +299,14 @@ def test_tantivy_second_pass_backfill_pinned():
     assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+
+
+def test_list_warmup_backfill_pinned():
+    text = _text()
+    assert "database-0fdfe311e9cc" in text
+    assert "53320641205" in text and "481.1" in text
+    assert "1929.1" in text and "1109.3" in text
+    assert "bg_status=pending" in text
+    assert "Seven-debt repayment is not claimed" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text

@@ -877,3 +877,17 @@ database-8290c5d42630 tantivy cold-build second pass now
 closed VERIFIED (QG-passed, run `53318820989`, residual
 35496.1ms disclosed, list_warmup 1929.1ms bg pending
 disclosed, slow_count=0).
+
+List warmup cold margin (database-0fdfe311e9cc, awaiting
+QG): run `53320641205` success @a6cbde816,
+SESSION_SCALE_EVIDENCE list_warmup_ms=481.1, was 1929.1
+run `53318820989` (-75%, same bg_status=pending
+condition, chat_step_ms=None not cost-moved),
+mount_warmup 1109.3ms (was 1052.5ms, same band),
+tantivy_build_ms=30344.1, search_mode=tantivy-bigram
+search_total=500000, slow_count=0, check_fail_count=0,
+steady p95 max 713.0ms vs unchanged 2000ms gate.
+Residual titles participant judgement disclosed;
+cross-version 0/4 PINNED and whole-CI owed unchanged
+(latest ci.yml queued `53319502021`).
+Seven-debt repayment is not claimed.
