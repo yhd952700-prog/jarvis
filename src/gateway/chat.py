@@ -355,6 +355,20 @@ def warmup() -> None:
 
     store = _get_store()
 
+    # Exercise the session-list read path once here
+    # (database-93f7294584b1): construction alone leaves the
+    # list skip-scan pages and key-judgement caches cold, so
+    # the first user-facing list still paid the cold cost
+    # (list_warmup 2344.7ms run 53300398624 after the
+    # construction fix, steady p95 70.7ms). Best-effort: a
+    # probe failure is logged, never fails warmup -- the
+    # list endpoint itself degrades to in-memory sessions.
+    try:
+        store.list_session_ids(None, [], True)
+    except Exception:  # noqa: BLE001 - 预热探针失败不拖垮预热
+        logger.warning(
+            "session list warmup probe failed", exc_info=True)
+
     # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
     # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
     # JARVIS_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。

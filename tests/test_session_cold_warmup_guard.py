@@ -162,6 +162,15 @@ def test_cold_path_pins_in_source():
     assert "database-93f7294584b1" in chat
     assert "def has_rows_bulk" in store
     assert "has_rows_bulk" in chat
+    # Warmup exercises the list read path, and the baseline
+    # discloses whether warmup finished before the first list
+    # (cold-path attribution, not hidden in p95).
+    assert "list_session_ids(None, [], True)" in chat
+    script_text = (ROOT / "scripts/acceptance"
+                   / "session_scale_baseline.py").read_text(
+                       encoding="utf-8")
+    assert "bg_before_list" in script_text
+    assert "bg_status=" in script_text
     # Steady gate untouched.
     script = (ROOT / "scripts/acceptance"
               / "session_scale_baseline.py").read_text(

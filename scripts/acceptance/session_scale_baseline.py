@@ -293,6 +293,28 @@ def run(args: argparse.Namespace) -> int:
         # ── 首屏：会话列表只取一页 ────────────────────────────────
         # 冷首呼单独记账披露（页缓存/判定缓存未热），计时轮测稳态，
         # 同 tantivy 冷建口径。
+        # Cold-path attribution (database-93f7294584b1): record
+        # whether the background chat-stack warmup (store
+        # construction) had finished before the first list, so
+        # list_warmup_ms can be told apart from a warmup race.
+        try:
+            _bg_status, _bg_body = get("/v1/startup")
+            _bg = _bg_body.get("background") or {}
+            _chat_step = next(
+                (step for step in _bg.get("steps") or []
+                 if "对话链" in str(step.get("name") or "")),
+                {})
+            report["bg_before_list"] = {
+                "status": _bg.get("status"),
+                "chat_step_ok": _chat_step.get("ok"),
+                "chat_step_ms": _chat_step.get("elapsed_ms"),
+                "steps": [
+                    [step.get("name"), step.get("ok"),
+                     step.get("elapsed_ms")]
+                    for step in _bg.get("steps") or []],
+            }
+        except Exception as exc:  # noqa: BLE001 - disclosure only
+            report["bg_before_list"] = {"error": str(exc)}
         _warm = time.perf_counter()
         get("/v1/chat/sessions?limit=50&offset=0")
         report["list_warmup_ms"] = round(
@@ -582,6 +604,8 @@ def run(args: argparse.Namespace) -> int:
             f"warmup_ms={report['search_warmup_ms']} "
             f"tantivy_build_ms={fts.get('tantivy_build_ms')} "
             f"list_warmup_ms={report['list_warmup_ms']} "
+            f"bg_status={report['bg_before_list'].get('status')} "
+            f"chat_step_ms={report['bg_before_list'].get('chat_step_ms')} "
             f"mount_warmup_ms={report['mount_warmup_ms']} "
             f"slow_count={report['slow_count']} "
             f"check_fail_count={report['check_fail_count']} "
