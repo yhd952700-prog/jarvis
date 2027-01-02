@@ -35,7 +35,11 @@ def _dead_refs(skill_dir, body):
 def test_all_skills_load_and_refs_resolve():
     zh = json.loads(
         (ROOT / "scripts/skill-catalog-zh.json").read_text(encoding="utf-8"))
-    dirs = sorted(p for p in (ROOT / "skills").iterdir() if p.is_dir())
+    # __pycache__ appears when earlier tests import from skills/;
+    # it is bytecode residue, not a bundled skill (shard10 red
+    # run 53325000508: skills/__pycache__/SKILL.md not found).
+    dirs = sorted(p for p in (ROOT / "skills").iterdir()
+                  if p.is_dir() and p.name != "__pycache__")
     # Public snapshot deliberately excludes the trade skill trio
     # (see tests/test_trade_skills.py snapshot skip): 602 in-tree,
     # 599 in snapshot shape. Partial presence still fails honestly.
