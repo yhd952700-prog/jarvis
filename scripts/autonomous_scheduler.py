@@ -582,6 +582,27 @@ SEED = [
      "whole-CI owed honest, seven-debt not claimed",
      "Audit doc + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database done61 queue empty
+    # (tantivy second + audit QG pass, run 53318820989):
+    # list_warmup_ms=1929.1 bg_status=pending nears the
+    # 2000ms gate; next thinnest disclosed cold margin.
+    ("database", "Session list warmup cold margin",
+     1, "heavy",
+     "Cold list_warmup 1929.1ms bg pending run 53318820989 "
+     "disclosed near 2000ms gate; root-cause decomposition "
+     "and bounded fix, semantics unchanged, no cost moving "
+     "into chat_step/mount_warmup double-low, gate never "
+     "lowered, no rerun-as-fix",
+     "Actions session-scale success + list/chat/mount "
+     "warmup evidence, guard same batch, QG pass",
+     "replenish"),
+    ("database", "Database terminal audit refresh after list warmup",
+     2, "light",
+     "Refresh NOT_VERIFIED terminal audit after list warmup "
+     "margin pass; cross-version 0/4 pinned + whole-CI owed "
+     "honest, seven-debt not claimed",
+     "Audit doc + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

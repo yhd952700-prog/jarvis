@@ -648,3 +648,54 @@ def test_mount_warmup_second_gateway_prefers_light_faces():
               / "session_scale_baseline.py").read_text(
                   encoding="utf-8")
     assert "SLOW_THRESHOLD_MS = 2000.0" in script
+
+
+def test_list_warmup_canonical_id_gate_equivalence():
+    """list_warmup margin (database-0fdfe311e9cc): run
+    53318820989 list_warmup 1929.1ms bg pending -- first
+    list paid full cold judgement of 1000 unique rests.
+    Canonical ids take the gate with the identical verdict;
+    labelled/reserved/windows/leet/long-digit spellings
+    keep the full authority judgement and its refusal."""
+    from src.common.session_value import (
+        _canonical_list_id, chat_session_id_or_none,
+        session_id_or_none)
+
+    for ok in (
+            "default", "session-0000", "owner-session-0000",
+            "owner-session-0999", "jarvis-owner-session-0000",
+            "alice-chat", "team-sales-2027", "bot1", "chat2",
+            "agent-bot", "machine-room", "workbench-a1",
+            "ab-cd-ef-gh-12345678"):
+        assert _canonical_list_id(ok), ok
+        assert session_id_or_none(ok) == ok
+        assert chat_session_id_or_none(ok) == ok
+    # Scale rests: every sampled rest keeps its verdict.
+    for i in range(0, 1000, 37):
+        rest = f"owner-session-{i:04d}"
+        assert chat_session_id_or_none(rest) == rest
+    for refused in (
+            "none", "null", "undefined", "global-legacy",
+            "unassigned", "con", "com1", "lpt9", "nu11",
+            "password-1", "token-123", "secret-123",
+            "mobile-1234", "api-key-12", "bearer-123",
+            "auth-123456", "session-a1b2c3d4e5f6",
+            "a-13800138000", "x-4111111111111111",
+            "s3ssion-1234", "owner-sessi0n-0000",
+            "weekly9099-chat3196-80449872"):
+        assert not _canonical_list_id(refused), refused
+        assert session_id_or_none(refused) is None, refused
+    # Non-canonical spellings still canonicalise/judge
+    # below the gate (no second identity from the gate).
+    assert session_id_or_none("  default  ") == "default"
+    assert session_id_or_none("ＤＥＦＡＵＬＴ") == "DEFAULT"
+    # Gate is wired in the session authority, gate number
+    # in the acceptance script unchanged.
+    text = (ROOT / "src/common/session_value.py").read_text(
+        encoding="utf-8")
+    assert "database-0fdfe311e9cc" in text
+    assert "_canonical_list_id(value)" in text
+    script = (ROOT / "scripts/acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    assert "SLOW_THRESHOLD_MS = 2000.0" in script

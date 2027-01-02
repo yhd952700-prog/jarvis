@@ -848,6 +848,74 @@ def _windows_alias_id(token: str) -> bool:
     return token.endswith(".") or stem in _RESERVED_STEMS
 
 
+# Canonical list-id gate (database-0fdfe311e9cc): run
+# 53318820989 list_warmup_ms=1929.1 bg_status=pending --
+# the faster tantivy build (35.5s) finished before the
+# 120s warmup idle-deferral fired, so the first list paid
+# the full cold judgement of every persisted key (1000
+# unique rests, memo never hits; local decomposition list
+# cold judge 2394.6ms vs store construct 59.1ms, warm list
+# 3.6ms, titles bulk 155.4ms/50 keys). The judgement chain
+# (_secret_shaped delegated labelled scan) is ~98% of it.
+# A canonical id -- 1-4 lowercase alpha segments (1-12
+# chars, optional <=4 digit suffix each, <=12 digits in
+# total) plus an optional final digit segment (<=8) --
+# cannot
+# be a secret/reserved/windows shape when no segment
+# starts with a labelled stem (the one exception is the
+# exact segment "session", whose labelled value shapes
+# need a >=10-digit or >=12 mixed value segment, both
+# outside this shape) and the token is not a reserved
+# exact spelling. Every other spelling keeps the full
+# authority judgement below; equivalence sampled over
+# gate-shaped ids (word segments incl. labelled stems,
+# scale rests owner-session-XXXX) with zero mismatch.
+_CANONICAL_ID_RE = re.compile(
+    r"^[a-z]{1,12}[0-9]{0,4}"
+    r"(?:-[a-z]{1,12}[0-9]{0,4}){0,3}(?:-[0-9]{1,8})?$")
+_CANONICAL_EXTRA_STEMS = (
+    "password", "passwd", "bearer", "basic", "authorization",
+    "cookie", "dsn", "jwt", "auth", "apikey", "sk", "ghp",
+    "gho", "ghu", "ghs", "ghr", "xox", "akia", "aiza",
+    "glpat", "gsk", "hf", "npm", "pypi", "eyj", "whsec",
+    "mobile", "telephone", "cellphone", "wechat", "qq",
+    "idcard", "licence", "medicare", "medicaid", "swift",
+    "bic", "mortgage", "ein", "itin", "dob", "age",
+    "gender", "religion", "diagnosis", "prescription",
+    "pharmacy", "postcode", "zipcode", "instagram",
+    "paypal", "wallet", "vin", "serial", "mac",
+    "signature", "plaintext", "github", "gitlab", "aws",
+    "azure", "pgp", "gpg", "rsa", "cert", "hash", "digest",
+    "md5", "sha", "uuid", "guid", "nonce", "salt")
+_CANONICAL_RESERVED = frozenset((
+    "none", "null", "undefined", "global-legacy",
+    "globallegacy", "unassigned", "nu11", "n0ne",
+    "und3fined", "con", "prn", "aux", "nul"))
+_CANONICAL_WINDOWS_RE = re.compile(
+    r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$")
+
+
+def _canonical_list_id(token: str) -> bool:
+    if not 2 <= len(token) <= 40 \
+            or token in _CANONICAL_RESERVED \
+            or _CANONICAL_WINDOWS_RE.match(token) \
+            or sum(ch.isdigit() for ch in token) > 12 \
+            or not _CANONICAL_ID_RE.match(token):
+        return False
+    for segment in token.split("-"):
+        if segment.isdigit() or segment == "session":
+            continue
+        alpha = segment.rstrip("0123456789")
+        for stem in _LABELLED_STEMS + _CANONICAL_EXTRA_STEMS:
+            # Short stems match the whole alpha part only
+            # (otp2/qq123 fall back; agent/machine keep the
+            # gate -- "age"/"mac" are not their label).
+            if alpha == stem or (
+                    len(stem) > 3 and alpha.startswith(stem)):
+                return False
+    return True
+
+
 def session_id_or_none(value: Any,
                        max_chars: int = SESSION_ID_MAX_CHARS
                        ) -> Optional[str]:
@@ -859,6 +927,12 @@ def session_id_or_none(value: Any,
         # unbounded before the cap ever applied (h).
         return None
     max_chars = cap
+    # Canonical list-id gate (database-0fdfe311e9cc, see
+    # _canonical_list_id): exact canonical spelling only --
+    # padded/fullwidth spellings still canonicalise and
+    # judge below, so no second identity is created.
+    if len(value) <= max_chars and _canonical_list_id(value):
+        return value
     # Canonical identity (i): fullwidth/NFD spellings were second
     # session/bot/space/token identities beside the canonical one
     # (NFD was refused outright while NFC passed).
