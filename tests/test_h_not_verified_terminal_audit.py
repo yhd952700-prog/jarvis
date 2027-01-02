@@ -30,7 +30,11 @@ second-pass QG pass (run 53318820989, tantivy_build_ms
 35496.1 was 144619.1, list_warmup 1929.1ms bg pending
 disclosed); database-056fadbf829e refreshed it after the list
 warmup QG pass (run 53320641205, list_warmup_ms 481.1 was
-1929.1, bg pending, chat_step None); this guard pins all refreshes'
+1929.1, bg pending, chat_step None); database-669c9855aba0
+refreshed it after the tantivy third-pass QG pass (runs
+53321810507/53322501751, tantivy_build_ms 50895.9 -> 45937.4
+same slow-runner band, absolute margin vs 30344.1 not proven,
+titles residual disclosed); this guard pins all refreshes'
 markers and forbids the old false tag-count wording.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
@@ -154,6 +158,15 @@ REQUIRED = (
     ("53320641205", "slow_count=0"),
     ("53319502021", "queued"),
     ("database-0fdfe311e9cc list warmup cold margin now",
+     "closed VERIFIED"),
+    # 2027-01-02 terminal refresh (database-669c9855aba0)
+    ("database-669c9855aba0", "Terminal audit refresh"),
+    ("53322501751", "45937.4"),
+    ("53321810507", "50895.9"),
+    ("53322501751", "1035.2"),
+    ("53322501751", "slow_count=0"),
+    ("53321752707", "queued"),
+    ("database-6b7a49c9c0c1 tantivy cold-build third pass now",
      "closed VERIFIED"),
 )
 
@@ -345,5 +358,18 @@ def test_tantivy_third_pass_backfill_pinned():
     assert "absolute margin vs" in text
     assert "53321752707" in text
     assert "Seven-debt repayment is not claimed" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+    # database-669c9855aba0: third-pass verified face must not
+    # upgrade the two live debts; absolute margin vs the
+    # faster 30344.1 baseline runner stays NOT proven, titles
+    # residual stays disclosed, whole-CI stays queued/owed.
+    assert "database-669c9855aba0" in text
+    assert "database-6b7a49c9c0c1 tantivy cold-build third pass now" in text
+    assert "closed VERIFIED" in text and "1035.2" in text
+    assert "margin vs 30344.1 is NOT proven" in text
+    assert "titles participant judgement remains the next" in text
+    assert "53321752707" in text and "53218272052" in text
+    assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text

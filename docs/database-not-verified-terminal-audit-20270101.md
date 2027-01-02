@@ -1,5 +1,36 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-669c9855aba0) at
+recovery-branch HEAD `e01f267ac` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the previous refresh: tantivy cold-build third pass
+(database-6b7a49c9c0c1) closed VERIFIED QG-passed, code
+`88e8a2a01` + `ba9a15f31`, terminal backfill `e01f267ac`,
+session-scale runs `53321810507` success @`88e8a2a01` and
+`53322501751` success @`ba9a15f31` re-verified via gh at this
+refresh (SESSION_SCALE_EVIDENCE line read from the run log:
+tantivy_build_ms 45937.4, was 50895.9 run `53321810507`,
+-9.7% between the two code states on the same slow-runner
+band, mount_warmup 1696.5ms, list_warmup 750.0ms,
+bg_status=pending, chat_step_ms=None, search_mode
+tantivy-bigram, search_total 500000, slow_count=0,
+check_fail_count=0, steady p95 max 1035.2ms vs the unchanged
+2000ms gate). Honest residual: both runners were uniformly
+~1.6x slower than the 30344.1 baseline run
+`53320641205` (mount_warmup 1109.3ms there), so an absolute
+margin vs 30344.1 is NOT proven by these runs and is not
+claimed; titles participant judgement remains the next
+disclosed residual; no gate was lowered and no cost hidden.
+Cross-version stays PINNED NOT_VERIFIED 0/4 (item 1,
+re-verified: no `dist/`, 3 legacy tags, none is a 0.1.0
+archive, GitHub Releases 0); whole-CI terminal still
+OWED-BY-CI-WATCH (item 3, latest ci.yml queued `53321752707`
+@`58e7f2b70`, prior runs cancelled, latest non-cancelled
+terminal failure `53218272052`). No new NOT_VERIFIED debt
+was opened by the tantivy third-pass work. Exactly two live
+NOT_VERIFIED debts remain. Seven-debt repayment is not
+claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-056fadbf829e) at
 recovery-branch HEAD `0a56ecaf7` (= github
 `recovery/ci-root-cause-20261231` tip, verified via gh branch
@@ -404,6 +435,13 @@ GitHub Releases 0 (`gh release list` empty),
   NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
+- Re-verified 2027-01-02 (database-669c9855aba0): still 0/4 —
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
+  backup-restore-e2e workflow still carries the NOT-covered
+  NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
+  present but unwired. Disposition renewed again: PINNED
+  NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 
 ## 2. Full script e2e (census batches 1-8) — SPLIT disposition
 
@@ -799,7 +837,13 @@ failure, zero success). Refreshed again 2027-01-02
 @`db09f1dfb` still queued, the runs before it (incl.
 `53317482584`, now cancelled) cancelled by successor pushes,
 latest completed non-cancelled terminal still failure
-`53218272052` @`59d14c24f`. No completed
+`53218272052` @`59d14c24f`. Refreshed again 2027-01-02
+(database-669c9855aba0): latest ci.yml run `53321752707`
+@`58e7f2b70` queued, the runs before it (incl.
+`53319502021`, now cancelled) cancelled by successor pushes,
+latest completed non-cancelled terminal still failure
+`53218272052` @`59d14c24f` (80-run lookback, zero success).
+No completed
 ci.yml success exists for any recent HEAD, so the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
 green by the database route. Owner is the ci route / ci-watch
@@ -962,3 +1006,10 @@ participant judgement remains the next disclosed
 residual. Cross-version 0/4 PINNED and whole-CI owed
 unchanged (latest ci.yml queued `53321752707`).
 Seven-debt repayment is not claimed.
+database-6b7a49c9c0c1 tantivy cold-build third pass now
+closed VERIFIED (QG-passed, runs `53321810507` and
+`53322501751`, tantivy_build_ms 50895.9 -> 45937.4
+-9.7% same slow-runner band, bg_status=pending,
+chat_step_ms=None, slow_count=0; absolute margin vs
+30344.1 NOT proven, titles participant judgement next
+residual disclosed).
