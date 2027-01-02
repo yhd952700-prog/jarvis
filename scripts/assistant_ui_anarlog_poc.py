@@ -154,15 +154,17 @@ assert(text.includes('adapter-reply'),
 const state = captured.thread.getState();
 assert(state.messages.length === 4,
   'messages ' + state.messages.length);
-const repo = A.ExportedMessageRepository.fromArray(
+const exported = A.ExportedMessageRepository.fromArray(
   state.messages);
-const exported = repo.export();
 assert(exported.messages.length === 4,
   'exported ' + exported.messages.length);
 const restored = A.ExportedMessageRepository
-  .fromExportedArray(exported.messages);
-assert(restored.export().messages.length === 4,
+  .fromBranchableArray(exported.messages,
+    { headId: exported.messages[3].message.id });
+assert(restored.messages.length === 4,
   'restored roundtrip');
+assert(restored.messages[3].message.role === 'assistant',
+  'restored tail role');
 await act(async () => { root.unmount(); });
 console.log('assistant-ui messages=4 runs=1 ' +
   'composer=ok export=4 roundtrip=ok');
