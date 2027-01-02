@@ -329,7 +329,7 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 # cache the whole key verdict per that class.
                 _kind = 0 if isinstance(item, bool) else \
                     1 if isinstance(item, str) else 2
-                _ck = (raw_name, scan_secrets, _kind)
+                _ck = (raw_name, scan_secrets is True, _kind)
                 _verdict = cache["key"].get(_ck, False)
                 if _verdict is False:
                     name = _fold_fullwidth_alnum(raw_name)
@@ -413,7 +413,7 @@ def failure_params_or_none(
         # keys and ran their hooks; _clean_params iterates
         # dict.items with exact-name copies and never mutates.
         value, 0, max_depth, max_items, set(),
-        poison if strict else None, scan_secrets,
+        poison if strict else None, scan_secrets is not False,
         [_MAX_PARAMS_NODES, _MAX_PARAMS_TEXT_CHARS])
     if strict and poison:
         return None
