@@ -1076,6 +1076,30 @@ OSS_FACE_COMPONENTS = (
      "OSM tile service not taken, not bundled",
      "https://github.com/Leaflet/Leaflet",
      "map", "excluded"),
+    ("loguru", "0.8.0", "MIT",
+     "pkg:pypi/loguru@0.8.0",
+     "OSS log/diagram batch 36 loguru preset proven "
+     "whole in Actions POC (hash-verified wheel, "
+     "serialize JSON sink, bind extra, level filter, "
+     "file rotation + retention, exception capture, "
+     "single exit loguru_status, loguru-check entry); "
+     "queue class-2 preset only, structlog sole "
+     "structured-logging authority, log_value sole "
+     "log-shape judgement, not bundled",
+     "https://github.com/Delgan/loguru",
+     "logging", "excluded"),
+    ("mermaid", "13.0.0", "MIT",
+     "pkg:npm/mermaid@13.0.0",
+     "OSS log/diagram batch 36 mermaid preset proven "
+     "whole in Actions POC (jsdom parse flowchart + "
+     "sequence, detectType, render SVG, invalid parse "
+     "rejects, single exit mermaid_status, "
+     "mermaid-check entry); queue class-2 preset only, "
+     "locked workbench sole UI authority, render_value "
+     "sole design-component judgement, hosted Mermaid "
+     "Chart not taken, not bundled",
+     "https://github.com/mermaid-js/mermaid",
+     "diagram", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

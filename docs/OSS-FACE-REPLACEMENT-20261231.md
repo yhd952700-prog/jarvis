@@ -2490,3 +2490,53 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 日志/图示面分工（2027-01-02，SBOM赢家批次36，不销账）
+- 许可证先行逐家核原文：loguru MIT
+  （Delgan/loguru 0.8.0 wheel licenses/LICENSE 逐字
+  MIT License Copyright (c) 2017，wheel sha256
+  e0fba09d6f76ba2d 钉版）、mermaid MIT
+  （mermaid-js/mermaid 13.0.0 npm tarball LICENSE
+  逐字 The MIT License (MIT) Copyright (c) 2014 -
+  2026 Knut Sveidqvist，package.json license MIT，
+  sha512 完整性钉版；托管 Mermaid Chart 绝不拿）。
+  两家皆四类队列 2 类，种子查重复：批次1-35 各面
+  已做、两家皆无登记/入口，lz4/msgpack/narwhals/
+  natsort/networkx 已登记声明跳过。
+- 分工裁定防第二权威：loguru 整套官方真跑证明
+  （哈希核验 wheel 装入临时 target、serialize JSON
+  sink、bind extra、level 过滤、file rotation +
+  retention、exception 捕获）后钉版预置单出口
+  loguru_status + 可点入口 loguru-check 状态-only，
+  structlog 留唯一结构化日志权威、log_value 留
+  唯一残余日志形状判定权威，不作第二日志门面，
+  src 零 import；mermaid 整套官方真跑证明（jsdom
+  initialize strict、parse flowchart-v2 + sequence、
+  detectType、render SVG 含 Start/End 标签与
+  data-mermaid-version、坏图 parse 拒绝）后钉版
+  预置单出口 mermaid_status + 入口 mermaid-check，
+  定版工作台留唯一随包界面权威、render_value 留
+  唯一设计组件判定权威，不加 frontend 依赖、
+  不作第二图示权威。真日志/真图示接线
+  NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写日志门面/图示余面
+  可删，本批只补两家整套真跑证明与单出口/入口、
+  SBOM 缺口（两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（loguru+mermaid
+  批次36 登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check，1276→1278 组件）/守卫
+  tests/test_loguru_mermaid_batch36.py/四类队列
+  （loguru/mermaid 留2类分工登记）/tools-verify 步
+  （wheel sha256 + npm sha512 钉版）。缓冲 upcoming
+  空，批次37 miniskydive+obsidian-skills 种子已补
+  （scheduler SEED，核重复：批次1-36 各面已做、
+  两家皆 2 类无登记/入口，parse/pathvalidate/pint
+  已登记声明、ortools 批次24 已做，跳过）。
+- 真跑：本地 POC 绿（LOGURU_POC version=0.8.0
+  serialize=2 rotation_files=3 exception=caught +
+  MERMAID_POC version=13.0.0 flowchart=flowchart-v2
+  sequence=sequence svg=1913 invalid=rejected +
+  BATCH36_POC_OK）。Actions 终态待推恢复分支后
+  回填。真日志/真图示接线 NOT_VERIFIED。
+- 五条件：真装/真跑/入口/配套本地齐，CI 待终态。
+  不销账，送 QG。

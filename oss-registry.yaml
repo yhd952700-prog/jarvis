@@ -6378,6 +6378,20 @@ non_python_components:
     shipped: false
     source: https://github.com/Leaflet/Leaflet
     evidence: Leaflet/Leaflet BSD-2-Clause read 2027-01-02 (npm tarball LICENSE verbatim BSD 2-Clause License Copyright (c) 2010-2023 Volodymyr Agafonkin, Copyright (c) 2010-2011 CloudMade, package.json license BSD-2-Clause, sha512 integrity pinned in scripts/last30days_leaflet_poc.py; OpenStreetMap tile service never taken); pinned preset single exit src/common/leaflet_status.py, status entry leaflet-check only, src zero leaflet import, not bundled. 2027-01-02 SBOM winner batch 35 division - proven whole in Actions POC (jsdom map setView/center/zoom, marker+popup, GeoJSON 2 layers+bounds, latLngBounds contains/center, EPSG3857 project, distanceTo 1112m, tileLayer URL template built without fetching tiles, map remove), locked workbench stays sole shipped UI authority, shipped geojson_summary stays sole GeoJSON summary authority and geo_distance (GeographicLib) stays sole geodesic authority, no frontend dependency, queue class 2, real map/tile wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: loguru
+    version: 0.8.0
+    license: MIT
+    category: logging
+    shipped: false
+    source: https://github.com/Delgan/loguru
+    evidence: Delgan/loguru MIT read 2027-01-02 (wheel licenses/LICENSE verbatim MIT License Copyright (c) 2017, wheel sha256 e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069 pinned in scripts/loguru_mermaid_poc.py); pinned preset single exit src/common/loguru_status.py, status entry loguru-check only, src zero loguru import, not bundled. 2027-01-02 SBOM winner batch 36 division - proven whole in Actions POC (hash-verified wheel install, serialize JSON sink with bind extra, level filtering, file rotation + retention, exception capture), shipped structlog stays sole structured-logging authority and log_value stays sole residual log-shape judgement authority, no second logging facade, queue class 2, real logging wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: mermaid
+    version: 13.0.0
+    license: MIT
+    category: diagram
+    shipped: false
+    source: https://github.com/mermaid-js/mermaid
+    evidence: mermaid-js/mermaid MIT read 2027-01-02 (npm tarball LICENSE verbatim The MIT License (MIT) Copyright (c) 2014 - 2026 Knut Sveidqvist, package.json license MIT, sha512 integrity pinned in scripts/loguru_mermaid_poc.py; hosted Mermaid Chart never taken); pinned preset single exit src/common/mermaid_status.py, status entry mermaid-check only, src zero mermaid import, not bundled. 2027-01-02 SBOM winner batch 36 division - proven whole in Actions POC (jsdom initialize strict, parse flowchart-v2 + sequence, detectType, render SVG with Start/End labels, invalid diagram parse rejects), locked workbench stays sole shipped UI authority and render_value stays sole design-component judgement, no frontend dependency, no second diagram authority, queue class 2, real diagram wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

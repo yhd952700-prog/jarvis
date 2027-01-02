@@ -83,6 +83,8 @@ EXPECTED = {
     "homeassistant": ("2026.12.4", "excluded"),
     "last30days": ("0de4243f9600", "excluded"),
     "leaflet": ("1.9.4", "excluded"),
+    "loguru": ("0.8.0", "excluded"),
+    "mermaid": ("13.0.0", "excluded"),
 }
 
 

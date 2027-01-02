@@ -843,6 +843,20 @@ SEED = [
      "loguru + mermaid whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch36 claimed, buffer
+    # upcoming empty: next 714 class-2 faces miniskydive +
+    # obsidian-skills (both class-2, no registry/status
+    # entry yet, division vs shipped authorities to
+    # prove; duplicate-checked: batches 1-36 faces done,
+    # loguru/mermaid class-2 batch36 -- neither reseeded;
+    # open-code-review/pansalegrand no entry either but
+    # queue order miniskydive/obsidian-skills first,
+    # parse/pathvalidate/pint already registered declared,
+    # ortools batch24 done, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 37: agent/skill faces", 2, "heavy",
+     "miniskydive + obsidian-skills whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

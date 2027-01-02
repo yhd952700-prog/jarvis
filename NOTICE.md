@@ -1112,6 +1112,28 @@ authority, geojson_summary stays sole GeoJSON
 authority, geo_distance stays sole geodesic
 authority, queue class 2, not repaid QG owed.
 
+loguru (Delgan/loguru, MIT verbatim wheel LICENSE
+MIT License Copyright (c) 2017; wheel sha256 pinned):
+pinned logging preset 0.8.0, status entry loguru-check
+only; not bundled, src zero import. SBOM winner batch
+36 division: proven whole in Actions POC (serialize
+JSON sink, bind extra, level filtering, file rotation
++ retention, exception capture), structlog stays sole
+structured-logging authority, log_value stays sole
+log-shape judgement, queue class 2, not repaid QG owed.
+
+mermaid (mermaid-js/mermaid, MIT verbatim npm tarball
+LICENSE The MIT License (MIT) Copyright (c) 2014 -
+2026 Knut Sveidqvist; hosted Mermaid Chart never
+taken): pinned diagram preset 13.0.0, status entry
+mermaid-check only; not bundled, src zero import.
+SBOM winner batch 36 division: proven whole in Actions
+POC (jsdom parse flowchart + sequence, detectType,
+render SVG, invalid parse rejects), locked workbench
+stays sole shipped UI authority, render_value stays
+sole design-component judgement, queue class 2, not
+repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not
