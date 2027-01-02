@@ -2014,6 +2014,15 @@
   钉版）。缓冲 upcoming 空，批次28 msgspec+aiofiles
   种子已补（scheduler SEED，核重复：批次1-27 各面
   已做、rclone 批次3 落选/restic 批次3 已交付勿再种）。
-- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
-- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
-  tools-verify 终态为准。不销账，送 QG。
+- 真跑：tools-verify run 53273215797 success
+  @825b282d6，gws+spec-kit 步绿（gws tarball sha256
+  OK、GWS_SPEC_KIT_POC gws=0.22.5 schema=drive+gmail
+  auth=none-401 specify=1.5.1 scaffold=ok files=30）；
+  首跑即绿。守卫 12 passed（--noconftest 标注，含
+  批次26 守卫种子纠正对齐）+ scheduler 21 passed +
+  ruff F,E9 clean + SBOM regen/--check 绿（1259→1260
+  组件）。真 Workspace 数据/真 agent 驱动
+  NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
