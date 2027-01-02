@@ -31,6 +31,7 @@ def unconfigured_audit(monkeypatch, _isolate_audit_store_per_test):
     # fail-closed unconfigured condition (assertions unchanged).
     monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
     saved_store = audit_module._audit_store
     saved_err = audit_module._audit_unconfigured_error
     audit_module._audit_store = None

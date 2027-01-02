@@ -96,6 +96,11 @@ on:
       - "src/common/gws_status.py"
       - "src/common/spec_kit_status.py"
       - "tests/test_gws_spec_kit_batch27.py"
+      - "scripts/msgspec_aiofiles_poc.py"
+      - "packaging/ci-serialization-asyncio-poc-requirements.txt"
+      - "src/common/msgspec_status.py"
+      - "src/common/aiofiles_status.py"
+      - "tests/test_msgspec_aiofiles_batch28.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -360,7 +365,7 @@ jobs:
           chmod +x "$NETBIRD_BIN"
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf libxdo-dev libssl-dev build-essential file
-          npm install --prefix /tmp/tauri-cli @tauri-apps/cli@2.13.1
+          npm install --ignore-scripts --prefix /tmp/tauri-cli @tauri-apps/cli@2.13.1
           export TAURI_BIN=/tmp/tauri-cli/node_modules/.bin/tauri
           python scripts/tauri_netbird_poc.py
 
@@ -375,3 +380,8 @@ jobs:
           export SPECIFY_BIN=$(uv tool dir)/specify-cli/bin/specify
           ls -l "$SPECIFY_BIN" || export SPECIFY_BIN=$HOME/.local/bin/specify
           python scripts/gws_spec_kit_poc.py
+
+      - name: msgspec + aiofiles whole-official POC (batch 28)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-serialization-asyncio-poc-requirements.txt
+          python scripts/msgspec_aiofiles_poc.py
