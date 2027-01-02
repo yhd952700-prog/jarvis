@@ -1267,6 +1267,20 @@ class ConversationStore:
                 "CREATE INDEX IF NOT EXISTS idx_conv_owner "
                 "ON conversation_turns(owner_principal, turn, seq)"
             )
+            # Mount p95 second pass (database-530a717b55e5, run
+            # 53287164377 mount p95 1916.4/2000ms): every history
+            # page query is principal equality + ORDER BY seq, but
+            # idx_conv_principal is (principal_id, turn, seq), so
+            # SQLite sorted the session's whole row set in a temp
+            # B-tree per read, under the store lock that serialises
+            # concurrent mount reads (500k-row local: page select
+            # 1.07ms -> 0.52ms, first-row 0.077 -> 0.016ms). The
+            # (principal_id, seq) index serves the ordered page
+            # directly; turn-keyed faces keep idx_conv_principal.
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_conv_principal_seq "
+                "ON conversation_turns(principal_id, seq)"
+            )
             # E11（2026-12-10）：共享话题加归属列。老库补列（与
             # owner_principal 同 pattern）：SQLite 以列默认值回填老行，
             # 老话题统一落入 ``__unassigned__`` 隔离区（与记忆库
@@ -2436,9 +2450,61 @@ class ConversationStore:
         return title
 
     def get_session_title(self, principal_id: str) -> str:
-        """读标题（唯一权威 chat_sessions）；无标题返回空串。"""
-        row = self.get_chat_session(principal_id)
-        return row["title"] if row else ""
+        """读标题（唯一权威 chat_sessions）；无标题返回空串。
+
+        Narrow face (database-530a717b55e5): the mount read path
+        paid a full 16-column get_chat_session dict judgement
+        per history read just for the title. Same candidate
+        order and suffix rule as get_chat_session(owner=None),
+        same stored_label verdict -- only the title column is
+        fetched and judged.
+        """
+        raw = chat_session_id_or_none(principal_id)
+        if raw is None:
+            return ""
+        candidates = [raw, self._chat_session_key(raw)]
+        with self._lock:
+            for candidate in dict.fromkeys(candidates):
+                row = self._conn.execute(
+                    "SELECT title FROM chat_sessions"
+                    " WHERE session_id = ?",
+                    (candidate,),
+                ).fetchone()
+                if row is not None:
+                    return stored_label(row[0], 4096)
+            if not raw.startswith("jarvis-"):
+                rows = self._conn.execute(
+                    "SELECT session_id, title FROM chat_sessions"
+                ).fetchall()
+                suffix = f"-{raw}"
+                hits = [r for r in rows
+                        if str(r[0]).endswith(suffix)]
+                if len(hits) == 1:
+                    return stored_label(hits[0][1], 4096)
+        return ""
+
+    def first_title_text(self, principal_id: str) -> str:
+        """首条消息派生标题（session_title 回落口径的窄面）。
+
+        Exact load(limit=1) semantics without the observed
+        model-face load: only the first stored row is read, a
+        system/tool first row yields "" (never promoted), and
+        the text is stored_content stripped to 16 chars. The
+        mount path paid ~0.63ms/read for load(1) judgement
+        machinery beside the page it had already fetched.
+        """
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
+            return ""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT role, content FROM conversation_turns "
+                "WHERE principal_id = ? ORDER BY seq ASC LIMIT 1",
+                (principal_id,),
+            ).fetchone()
+        if row is None or chat_role_or_none(row[0]) is None:
+            return ""
+        return str(stored_content(row[1]) or "").strip()[:16]
 
     def session_titles_bulk(
             self, principal_ids: Sequence[str]) -> Dict[str, str]:

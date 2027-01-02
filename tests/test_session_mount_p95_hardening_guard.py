@@ -329,3 +329,88 @@ def test_failure_params_exact_dispatch_subclass_equivalence():
     assert type(cleaned["seq"]) is int
     assert type(cleaned["role"]) is str
     assert failure_params_or_none(params, strict=True) is None
+
+
+def test_mount_second_pass_principal_seq_index(tmp_path):
+    # database-530a717b55e5: page query principal+ORDER BY seq
+    # sorted the whole session in a temp B-tree per read under
+    # the store lock; (principal_id, seq) serves it ordered.
+    from src.ai.conversation_store import ConversationStore
+    store = ConversationStore(str(tmp_path / "c.db"))
+    names = {row[1] for row in store._conn.execute(
+        "PRAGMA index_list(conversation_turns)")}
+    assert "idx_conv_principal_seq" in names
+    plan = " ".join(
+        str(row[-1]) for row in store._conn.execute(
+            "EXPLAIN QUERY PLAN SELECT seq, turn, role, content,"
+            " created_at, status, attachments"
+            " FROM conversation_turns WHERE principal_id = ?"
+            " ORDER BY seq DESC LIMIT ?", ("jarvis-owner-s1", 201)))
+    assert "idx_conv_principal_seq" in plan
+    assert "TEMP B-TREE" not in plan
+
+
+def test_mount_second_pass_title_narrow_equivalence(tmp_path):
+    from src.ai.conversation_store import ConversationStore
+    from src.gateway.chat import session_title
+    store = ConversationStore(str(tmp_path / "c.db"))
+    store._conn.executemany(
+        "INSERT INTO conversation_turns (principal_id,"
+        " owner_principal, turn, role, content, created_at,"
+        " status, attachments) VALUES (?,?,?,?,?,?,?,?)",
+        [("jarvis-owner-s1", "owner", 0, "user",
+          "第一条消息内容用于派生标题啊啊啊", 1.0, "completed", "[]"),
+         ("jarvis-owner-s2", "owner", 0, "system",
+          "系统首条不派生标题", 1.0, "completed", "[]"),
+         ("jarvis-owner-s3", "owner", 0, "user",
+          "第三会话首条", 1.0, "completed", "[]")])
+    store._conn.commit()
+    store.set_session_title("jarvis-owner-s3", "人工标题三")
+    # Manual title wins; derived title is first-row 16 chars;
+    # system first row derives nothing (load(1) semantics).
+    assert store.get_session_title("jarvis-owner-s3") == "人工标题三"
+    assert store.get_session_title("jarvis-owner-s1") == ""
+    assert store.first_title_text("jarvis-owner-s1") == \
+        "第一条消息内容用于派生标题啊啊啊"
+    assert store.first_title_text("jarvis-owner-s2") == ""
+    assert store.first_title_text("jarvis-owner-none") == ""
+    assert store.first_title_text(None) == ""
+    assert store.get_session_title(None) == ""
+    assert session_title(
+        "s1", "owner", history_principal="jarvis-owner-s1",
+        store=store) == "第一条消息内容用于派生标题啊啊啊"
+    assert session_title(
+        "s3", "owner", history_principal="jarvis-owner-s3",
+        store=store) == "人工标题三"
+    # Bare-id suffix rule unchanged: unique suffix hits, and a
+    # second owner with the same bare id makes it ambiguous.
+    assert store.get_session_title("s3") == "人工标题三"
+    store.set_session_title("jarvis-other-s3", "别人的标题")
+    assert store.get_session_title("s3") == ""
+
+
+def test_mount_second_pass_exact_scalar_params_equivalence():
+    import math
+    from src.common.failure_value import failure_params_or_none
+    params = {
+        "huge": 10**19, "neg_zero": -0.0, "nan": math.nan,
+        "inf": math.inf, "ok_int": 7, "ok_float": 1.5,
+        "flag_token": True, "count_token": 3,
+        "name_token": "secret-material", "plain": "clean",
+        "rows": [1, "two", None, True, -0.0, 10**19],
+    }
+    cleaned = failure_params_or_none(params)
+    assert cleaned == {
+        "huge": None, "neg_zero": 0.0, "nan": None, "inf": None,
+        "ok_int": 7, "ok_float": 1.5, "flag_token": True,
+        "count_token": 3, "plain": "clean",
+        "rows": [1, "two", None, True, 0.0, None]}
+    assert failure_params_or_none(params, strict=True) is None
+    # scan_secrets slot separation: the same string verdict
+    # must not leak across scan modes within one walk or
+    # across calls (per-call cache, exact facts).
+    secretish = {"a": "sk- abcdefghijklmnop"}
+    assert failure_params_or_none(secretish) == {}
+    assert failure_params_or_none(
+        secretish, scan_secrets=False) == secretish
+    assert failure_params_or_none(secretish) == {}

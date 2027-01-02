@@ -910,6 +910,12 @@ def session_title(session_id: str, principal: Optional[str] = None,
     manual = store.get_session_title(history_principal)
     if manual:
         return manual
+    # Narrow first-row face (database-530a717b55e5): same
+    # load(limit=1) verdict, no observed model-face load per
+    # mount read. Stub stores without it keep the old path.
+    narrow = getattr(store, "first_title_text", None)
+    if callable(narrow):
+        return narrow(history_principal)
     first = store.load(history_principal, limit=1)
     if not first:
         return ""

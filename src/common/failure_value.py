@@ -247,26 +247,30 @@ def _clean_params(value: Any, depth: int, max_depth: int,
             return _DROP
 
     value_type = type(value)
+    # Exact scalars first (database-530a717b55e5): ~1000 of the
+    # skeleton's ~1200 nodes are exact int/float/str/None leaves;
+    # the old order paid two failed isinstance checks per str
+    # leaf and a tuple cache key per string. Verdicts, budget
+    # and poison semantics are identical; subclasses keep the
+    # isinstance order below.
     if value is None or value_type is bool:
         return value
-    if value_type is int or isinstance(value, int):
-        number = value if value_type is int else int.__int__(value)
-        if -10**18 <= number <= 10**18:
-            return number
+    if value_type is int:
+        if -10**18 <= value <= 10**18:
+            return value
         if poison is not None:
             poison.append(True)
         return None
-    if value_type is float or isinstance(value, float):
-        number = value if value_type is float \
-            else float.__float__(value)
-        if not _math.isfinite(number) and poison is not None:
+    if value_type is float:
+        if _math.isfinite(value):
+            # failure-check-d: -0.0 is the one zero, never a
+            # second spelling riding into records/IPC.
+            return value + 0.0
+        if poison is not None:
             poison.append(True)
-        # failure-check-d: -0.0 is the one zero, never a second
-        # spelling riding into records/IPC.
-        return (number + 0.0) if _math.isfinite(number) else None
-    if value_type is str or isinstance(value, str):
-        text = value if value_type is str else \
-            str.__getitem__(value, slice(None))
+        return None
+    if value_type is str:
+        text = value
         if budget is not None:
             budget[1] -= len(text)
             if budget[1] < 0:
@@ -274,12 +278,54 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                     poison.append(True)
                 return _DROP
         if len(text) <= 512:
-            _ck = (text, scan_secrets)
-            _ok = cache["str"].get(_ck)
+            _slot = 0 if scan_secrets else 1
+            _entry = cache["str"].get(text)
+            if _entry is None:
+                _entry = [None, None]
+                cache["str"][text] = _entry
+            _ok = _entry[_slot]
             if _ok is None:
                 _ok = _params_string_ok(
                     text, scan_secrets=scan_secrets)
-                cache["str"][_ck] = _ok
+                _entry[_slot] = _ok
+        else:
+            _ok = _params_string_ok(text, scan_secrets=scan_secrets)
+        if _ok:
+            return text
+        if poison is not None:
+            poison.append(True)
+        return _DROP
+    if isinstance(value, int):
+        number = int.__int__(value)
+        if -10**18 <= number <= 10**18:
+            return number
+        if poison is not None:
+            poison.append(True)
+        return None
+    if isinstance(value, float):
+        number = float.__float__(value)
+        if not _math.isfinite(number) and poison is not None:
+            poison.append(True)
+        return (number + 0.0) if _math.isfinite(number) else None
+    if isinstance(value, str):
+        text = str.__getitem__(value, slice(None))
+        if budget is not None:
+            budget[1] -= len(text)
+            if budget[1] < 0:
+                if poison is not None:
+                    poison.append(True)
+                return _DROP
+        if len(text) <= 512:
+            _slot = 0 if scan_secrets else 1
+            _entry = cache["str"].get(text)
+            if _entry is None:
+                _entry = [None, None]
+                cache["str"][text] = _entry
+            _ok = _entry[_slot]
+            if _ok is None:
+                _ok = _params_string_ok(
+                    text, scan_secrets=scan_secrets)
+                _entry[_slot] = _ok
         else:
             _ok = _params_string_ok(text, scan_secrets=scan_secrets)
         if _ok:
@@ -340,10 +386,19 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 # _secret_key verdict depends on the value only
                 # via bool-ness / str-ness (log_value contract);
                 # cache the whole key verdict per that class.
-                _kind = 0 if isinstance(item, bool) else \
-                    1 if isinstance(item, str) else 2
-                _ck = (raw_name, scan_secrets is True, _kind)
-                _verdict = cache["key"].get(_ck, False)
+                _item_type = type(item)
+                _kind = 0 if _item_type is bool else \
+                    1 if _item_type is str or (
+                        _item_type not in (int, float, list, dict,
+                                           tuple, type(None))
+                        and isinstance(item, str)) else 2
+                _slot = _kind if scan_secrets is True \
+                    else _kind + 3
+                _entry = cache["key"].get(raw_name)
+                if _entry is None:
+                    _entry = [False] * 6
+                    cache["key"][raw_name] = _entry
+                _verdict = _entry[_slot]
                 if _verdict is False:
                     _unsafe, _secret_key, _decoded_fold_key = \
                         _params_helpers()
@@ -368,7 +423,7 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                             _verdict = None
                         else:
                             _verdict = (name, identity)
-                    cache["key"][_ck] = _verdict
+                    _entry[_slot] = _verdict
                 if _verdict is None:
                     if poison is not None:
                         poison.append(True)
