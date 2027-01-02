@@ -807,6 +807,10 @@ def case_installed_acl(report: Report, data_dir: Path, *, required: bool = True)
             summary,
         )
         report.check(item, f"{relative} 仅当前用户", _foreign_entries(entries, me), [], summary)
+        report.check(
+            item, f"{relative} ACE 非空且含当前用户",
+            me in [e.get("Sid") for e in entries], True, summary,
+        )
 
     if me:
         print(f"[INFO] 当前用户 SID：{me}")
@@ -1673,7 +1677,11 @@ def _installer_spec_audit(text: str) -> Dict[str, bool]:
     * ``stop``：``[UninstallRun]`` 在删文件前调用 ``-m src.desktop stop``；
     * ``autostart``：卸载时走产品命令 ``autostart disable``，不手写注册表；
     * ``close``：``[Setup]`` 里 ``CloseApplications=yes``；
-    * ``no_manual_reg``：全文不出现自启值的注册表路径，避免“删键假装关自启”。
+    * ``autostart_orphan_sweep_owned``：手工 Run 清扫只作孤儿兜底——
+      先 RegQueryStringValue 读 JarvisAIOS、命令确实指向本安装目录
+      （app 目录前缀判定）才 RegDeleteValue，指向别处不动
+      （installer 第二十九批 C；旧“全文不手写”口径已随产品演进作废，
+      但无条件删键仍判红：缺任一守卫串即 FAIL）。
     """
     clean = _strip_iss_comments(text).lower()
     uninstall_run = _iss_section(clean, "UninstallRun")
@@ -1685,8 +1693,13 @@ def _installer_spec_audit(text: str) -> Dict[str, bool]:
             r"(?im)^\s*closeapplications\s*=\s*yes\s*$", setup
         )
         is not None,
-        "no_manual_reg": "currentversion\\run" not in clean
-        and "jarvisaios" not in clean,
+        "autostart_orphan_sweep_owned": (
+            "regquerystringvalue(hkcu" in clean
+            and "currentversion\\run" in clean
+            and "jarvisaios" in clean
+            and "expandconstant('{app}' + '\\')" in clean
+            and "regdeletevalue(hkcu" in clean
+        ),
     }
 
 
@@ -1738,7 +1751,8 @@ def case_uninstall_residue(report: Report) -> None:
     )
     report.check(item, "安装器规格：CloseApplications=yes", audit["close"], True)
     report.check(
-        item, "安装器规格：全文不手写自启注册表删除", audit["no_manual_reg"], True
+        item, "安装器规格：自启孤儿清扫只删指向本安装目录的值",
+        audit["autostart_orphan_sweep_owned"], True
     )
 
     # -- 场景 A：默认卸载（保留数据） ---------------------------------------
@@ -1887,7 +1901,8 @@ def run_negative_controls() -> int:
         item + "⑨",
         "注释掉卸载动作后规格闸必须判红",
         commented_audit,
-        {"stop": True, "autostart": True, "close": True, "no_manual_reg": True},
+        {"stop": True, "autostart": True, "close": True,
+         "autostart_orphan_sweep_owned": True},
     )
 
     failed = report.failed()

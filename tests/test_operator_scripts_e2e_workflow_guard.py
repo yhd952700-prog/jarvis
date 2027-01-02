@@ -147,7 +147,26 @@ def test_windows_job_is_real_windows_core():
     assert "allow_missing_installed=False" in text
     # The skip flag must never be passed on the windows face.
     assert " --allow-missing-installed" not in text
-    assert "tighten_current_user_only" in text
+    assert "restrict_to_current_user" in text
+    assert "is_restricted_to_current_user" in text
+
+
+def test_audit_bool_key_facts_not_redacted():
+    # Run 53263890531: key_reentered/stored_key_resent booleans
+    # were masked, audit could not prove re-entry vs resend.
+    # Exact typed bool keeps; string values still mask.
+    from src.common.audit_value import export_redact_or_none
+
+    out = export_redact_or_none({
+        "action": "key.base_url_changed",
+        "key_reentered": True, "stored_key_resent": False,
+        "api_key": "sk-secret123",
+    })
+    assert out["key_reentered"] is True
+    assert out["stored_key_resent"] is False
+    assert out["api_key"] == "[redacted]"
+    out2 = export_redact_or_none({"key_reentered": "sk-secret123"})
+    assert out2["key_reentered"] == "[redacted]"
 
 
 def test_audit_projection_keeps_target_past_truncation():

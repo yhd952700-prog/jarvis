@@ -390,7 +390,10 @@ jobs:
           .venv\Scripts\python.exe -c "import win32security, win32pipe; print('pywin32 ok')"
 
       # Seeded private files tightened with the product ACL
-      # authority, so case 5 DACL readback runs for real instead
+      # sole entry (fs_permissions.restrict_to_current_user,
+      # SetNamedSecurityInfo; windows_acl.tighten via
+      # SetFileSecurity does not set SE_DACL_PROTECTED --
+      # run 53263890531 root cause), so case 5 DACL readback runs for real instead
       # of skipping case 5. This proves the DACL
       # checker + tighten path on a windows runner; it does not
       # claim an installer produced these files (installer face
@@ -404,14 +407,16 @@ jobs:
           @'
           import os
           from pathlib import Path
-          from src.common.windows_acl import tighten_current_user_only
+          from src.common.fs_permissions import (is_restricted_to_current_user,
+                      restrict_to_current_user)
           root = Path(os.environ["JARVIS_SEED_DATA"])
           for rel in ("config/app.env", "config/auth_secrets.json",
                       "data/model_config.key"):
               path = root / rel
               path.parent.mkdir(parents=True, exist_ok=True)
               path.write_text("seed", encoding="utf-8")
-              assert tighten_current_user_only(path), rel
+              assert restrict_to_current_user(path), rel
+              assert is_restricted_to_current_user(path), rel
               print(f"seeded+tightened {rel}")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw "seed failed" }

@@ -723,6 +723,15 @@ def _sensitive_key(key: str, value: Any = None) -> bool:
     folded = unicodedata.normalize("NFKC", key).casefold()
     if _policy_fact_keeps(folded, value):
         return False
+    # A boolean key-handling fact is not the key (batch3 windows
+    # run 53263890531: key_reentered/stored_key_resent booleans
+    # in key.base_url_changed were masked to "[redacted]", so
+    # the audit chain could not prove re-entry vs stored resend).
+    # Only the exact typed bool under these exact keys keeps;
+    # string values under them still mask.
+    if folded in ("key_reentered", "stored_key_resent") \
+            and type(value) is bool:
+        return False
     # A count is not a credential (audit-check-k: token_count
     # masked by the secret vocabulary while mascot/privacy
     # faces keep it); string values under a count key still
