@@ -874,6 +874,19 @@ SEED = [
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
      "replenish"),
+    # Hughes 2027-01-02 stage-acceptance order: meteorjson
+    # (Trail of Bits patched orjson fork, transitive via
+    # langgraph-sdk/langsmith/opik, src zero import) is
+    # maintained only until 2027-05-31. Review BEFORE expiry:
+    # upstream orjson fixed release? fork renewed? replace or
+    # drop the transitive chain; never silently keep an
+    # unmaintained fork of a Critical-CVE package.
+    ("sbom", "meteorjson fork expiry review before 2027-05-31", 2, "light",
+     "Before 2027-05-31: check orjson fixed release / meteorjson "
+     "maintenance renewal / replacement; disposition recorded",
+     "Evidence dated before expiry, locks+SBOM consistent, "
+     "grype critical gate still armed, QG pass",
+     "replenish"),
 ]
 
 
