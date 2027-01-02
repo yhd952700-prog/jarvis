@@ -352,8 +352,9 @@
   无预置/入口可删零删除诚实。五条件（context7）：真装✓
   （CI npx 官方包）真跑✓（tools-verify 终态见本批 run）
   入口✓（probe 真启官方 MCP）配套✓（NOTICE/registry/
-  守卫/队列同批，SBOM 见本批 regen）CI 待本 SHA 终态。
-  面不销账，送 QG。
+  守卫/队列同批，SBOM regen 1246 组件 context7-mcp 在册）
+  CI✓（tools-verify run 53232582889 @1afa61415 success，
+  codegraph+context7 步绿）。面不销账，送 QG。
 
 ### 面 6：图表 → Apache ECharts 6.1.0（Apache-2.0）2026-12-31
 - 换哪面：chart_echarts_spec 只出规格 JSON 的假面（自研手拼
