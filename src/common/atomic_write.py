@@ -140,6 +140,8 @@ def _cached_lock_handle(lock_path: str, directory: str):
         thread_lock = threading.Lock()
         _LOCK_HANDLES[key] = (thread_lock, handle)
         return thread_lock, handle, True
+
+
 _REPLACE_RETRY_CAP = 0.5
 
 #: 跨实例写锁的默认等待上限（秒）。超时抛 ``TimeoutError``，不静默续写。
