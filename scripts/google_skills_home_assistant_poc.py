@@ -16,31 +16,23 @@ queue class-2 pinned preset only, no bulk import of the
 cloud/ads account surface (connect-apps stays credential
 authority), src zero google/skills import.
 
-homeassistant 2026.12.4 (home-assistant/core, Apache-2.0
-verbatim wheel licenses/LICENSE.md "Apache License
-Version 2.0, January 2004", METADATA License-Expression
-Apache-2.0, wheel sha256 6ae7df2b... hash-pinned closure
-in packaging/ci-skills-home-poc-requirements.txt;
-documentation CC BY-NC-SA and the Nabu Casa cloud
-subscription never taken): official package installed
-whole into an isolated Python 3.14.2 venv (uv, hash
-pinned in tools-verify) and run offline (core
-HomeAssistant object, state machine set/get, event bus
-listen/fire, service registry register/call, 1600
-component manifests in the wheel, oversize state
-fail-closed). Division: shipped automation_value
-judged_home_automation/home_automation_may_run stays
-sole home-automation admission authority -- queue
-class-2 pinned preset only, no second home console, no
-real device/account wiring, real home NOT_VERIFIED,
-src zero homeassistant import.
+homeassistant 2026.12.4 (home-assistant/core, Apache-2.0)
+BLOCKED, not installed: its exact-pinned closure carries
+orjson==3.13.0, Critical CVE-2026-120506 /
+GHSA-x24x-6cph-g679 with no fixed release (tools-verify
+run 53302275160 grype --fail-on critical red, batch 34
+step skipped). Following the Langflow precedent the hash
+lock was withdrawn and the HA half does not run; the
+grype gate was not lowered and no scan exclusion added.
+Division unchanged: shipped automation_value stays sole
+home-automation admission authority, status entry only,
+real home NOT_VERIFIED, src zero homeassistant import.
+Re-run whole only after upstream orjson fix / HA drops it.
 """
 from __future__ import annotations
 
 import json
-import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,74 +43,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 GOOGLE_SKILLS_PIN = "6b178b3d204f26def0ba36df99090e288b3ed469"
-HA_VERSION = "2026.12.4"
-HA_WHEEL_SHA256 = (
-    "6ae7df2b2a90bae19524e4b20333c69bc7823c8c89f63f9a9c76f37e4eaff586")
-
-HA_FIXTURE = r"""
-import asyncio
-import json
-import sys
-import tempfile
-from pathlib import Path
-
-import homeassistant
-from homeassistant.const import __version__
-from homeassistant.core import HomeAssistant, InvalidStateError
-
-assert __version__ == "2026.12.4", __version__
-components = Path(homeassistant.__file__).parent / "components"
-manifests = sorted(components.rglob("manifest.json"))
-assert len(manifests) == 1600, len(manifests)
-domains = {json.loads(p.read_text(encoding="utf-8"))["domain"]
-           for p in manifests}
-assert {"light", "automation", "mqtt"} <= domains
-
-
-async def main():
-    with tempfile.TemporaryDirectory() as config_dir:
-        hass = HomeAssistant(config_dir)
-        hass.states.async_set(
-            "light.kitchen", "on", {"brightness": 200})
-        state = hass.states.async_get("light.kitchen")
-        assert state is not None and state.state == "on"
-        assert state.attributes["brightness"] == 200
-        assert hass.states.async_entity_ids("light") == [
-            "light.kitchen"]
-        seen = []
-        hass.bus.async_listen(
-            "jarvis_poc_event",
-            lambda event: seen.append(event.data["n"]))
-        hass.bus.async_fire("jarvis_poc_event", {"n": 7})
-        await hass.bus.async_block_till_done()
-        assert seen == [7], seen
-        calls = []
-
-        async def turn_on(call):
-            calls.append(call.data["entity_id"])
-
-        hass.services.async_register("light", "turn_on", turn_on)
-        assert hass.services.async_has_service("light", "turn_on")
-        await hass.services.async_call(
-            "light", "turn_on",
-            {"entity_id": "light.kitchen"}, blocking=True)
-        assert calls == ["light.kitchen"], calls
-        try:
-            hass.states.async_set("light.kitchen", "x" * 256)
-        except InvalidStateError:
-            pass
-        else:
-            raise AssertionError("oversize state not fail-closed")
-        print(
-            "HA_POC version=%s manifests=%d domains=%d "
-            "state=%s event=%d service=%s bad=oversize-state"
-            % (__version__, len(manifests), len(domains),
-               state.state, seen[0], calls[0]))
-
-
-asyncio.run(main())
-"""
-
 
 def _run(cmd, **kwargs):
     print("+", " ".join(str(c) for c in cmd), flush=True)
@@ -188,29 +112,11 @@ def google_skills_half(tmp: Path) -> None:
            len(manifests)))
 
 
-def home_assistant_half(tmp: Path) -> None:
-    uv = shutil.which("uv")
-    assert uv, "uv (hash-pinned in tools-verify) not on PATH"
-    venv = tmp / "ha-venv"
-    env = dict(os.environ)
-    env["UV_PYTHON_INSTALL_DIR"] = str(tmp / "uv-python")
-    env["UV_CACHE_DIR"] = str(tmp / "uv-cache")
-    _run([uv, "venv", "--python", "3.14.2", str(venv)], env=env)
-    python = venv / "bin" / "python"
-    req = ROOT / "packaging" / "ci-skills-home-poc-requirements.txt"
-    assert HA_WHEEL_SHA256 in req.read_text(encoding="utf-8")
-    _run([uv, "pip", "install", "--python", str(python),
-          "--require-hashes", "-r", str(req)], env=env)
-    fixture = tmp / "ha_fixture.py"
-    fixture.write_text(HA_FIXTURE, encoding="utf-8")
-    _run([str(python), str(fixture)], env=env)
-
-
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
         google_skills_half(tmp)
-        home_assistant_half(tmp)
+        print("HA_POC blocked orjson==3.13.0 Critical CVE-2026-120506 no fix; hash lock withdrawn, not installed")
     print("GOOGLE_SKILLS_HOME_ASSISTANT_POC ok")
     return 0
 

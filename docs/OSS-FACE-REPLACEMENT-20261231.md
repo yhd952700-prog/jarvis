@@ -2387,11 +2387,12 @@
   留唯一 SKILL.md 前置判定权威、Jarvis 技能库留
   唯一随包技能权威，不批量导入 cloud/ads 账号面
   （connect-apps 留凭证权威），src 零 import；
-  home-assistant 整套官方真跑证明（隔离 Python
-  3.14.2 venv 哈希钉版闭包真装、core HomeAssistant
-  对象、状态机 set/get、事件总线 listen/fire、
-  服务注册 register/call、1600 component
-  manifests、超长状态 fail-closed）后单出口
+  home-assistant BLOCKED 未装：精确钉版闭包带
+  orjson==3.13.0 Critical CVE-2026-120506/
+  GHSA-x24x-6cph-g679 无修复版，tools-verify run
+  53302275160 grype --fail-on critical 红、批次34步
+  跳过；按 Langflow 先例撤哈希锁、不降门不排除扫描，
+  上游修复后重跑整套。单出口
   home_assistant_status + 入口 home-assistant-check，
   automation_value judged_home_automation/
   home_automation_may_run 留唯一家居自动化准入
@@ -2405,14 +2406,14 @@
   组件缺口补齐 regen+--check，1272→1274 组件）/守卫
   tests/test_google_skills_home_assistant_batch34.py/
   四类队列（google/skills/home-assistant 留2类分工
-  登记）/tools-verify 步（钉版 commit fetch + uv
-  隔离 venv 哈希钉版闭包）。缓冲 upcoming 空，
+  登记）/tools-verify 步（钉版 commit fetch；HA 哈希锁已撤）。缓冲 upcoming 空，
   批次35 last30days+leaflet 种子已补（scheduler
   SEED，核重复：批次1-34 各面已做、两家皆 2 类无
   登记/入口，horizon/hyperframes 已有入口、
   hot-skills-fourteen 为合集条目非单仓、humanize/
   inflect/intervaltree/jaconv/jellyfish/jieba/
   jmespath/jsonpatch/langcodes 已登记声明跳过）。
-- 真跑：待 tools-verify 终态回填。
-- 五条件：真装/真跑/入口/配套/CI 待终态核，不销账，
-  送 QG。
+- 真跑：run 53302275160 failure（grype orjson
+  Critical，见上）；撤锁后重派终态回填。
+- 五条件：google/skills 待重派终态，home-assistant
+  真装✗真跑✗阻断，不销账，送 QG。

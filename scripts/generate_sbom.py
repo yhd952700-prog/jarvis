@@ -1040,11 +1040,10 @@ OSS_FACE_COMPONENTS = (
     ("homeassistant", "2026.12.4", "Apache-2.0",
      "pkg:pypi/homeassistant@2026.12.4",
      "OSS skills/home batch 34 home-assistant preset "
-     "proven whole offline in Actions POC (isolated "
-     "Python 3.14.2 venv hash-pinned closure, core "
-     "object, state machine, event bus, service "
-     "registry, 1600 component manifests, oversize "
-     "state fail-closed, single exit "
+     "BLOCKED not installed (orjson==3.13.0 Critical "
+     "CVE-2026-120506 no fixed release, run "
+     "53302275160 grype red, hash lock withdrawn, "
+     "single exit "
      "home_assistant_status, home-assistant-check "
      "entry); queue class-2 preset only, "
      "automation_value sole home automation admission "

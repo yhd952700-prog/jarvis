@@ -7,12 +7,10 @@ frontmatter name == directory, indexed files present, 9
 plugin manifests) as preset only -- skill_frontmatter
 sole frontmatter authority, Jarvis skill library sole
 shipped skill authority, no bulk cloud/ads import.
-homeassistant 2026.12.4 (Apache-2.0 verbatim wheel
-LICENSE.md; docs CC BY-NC-SA and cloud subscription
-never taken) proven whole offline in isolated Python
-3.14.2 venv (core object, state machine, event bus,
-service registry, 1600 manifests, oversize state
-fail-closed) as preset only, automation_value sole home
+homeassistant 2026.12.4 BLOCKED not installed: exact
+closure orjson==3.13.0 Critical CVE-2026-120506 no fix
+(run 53302275160 grype red), hash lock withdrawn,
+automation_value sole home
 automation admission authority. Entries
 google-skills-check / home-assistant-check status-only.
 Zero deletion honest, face not repaid.
@@ -50,9 +48,11 @@ def test_home_assistant_single_exit_entry_and_preset():
     assert '"home-assistant-check": _run_home_assistant_check' in gw
     assert '"home-assistant-check": (' in gw
     assert "name: homeassistant" in _read("oss-registry.yaml")
-    req = _read("packaging/ci-skills-home-poc-requirements.txt")
-    assert "homeassistant==2026.12.4" in req
-    assert "6ae7df2b2a90bae19524e4b20333c69bc7823c" in req
+    assert not (ROOT / "packaging" /
+                "ci-skills-home-poc-requirements.txt").exists()
+    poc = _read("scripts/google_skills_home_assistant_poc.py")
+    assert "CVE-2026-120506" in poc and "blocked" in poc
+    assert "BLOCKED" in src
 
 
 def test_status_probes_never_run_packages():

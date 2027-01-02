@@ -1077,10 +1077,10 @@ January 2004; documentation CC BY-NC-SA and Nabu Casa
 cloud subscription never taken): pinned home-automation
 preset homeassistant 2026.12.4, status entry
 home-assistant-check only; not bundled, src zero import.
-SBOM winner batch 34 division: proven whole offline in
-Actions POC (isolated Python 3.14.2 venv, core object,
-state machine, event bus, service registry, 1600
-component manifests, oversize state fail-closed),
+SBOM winner batch 34 division: BLOCKED not installed,
+exact-pinned closure carries orjson==3.13.0 Critical
+CVE-2026-120506 no fixed release (run 53302275160
+grype red), hash lock withdrawn, gate not lowered,
 automation_value stays sole home automation admission
 authority, queue class 2, not repaid QG owed.
 
