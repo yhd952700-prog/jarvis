@@ -1,5 +1,26 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Tantivy cold-build terminal backfill 2027-01-02 PST
+(database-be18809b773f, awaiting QG): session-scale run
+`53317326507` success @`18bbbb826`, tantivy_build_ms
+144619.1 (was 251122 run `53314108802`, -42%), search_mode
+tantivy-bigram, search_total 500000, warmup_ms 218.9,
+list_warmup 419.9ms, chat_step 291.3ms, mount_warmup
+896.3ms, mount concurrency p95 672.2ms, slow_count=0,
+check_fail_count=0. Root cause: per-doc identity judgement
+ran twice on the identical doc_id==group_id seq string;
+dedup halves judgement count with identical verdicts,
+ensure runs single-flight off the store lock, and bounded
+daemon warmup builds tantivy in background (persistence
+reuse + incremental watermark unchanged). Honest residual:
+144619.1ms is still the largest disclosed cold cost (one
+judgement per doc remains); production first search no
+longer pays it when warmup completes first, and the
+session-scale prebuild still discloses it in full -- no
+gate lowered, no cost hidden. Cross-version stays PINNED
+NOT_VERIFIED 0/4; whole-CI terminal still
+OWED-BY-CI-WATCH. Seven-debt repayment is not claimed.
+
 Correction 2027-01-02 PST (QG rework of refresh at `4d1ef93b0`):
 the cross-version evidence wording is corrected throughout this
 doc -- 3 legacy tags (`workbench-visual-baseline-20261219`,
@@ -731,6 +752,8 @@ double-low, slow_count=0),
 `53314108802` (mount_warmup 1369.8ms vs 2000ms gate,
 higher than prior 1167.4ms on a uniformly slower runner,
 chat_step 449.4ms, list_warmup 689.1ms, slow_count=0);
+`53317326507` (tantivy_build_ms 144619.1, was 251122,
+mount_warmup 896.3ms, slow_count=0, awaiting QG);
 database-3ad5ed52bcf7 pending work is now closed VERIFIED
 (session mount warmup cold margin, QG-passed);
 database-8f41da3e0bf1 pending work is now closed VERIFIED

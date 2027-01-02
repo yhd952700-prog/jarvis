@@ -114,6 +114,11 @@ REQUIRED = (
     ("v0.4.6-recovered", "2026-12-31"),
     ("pre-zeroaccount-retire-20261217", "2026-12-31"),
     ("QG rework of refresh at `4d1ef93b0`", "0/4"),
+    # 2027-01-02 tantivy cold-build backfill (database-be18809b773f)
+    ("database-be18809b773f", "awaiting QG"),
+    ("53317326507", "144619.1"),
+    ("53317326507", "slow_count=0"),
+    ("251122", "tantivy_build_ms"),
 )
 
 
