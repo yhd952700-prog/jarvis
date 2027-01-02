@@ -643,17 +643,21 @@ dev-time LLM evaluation authority invoked via pinned npx,
 telemetry hard-off (PROMPTFOO_DISABLE_TELEMETRY=1); not bundled
 or redistributed. Face 5 (2026-12-31): deterministic assertion
 suite eval/promptfoo/promptfooconfig.yaml (echo provider, no
-model, no grader spend) run whole-set via
+model, no grader spend) run whole-set via the single exit
+src/common/promptfoo_status.py from both the clickable
+promptfoo-check entry (input run) and
 scripts/promptfoo_eval_poc.py in tools-verify CI, replacing the
 deleted self-built assertion-set judgement; model-graded
 assertions still need Hughes-chosen grader + approval, and
 evaluations run only on own/authorised targets.
 
-DeepEval (deepeval 4.3.7, Apache-2.0, Confident AI): optional
-dev-time LLM evaluation preset, pinned, telemetry hard-off
-(DEEPEVAL_TELEMETRY_OPT_OUT=1), status entry only; not bundled
-or redistributed, running an evaluation needs Hughes approval
-and own/authorised targets only.
+DeepEval (deepeval 4.3.7, Apache-2.0, Confident AI): face-5
+choose-one loser (judge-model default, posthog dependency,
+cloud-platform default; metric face overlaps opik local metrics
+and promptfoo llm-rubric), not installed, not bundled or
+redistributed, no code copied; its preset module and
+deepeval-check entry were deleted 2027-01-01 (batch 10) so
+promptfoo stays the sole assertion authority.
 
 Scrapling (scrapling 0.5.4, BSD-3-Clause, Copyright (c) 2024
 Karim Shoair): optional dev-time web crawl preset, pinned,

@@ -315,6 +315,20 @@
   cluster19 同步去引用；promptfoo 整套仍唯一断言权威。
   在线采样/指标方向/实验比较须真调用方+成熟上游整套
   才回，不留判定。面5 仍欠 SBOM npm+入口跑套件，不销账。
+- 批次10 闭环补齐（2027-01-01 sbom-58b702349e76）：SBOM npm
+  类目已由配套线补齐（promptfoo 0.128.0 MIT 在册）；入口跑
+  套件本批接通——promptfoo-check 输入 run 经单一出口
+  run_promptfoo_suite 真跑固定确定性套件（echo、无模型、
+  不接受调用方 config/目标/provider），CI POC 改走同一
+  runner 不留双实现；deepeval 复核无独立面（指标与 opik
+  本地启发式+promptfoo llm-rubric 重叠），落选处置闭环：
+  deepeval_status 预置模块+deepeval-check 入口删除、四类
+  队列 1类→3类（63/110，总数 298 不变）、NOTICE/registry
+  同批。五条件：真装✓（CI npx 官方包）真跑✓（tools-verify
+  终态见本批 run）入口✓（run 真跑套件）配套✓（SBOM npm/
+  NOTICE/registry/守卫同批）CI 待本 SHA 终态。生产/真模型
+  评测 NOT_VERIFIED（无真模型、模型评分须 Hughes 选 grader
+  +批准）。面不销账，送 QG。
 
 ### 面 6：图表 → Apache ECharts 6.1.0（Apache-2.0）2026-12-31
 - 换哪面：chart_echarts_spec 只出规格 JSON 的假面（自研手拼

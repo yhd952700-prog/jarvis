@@ -16,7 +16,6 @@ COMMON = ROOT / "src" / "common"
 # face module -> (distribution, module or None)
 FACES = {
     "browser_use_status": ("browser-use", "browser_use"),
-    "deepeval_status": ("deepeval", "deepeval"),
     "funasr_status": ("funasr", "funasr"),
     "lightrag_status": ("lightrag-hku", "lightrag"),
     "litellm_status": ("litellm", "litellm"),

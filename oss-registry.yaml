@@ -5961,14 +5961,14 @@ non_python_components:
     category: evaluation
     shipped: false
     source: https://github.com/promptfoo/promptfoo
-    evidence: npm promptfoo 0.128.0 unpacked 36522845 bytes 73 deps, LICENSE MIT Copyright (c) Promptfoo 2025 read from official tarball, PROMPTFOO_DISABLE_TELEMETRY verified in shipped telemetry bundle; pinned npx dev preset single exit src/common/promptfoo_status.py, status entry promptfoo-check, not bundled; face5 deterministic assertion suite eval/promptfoo run whole-set via scripts/promptfoo_eval_poc.py in tools-verify CI (echo, no model), model-graded runs need Hughes approval + chosen grader, own/authorised targets only.
+    evidence: npm promptfoo 0.128.0 unpacked 36522845 bytes 73 deps, LICENSE MIT Copyright (c) Promptfoo 2025 read from official tarball, PROMPTFOO_DISABLE_TELEMETRY verified in shipped telemetry bundle; pinned npx single exit src/common/promptfoo_status.py run_promptfoo_suite, clickable entry promptfoo-check input run executes the fixed suite and scripts/promptfoo_eval_poc.py runs the same runner in tools-verify CI, not bundled; face5 sole deterministic assertion authority, suite eval/promptfoo echo no model no grader spend, SBOM npm component registered, model-graded runs need Hughes approval + chosen grader, own/authorised targets only, production/real-model NOT_VERIFIED.
   - name: deepeval
     version: 4.3.7
     license: Apache-2.0
     category: evaluation
     shipped: false
     source: https://github.com/confident-ai/deepeval
-    evidence: PyPI deepeval 4.3.7 wheel 2686963 bytes 36 declared deps incl posthog, License Apache-2.0 read from wheel METADATA, DEEPEVAL_TELEMETRY_OPT_OUT verified in shipped settings/telemetry code; pinned dev preset single exit src/common/deepeval_status.py, status entry deepeval-check only, never imports deepeval, not bundled, evaluation runs need Hughes approval own/authorised targets.
+    evidence: PyPI deepeval 4.3.7 wheel 2686963 bytes 36 declared deps incl posthog, License Apache-2.0 read from wheel METADATA, DEEPEVAL_TELEMETRY_OPT_OUT verified in shipped settings/telemetry code; face5 choose-one loser over promptfoo 0.128.0 MIT (judge-model default, posthog, cloud default; metric face overlaps opik local heuristic metrics and promptfoo llm-rubric, no distinct face), not installed, preset module src/common/deepeval_status.py and deepeval-check entry deleted 2027-01-01 batch10, four-class queue moved class1 to class3, not bundled, no code copied.
   - name: crawl4ai
     version: 0.9.7
     license: Apache-2.0

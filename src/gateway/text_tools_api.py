@@ -243,12 +243,10 @@ _CATALOG = [
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
-    ("promptfoo-check", "大模型评测状态（promptfoo 钉版预置、"
-     "遥测硬关，只查状态不运行评测不调模型，运行须批准）",
+    ("promptfoo-check", "大模型评测（promptfoo 唯一断言权威、"
+     "钉版遥测硬关；输入 run 真跑固定确定性套件 echo 无模型"
+     "不花钱，输入 status 查状态；模型评分须批准）",
      "promptfoo", "MIT"),
-    ("deepeval-check", "大模型评测状态（DeepEval 钉版预置、"
-     "遥测硬关，只查状态不运行评测不调模型，运行须批准）",
-     "deepeval", "Apache-2.0"),
     ("scrapling-check", "网页抓取状态（Scrapling 钉版预置、"
      "自适应元素重定位，只查状态不抓取不联网，运行抓取须批准）",
      "scrapling", "BSD-3-Clause"),
@@ -869,8 +867,8 @@ _EXAMPLES: Dict[str, Any] = {
     "garak-check": ("输入 status 查红队扫描状态", "status", {}),
     "whisper-cpp-check": ("输入 status 查 whisper.cpp 后路状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
-    "promptfoo-check": ("输入 status 查 promptfoo 评测预置状态", "status", {}),
-    "deepeval-check": ("输入 status 查 DeepEval 评测预置状态", "status", {}),
+    "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
+                        "输入 status 查状态", "run", {}),
     "scrapling-check": ("输入 status 查 Scrapling 抓取预置状态", "status", {}),
     "qdrant-check": ("输入 status 查 Qdrant 向量检索状态", "status", {}),
     "paddleocr-check": ("输入 status 查 PaddleOCR OCR 预置状态", "status", {}),
@@ -3352,24 +3350,19 @@ def _run_livekit_check(text: str,
 
 def _run_promptfoo_check(text: str,
                          options: Dict[str, Any]) -> Dict[str, Any]:
-    from src.common.promptfoo_status import promptfoo_status
+    from src.common.promptfoo_status import (
+        promptfoo_status, run_promptfoo_suite)
 
     if options:
         raise _bad("promptfoo-check takes no options")
-    if text.strip().lower() != "status":
-        raise _bad("promptfoo-check text must be: status")
-    return promptfoo_status()
-
-
-def _run_deepeval_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
-    from src.common.deepeval_status import deepeval_status
-
-    if options:
-        raise _bad("deepeval-check takes no options")
-    if text.strip().lower() != "status":
-        raise _bad("deepeval-check text must be: status")
-    return deepeval_status()
+    verb = text.strip().lower()
+    if verb == "status":
+        return promptfoo_status()
+    if verb == "run":
+        # Fixed in-repo deterministic suite only (echo, no model):
+        # no caller config/target/provider is accepted.
+        return run_promptfoo_suite()
+    raise _bad("promptfoo-check text must be: status or run")
 
 
 def _run_scrapling_check(text: str,
@@ -5347,7 +5340,6 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "whisper-cpp-check": _run_whisper_cpp_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
-    "deepeval-check": _run_deepeval_check,
     "scrapling-check": _run_scrapling_check,
     "qdrant-check": _run_qdrant_check,
     "paddleocr-check": _run_paddleocr_check,
