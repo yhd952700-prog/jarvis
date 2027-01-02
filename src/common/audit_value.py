@@ -187,6 +187,9 @@ def _variant_identity(text: str) -> bool:
     return _variant_wrapped_overlay(text)
 
 
+_SHADOW_FOLDS_CACHE: dict = {}
+
+
 def _shadow_fields(value: Any, known) -> Optional[dict]:
     """Known fields by exact or shadow spelling; conflicts garbage.
 
@@ -201,12 +204,34 @@ def _shadow_fields(value: Any, known) -> Optional[dict]:
         return None
     from src.common.principal_names import shadow_fold_text
     from src.common.retention_value import shadow_word
-    folds = {shadow_fold_text(k): k for k in known}
-    # Wrapped/leet field spellings are that field too
-    # (audit-check-l: 【total_events】 beside total_events
-    # was ignored as unknown, a second dataset hiding the
-    # real count; shadow delegates to retention).
-    word_folds = {shadow_word(k): k for k in known}
+    # shard19: folds are a pure function of ``known``; the
+    # budget store re-judges every record on every lookup,
+    # so rebuilding both fold tables per record made each
+    # lookup O(records x fields) judgement calls serialised
+    # behind the write lock (300s closure timeout). Cache
+    # the tables for plain known-field tuples, bounded;
+    # semantics unchanged (tables are read-only here).
+    cache_key = None
+    if type(known) in (tuple, list) and len(known) <= 64 \
+            and all(type(k) is str and len(k) <= 128
+                    for k in known):
+        cache_key = tuple(known)
+        hit = _SHADOW_FOLDS_CACHE.get(cache_key)
+        if hit is not None:
+            folds, word_folds = hit
+        else:
+            folds = {shadow_fold_text(k): k for k in known}
+            word_folds = {shadow_word(k): k for k in known}
+            if len(_SHADOW_FOLDS_CACHE) >= 512:
+                _SHADOW_FOLDS_CACHE.clear()
+            _SHADOW_FOLDS_CACHE[cache_key] = (folds, word_folds)
+    else:
+        folds = {shadow_fold_text(k): k for k in known}
+        # Wrapped/leet field spellings are that field too
+        # (audit-check-l: 【total_events】 beside total_events
+        # was ignored as unknown, a second dataset hiding the
+        # real count; shadow delegates to retention).
+        word_folds = {shadow_word(k): k for k in known}
     out = {}
     for key, item in view.items():
         if len(key) > 4096:

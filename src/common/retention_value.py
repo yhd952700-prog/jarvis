@@ -162,6 +162,10 @@ _LEET_WORD = str.maketrans({
     "7": "t", "@": "a", "$": "s"})
 
 
+_SHADOW_WORD_CACHE: dict = {}
+_PLAIN_WORD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
 def shadow_word(value: Any) -> str:
     """Reserved-word judgement spelling (legalhold-check-c).
 
@@ -174,8 +178,23 @@ def shadow_word(value: Any) -> str:
     """
     if type(value) is not str or len(value) > 512:
         return ""
+    # shard19: pure judgement re-run on the same plain field
+    # names for every record of every budget-store scan
+    # (20-concurrent x 10-round closure timed out at 300s).
+    # Cache plain tokens only, bounded; encoded/wrapped/
+    # secret-shaped spellings are never retained.
+    plain = _PLAIN_WORD_RE.match(value) is not None
+    if plain:
+        hit = _SHADOW_WORD_CACHE.get(value)
+        if hit is not None:
+            return hit
     from src.common.catalog_value import decoded_squashed_key
-    return decoded_squashed_key(value, _LEET_WORD)
+    result = decoded_squashed_key(value, _LEET_WORD)
+    if plain:
+        if len(_SHADOW_WORD_CACHE) >= 8192:
+            _SHADOW_WORD_CACHE.clear()
+        _SHADOW_WORD_CACHE[value] = result
+    return result
 
 
 _RESERVED_SPLIT_RE = re.compile(r"[:\s•·⁄/\\|.]+")
