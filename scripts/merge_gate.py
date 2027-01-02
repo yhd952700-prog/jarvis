@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pathlib
 import re
 import time
 import subprocess
@@ -251,8 +252,13 @@ def _check(repo, changed, deleted, head, base=None):
                             stale_tests.add(ref)
 
     # 1. collect zero errors on changed + stale-referencing tests
+    # Helper modules under tests/ (e.g. _ubx005_fence_worker.py)
+    # collect zero tests and pytest exits 5; only test modules
+    # are collect targets (CI 53246877687 merge gate).
     targets = sorted({p for p in changed
-                      if p.startswith("tests/") and p.endswith(".py")
+                      if p.startswith("tests/")
+                      and pathlib.PurePosixPath(p).name.startswith("test_")
+                      and p.endswith(".py")
                       and p not in deleted} | stale_tests)
     if targets:
         r = _run([sys.executable, "-m", "pytest", "--collect-only",
