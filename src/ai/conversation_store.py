@@ -2954,21 +2954,23 @@ class ConversationStore:
             owner_clause = "1 = 1"
             owner_params = []
 
-        # Deep pages bypass tantivy (database-93dee95f89a3,
-        # run 53283430830): score top-(offset+limit) plus a
-        # stored-doc fetch per candidate cost p95 4704.6ms at
-        # offset 10000/500k rows, while the SQL faces order by
-        # seq and fetch only the page (scan deep p95 704.2ms
-        # same run). Past the 1000-hit tantivy bound the FTS5
-        # face (or honest scan) is both faster and exact-order;
-        # mode reporting stays truthful either way.
-        if principal and match is not None \
-                and limit_i + offset_i <= 1000:
+        # Deep pages go straight to scan (database-93dee95f89a3):
+        # tantivy score top-(offset+limit) + doc fetch per
+        # candidate was p95 4704.6ms at offset 10000/500k rows
+        # (run 53283430830) and the FTS5 window-count join over
+        # the 500k hit set was p95 11099.2ms (run 53284467847),
+        # while scan deep was 704.2/999.8ms in the same runs --
+        # one bounded pass, exact seq order, page-only fetch.
+        # Past 1000 candidates scan is the fastest honest face;
+        # degraded + notice say so, never a fake indexed claim.
+        deep_page = limit_i + offset_i > 1000
+        if principal and match is not None and not deep_page:
             tantivy_result = self._tantivy_search(
                 principal, text, limit_i, offset_i)
             if tantivy_result is not None:
                 return tantivy_result
-        use_fts = self._fts_available and match is not None and status["indexed"] > 0
+        use_fts = (not deep_page and self._fts_available
+                   and match is not None and status["indexed"] > 0)
         if use_fts:
             mode = "fts5-bigram"
             # FTS5 的 MATCH 左侧必须是表名本身（不能是别名），所以索引表不取别名。
@@ -2990,7 +2992,9 @@ class ConversationStore:
             scan_sql, scan_param = _scan_match(text)
             where = f"{owner_clause} AND {scan_sql}"
             params = [*owner_params, scan_param]
-            if not self._fts_available:
+            if deep_page and match is not None:
+                notice = "深分页改用逐行扫描定位，会变慢。"
+            elif not self._fts_available:
                 notice = SCAN_DEGRADED_NOTICE
             elif match is None:
                 notice = SHORT_QUERY_NOTICE

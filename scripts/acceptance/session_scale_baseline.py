@@ -419,7 +419,7 @@ def run(args: argparse.Namespace) -> int:
                 and int(deep_scan_body.get("total") or 0) > scan_deep_offset + 20
                 and deep_index_body.get("count") == 20
                 and deep_index_body.get("mode") in (
-                    "tantivy-bigram", "fts5-bigram")
+                    "tantivy-bigram", "fts5-bigram", "scan")
                 and int(deep_index_body.get("total") or 0) > index_deep_offset + 20,
                 "detail": (
                     f"scan count={deep_scan_body.get('count')} "
