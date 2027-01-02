@@ -329,6 +329,20 @@ SEED = [
      "disposition each with evidence, no fake green",
      "Per-item evidence or pinned disposition + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-01 QG pass H NOT_VERIFIED audit
+    # 59630758c, buffer empty: audit remaining live debts.
+    ("database", "PG concurrency drill Actions face", 1, "heavy",
+     "Run concurrent-write hash-set drill against CI Postgres "
+     "service, evidence line, no SQLite claim quoted as PG",
+     "Actions success + hash-set equality evidence, guard same "
+     "batch, QG pass",
+     "replenish"),
+    ("database", "Operator scripts e2e Actions wiring batch 1", 2, "heavy",
+     "Wire pinned operator/forensic/bench scripts (audit item 2) "
+     "into Actions faces or disposition each, no fake green",
+     "Actions success + evidence lines or pinned disposition, "
+     "audit doc updated same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
