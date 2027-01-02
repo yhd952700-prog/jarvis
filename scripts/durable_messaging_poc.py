@@ -26,19 +26,35 @@ both really run and agree.
 from __future__ import annotations
 
 import asyncio
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from src.common.faststream_spec import faststream_spec_check  # noqa: E402
-from src.common.temporal_status import temporal_status  # noqa: E402
 
 try:
     from temporalio import activity, workflow
 except ImportError:  # local guard runs without the POC deps
     activity = workflow = None  # type: ignore[assignment]
+
+if workflow is not None:
+    # Sandbox re-imports this module: non-workflow imports and
+    # Path.resolve must pass through (run 53253363179).
+    with workflow.unsafe.imports_passed_through():
+        import sys
+        from pathlib import Path
+
+        ROOT = Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(ROOT))
+
+        from src.common.faststream_spec import (  # noqa: E402
+            faststream_spec_check,
+        )
+        from src.common.temporal_status import temporal_status  # noqa: E402
+else:
+    import sys
+    from pathlib import Path
+
+    ROOT = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(ROOT))
+
+    from src.common.faststream_spec import faststream_spec_check  # noqa: E402
+    from src.common.temporal_status import temporal_status  # noqa: E402
 
 if workflow is not None:
     # temporalio rejects local classes: activity/workflow
@@ -64,7 +80,7 @@ if workflow is not None:
             await workflow.wait_condition(
                 lambda: self.approved,
                 timeout=_td(hours=1))
-            await asyncio.sleep(24 * 60 * 60)
+            await workflow.sleep(_td(days=1))
             self.stage = "done"
             return total * 10
 
