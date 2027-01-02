@@ -8,6 +8,9 @@ import src.integrations.hermes.session_lifecycle as sl
 @pytest.fixture
 def fake(monkeypatch):
     def set_verdict(verdict):
+        # Memoised clean verdicts must not bypass the fake
+        # (CI 53274855113: garbage action read cached "hi").
+        sl._VERDICT_CACHE.clear()
         monkeypatch.setattr(dj, "judge", lambda m, p: verdict)
     return set_verdict
 

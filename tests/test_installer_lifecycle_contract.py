@@ -201,7 +201,8 @@ def test_workflow_fetches_pinned_restic_before_build(workflow: str) -> None:
         "Build installer (payload")
 
 
-def test_db_migration_unknown_revision_blocked_hash_identical(tmp_path: Path) -> None:
+def test_db_migration_unknown_revision_blocked_hash_identical(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     """L10 同逻辑在 Linux 真跑：未知 revision 阻断且字节不变。"""
     from src.upgrade.startup_migration import (
         StartupMigrationBlocked,
