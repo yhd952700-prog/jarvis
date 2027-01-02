@@ -1,0 +1,11 @@
+# lint/type batch14 POC hashed pins: ruff 0.17.4 is the uv.lock
+# dev-dependency pin (hashes match uv.lock sdist + manylinux
+# x86_64 wheel); ty 1.5.0 is not in uv.lock (status preset only),
+# hashes from the official PyPI release files (sdist + manylinux
+# x86_64 wheel). Regenerate from uv.lock/PyPI; do not hand-edit.
+ruff==0.17.4 \
+    --hash=sha256:f32d178b50e826e00f6c6c1be3f56333068acb9b67fe167143527fa9b81e890d \
+    --hash=sha256:2cd025509b2e15721b426fc70fd946d71f43b3db3b08e946dfec2d696d911690
+ty==1.5.0 \
+    --hash=sha256:6644192004f8871890e63e7e1e8784830f710439d1e1ed9d7988a36183fe0b0e \
+    --hash=sha256:af44fb4ec1a86f03c1689e45428886a9c1758307ef39af094f143d067534543a

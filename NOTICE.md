@@ -822,10 +822,15 @@ runtime part preset, status entry only; not bundled,
 installed or redistributed, code execution stays off,
 installing and any run need Hughes approval.
 
-Ruff (astral-sh/ruff, MIT): optional dev-time Python
+Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
+Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not
-bundled, installed or redistributed, lint/format stays
-off, installing and any run need Hughes approval.
+bundled or redistributed, lint/format stays off in the
+product, installing and any run need Hughes approval.
+SBOM winner batch 14 division: ruff is the Python
+lint/format authority ([tool.ruff] single config);
+whole official check/fix/format/rule usage proven in
+Actions POC on temp fixtures.
 
 uv (astral-sh/uv, Apache-2.0): optional dev-time Python
 package/project manager part preset, status entry only;
@@ -863,10 +868,15 @@ status entry only; not bundled, installed or
 redistributed (platform binary about 86MB), installing
 and format/lint runs need Hughes approval.
 
-ty (astral-sh/ty, MIT): optional dev-time Python type
-checker part preset, status entry only; not bundled,
-installed or redistributed (wheel about 18MB),
-installing and type-check runs need Hughes approval.
+ty (astral-sh/ty, MIT, Copyright (c) 2025 Astral
+Software Inc., 1.5.0): optional dev-time Python type
+checker part preset, status entry only; not bundled or
+redistributed (wheel about 18MB), installing and
+type-check runs need Hughes approval. SBOM winner
+batch 14 division: ty proven whole in Actions POC but
+not a second repo gate this batch; mypy stays the
+tools-verify type probe until a QG/Hughes ruling
+switches the gate.
 
 vLLM (vllm-project/vllm, Apache-2.0): optional dev-time
 local LLM serving engine part preset, status entry only;

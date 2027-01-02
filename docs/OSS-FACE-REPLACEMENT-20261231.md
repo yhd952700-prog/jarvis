@@ -1459,3 +1459,32 @@
 - 五条件：真装✓（CI 哈希闭包真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## lint/type面分工（2027-01-01，SBOM赢家批次14，不销账）
+- 许可证先行逐家核原文：ruff 0.17.4 MIT（官方 wheel
+  LICENSE 逐字，Copyright (c) 2022 Charles Marsh；uv.lock
+  dev 钉版，状态预置注记的 0.17.8 是新版 release tarball，
+  本批以锁内版真跑不冒充新版）、ty 1.5.0 MIT（官方 wheel
+  LICENSE 逐字，Copyright (c) 2025 Astral Software Inc.）。
+- 分工裁定防第二权威：ruff=Python lint/format 唯一权威
+  （[tool.ruff] 单一配置、uv.lock dev 依赖，单出口
+  ruff_status + 可点入口 ruff-check 状态-only 审批门不变）；
+  ty=类型检查赢家整套官方真跑证明，但本批不作第二仓门
+  ——mypy 留 tools-verify 类型探针，待 QG/Hughes 切门裁定，
+  不对存量加 repo-wide ty 门造红。单出口 ty_status +
+  可点入口 ty-check 状态-only 不变。
+- 删自研 0 行（如实）：两面无手写 linter/类型检查器余面。
+- 配套同批：NOTICE/oss-registry/SBOM（ruff 已在锁内、
+  ty 预置登记，regen 核对）/守卫
+  tests/test_lint_type_batch14.py/四类队列（两家留1类
+  分工登记）/哈希闭包
+  packaging/ci-lint-type-poc-requirements.txt（2 包，
+  ruff 哈希对 uv.lock、ty 哈希对官方 PyPI）/tools-verify
+  步。缓冲 upcoming 空，批次15 biome+oxc 种子已补
+  （scheduler SEED）。
+- 真跑：本地官方 wheel 真装 POC 先行绿（ruff F401 JSON/
+  fix/format/rule、ty 好夹具 pass 坏夹具
+  invalid-assignment 1 diagnostic）；CI 对应 SHA 待推
+  公开验，终态回填本段。
+- 五条件：真装△ 真跑△（本地 POC，CI 待终态）入口✓
+  配套✓ CI△。不销账，送 QG。

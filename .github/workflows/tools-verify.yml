@@ -33,6 +33,11 @@ on:
       - "src/common/chart_spec.py"
       - "src/common/cdp_protocol.py"
       - "tests/test_chart_cdp_batch13.py"
+      - "scripts/lint_type_poc.py"
+      - "packaging/ci-lint-type-poc-requirements.txt"
+      - "src/common/ruff_status.py"
+      - "src/common/ty_status.py"
+      - "tests/test_lint_type_batch14.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -166,6 +171,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-chart-cdp-poc-requirements.txt
           python scripts/chart_cdp_poc.py
+
+      - name: ruff + ty whole-package POC (batch 14)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-lint-type-poc-requirements.txt
+          python scripts/lint_type_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

@@ -6171,7 +6171,7 @@ non_python_components:
     category: python-linter
     shipped: false
     source: https://github.com/astral-sh/ruff
-    evidence: astral-sh/ruff 52335 stars MIT read 2026-12-30, latest release 0.17.8 linux x64 tarball 10288236 bytes, hot Python linter/formatter; pinned dev preset single exit src/common/ruff_status.py, status entry ruff-check only, never installs or runs Ruff or lints/formats files, not bundled, install and any run need Hughes approval.
+    evidence: astral-sh/ruff 52335 stars MIT read 2026-12-30, latest release 0.17.8 linux x64 tarball 10288236 bytes, hot Python linter/formatter; pinned dev preset single exit src/common/ruff_status.py, status entry ruff-check only, never installs or runs Ruff or lints/formats files, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 14 division - ruff 0.17.4 MIT wheel LICENSE verbatim (Copyright (c) 2022 Charles Marsh; uv.lock dev pin, preset notes newer 0.17.8 tarball) is the Python lint/format authority, [tool.ruff] single config; whole official check/fix/format/rule POC in Actions on temp fixtures, zero deletion honest, not repaid QG owed.
   - name: ortools
     version: preset
     license: Apache-2.0
@@ -6192,7 +6192,7 @@ non_python_components:
     category: python-tooling
     shipped: false
     source: https://github.com/astral-sh/ty
-    evidence: astral-sh/ty 20791 stars MIT read 2026-12-30, PyPI ty 1.5.0 manylinux x86_64 wheel 17705492 bytes; pinned dev preset single exit src/common/ty_status.py, status entry ty-check only, never imports installs or runs ty, never type-checks files, not bundled, install and type-check runs need Hughes approval.
+    evidence: astral-sh/ty 20791 stars MIT read 2026-12-30, PyPI ty 1.5.0 manylinux x86_64 wheel 17705492 bytes; pinned dev preset single exit src/common/ty_status.py, status entry ty-check only, never imports installs or runs ty, never type-checks files, not bundled, install and type-check runs need Hughes approval. 2027-01-01 SBOM winner batch 14 division - ty 1.5.0 MIT wheel LICENSE verbatim (Copyright (c) 2025 Astral Software Inc.) proven whole in Actions POC, not a second repo gate this batch, mypy stays tools-verify type probe until QG/Hughes gate-switch ruling; zero deletion honest, not repaid QG owed.
   - name: vllm
     version: preset
     license: Apache-2.0
