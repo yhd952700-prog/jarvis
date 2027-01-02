@@ -375,6 +375,15 @@ _sessions_lock = threading.Lock()
 # delete_session invalidates.
 _registered_sessions: set = set()
 _registered_lock = threading.Lock()
+# Activity-touch throttle (database-7cc438cf229b): every history
+# read used to UPDATE+commit (synchronous=FULL) activity_at
+# under the store lock, serialising a 20-session mount behind
+# 20 fsyncs for a display timestamp. Gateway activity now has
+# 60s resolution per (session, store, principal, space); the
+# store's touch_session_activity itself is unchanged for direct
+# callers, and a first read after the window still touches.
+_TOUCH_THROTTLE_SECONDS = 60.0
+_touched_sessions: Dict[tuple, float] = {}
 # 冷会话构造锁按会话粒度：``JarvisAssistant(...)``（历史加载 + 工具生命周期）
 # 在全局锁**外**执行，不同会话可并发冷启动；同一会话仍严格只构造一次。
 # mutex-check-c: entries are [lock, refs] -- removing the entry
@@ -578,18 +587,30 @@ def _register_chat_session(
                 with _registered_lock:
                     if len(_registered_sessions) < 100000:
                         _registered_sessions.add(_memo_key)
-            from ..integrations.hermes.session_lifecycle import (
-                session_lifecycle_enabled,
-            )
-            if session_lifecycle_enabled():
-                touch = getattr(store, "touch_session_activity", None)
-                if callable(touch):
-                    try:
-                        touch(history_principal, description="chat",
-                              provenance="gateway",
-                              space_id=_clean_space_id(space_id))
-                    except Exception:  # noqa: BLE001 - ended/旧桩不拖垮登记
-                        pass
+            _now = time.monotonic()
+            with _registered_lock:
+                _last_touch = _touched_sessions.get(_memo_key, 0.0)
+                _touch_due = _now - _last_touch >= \
+                    _TOUCH_THROTTLE_SECONDS
+                if _touch_due:
+                    if len(_touched_sessions) >= 100000:
+                        _touched_sessions.clear()
+                    _touched_sessions[_memo_key] = _now
+            if _touch_due:
+                from ..integrations.hermes.session_lifecycle import (
+                    session_lifecycle_enabled,
+                )
+                if session_lifecycle_enabled():
+                    touch = getattr(
+                        store, "touch_session_activity", None)
+                    if callable(touch):
+                        try:
+                            touch(history_principal,
+                                  description="chat",
+                                  provenance="gateway",
+                                  space_id=_clean_space_id(space_id))
+                        except Exception:  # noqa: BLE001
+                            pass
     except Exception as exc:  # noqa: BLE001 - 登记失败不拖垮聊天主链
         from ..ai.conversation_store import ChatSessionSpaceMismatch
         if isinstance(exc, ChatSessionSpaceMismatch):
@@ -840,10 +861,14 @@ def delete_session(session_id: str, principal: Optional[str] = None) -> bool:
     """
     key = _session_key(principal, session_id)
     with _registered_lock:
+        _candidates = _history_principal_candidates(
+            principal, session_id)
         _registered_sessions.difference_update(
             {item for item in _registered_sessions
-             if item[0] in _history_principal_candidates(
-                 principal, session_id)})
+             if item[0] in _candidates})
+        for _key in [k for k in _touched_sessions
+                     if k[0] in _candidates]:
+            del _touched_sessions[_key]
     with _sessions_lock:
         assistant = _sessions.pop(key, None)
         _session_users.pop(key, None)
@@ -2881,6 +2906,30 @@ def _readable_session_owners(context: AccountContext) -> Tuple[str, ...]:
     return tuple(context.subtree) if context.is_root else (context.principal,)
 
 
+def _session_owner_candidate_for_read(
+    context: AccountContext, session_id: str
+) -> Tuple[Optional[str], Optional[str]]:
+    """(owner, history_principal candidate) in one has_rows walk.
+
+    The HTTP history face passes the candidate into read_history
+    so it does not repeat the same has_rows resolution
+    (database-7cc438cf229b); candidate is None when the live
+    instance matched (resolution still needed) or no owner.
+    """
+    owners = _readable_session_owners(context)
+    with _sessions_lock:
+        live_keys = set(_sessions)
+    for owner in owners:
+        if _session_key(owner, session_id) in live_keys:
+            return owner, None
+    store = get_conversation_store()
+    for owner in owners:
+        for candidate in _history_principal_candidates(owner, session_id):
+            if store.has_rows(candidate):
+                return owner, candidate
+    return None, None
+
+
 def _session_owner_for_read(
     context: AccountContext, session_id: str
 ) -> Optional[str]:
@@ -2889,19 +2938,9 @@ def _session_owner_for_read(
     返回值只用于选择读取的数据，不得据此改变"无权 / 不存在"的响应形状：
     两者必须继续走同一个中性 404（或同一个空历史），否则就成了存在性探针。
     """
-    owners = _readable_session_owners(context)
-    with _sessions_lock:
-        live_keys = set(_sessions)
-    # 先看进程内活跃实例：否则会出现"活跃=404、只落盘=200"的第二种口径。
-    for owner in owners:
-        if _session_key(owner, session_id) in live_keys:
-            return owner
-    store = get_conversation_store()
-    for owner in owners:
-        for candidate in _history_principal_candidates(owner, session_id):
-            if store.has_rows(candidate):
-                return owner
-    return None
+    # 先看进程内活跃实例：否则会出现"活跃=404、只落盘=200"的第二种口径
+    # (in _session_owner_candidate_for_read, the single walk).
+    return _session_owner_candidate_for_read(context, session_id)[0]
 
 
 def _neutral_not_found() -> HTTPException:
@@ -2983,6 +3022,7 @@ def chat_stats(
     if owner is not None and _session_space_denied(
             context, session_id, owner):
         owner = None
+        history_candidate = None
     if owner is None:
         if context.standalone:
             # 单账号老部署没有"别人的会话"，保留旧语义（默认会话可空统计）。
@@ -3153,6 +3193,7 @@ def read_history(
     page_size: Optional[int] = None,
     before: Optional[int] = None,
     around_seq: Optional[int] = None,
+    history_principal: Optional[str] = None,
 ) -> Dict[str, object]:
     """从持久化 store 读取某会话的历史（按主体+会话复合隔离）。
 
@@ -3169,8 +3210,9 @@ def read_history(
     # get_conversation_store() is an observed/logged call, and
     # the mount path fetched it four times per history read.
     store = get_conversation_store()
-    history_principal = _resolve_history_principal(
-        principal, session_id, store=store)
+    if history_principal is None:
+        history_principal = _resolve_history_principal(
+            principal, session_id, store=store)
     profile_principal = f"user-{principal}" if principal else history_principal
     # 历史路径登记 ChatSession 实体（老会话首次读历史即补实体；
     # 已归档会话登记不取消归档，见 store 口径）。
@@ -3249,13 +3291,15 @@ def chat_history(
     属于别人"，所以无法据此探测会话是否存在。
     """
     offset = query_offset(offset)
-    owner = _session_owner_for_read(context, session_id)
+    owner, history_candidate = _session_owner_candidate_for_read(
+        context, session_id)
     space_id = _clean_space_id(space_id)
     # 十五批：实体成员门与自报无关——被移出成员 owner 本人省略
     # 或自报正确 space_id 都与不存在同形（404/空历史）。
     if owner is not None and _session_space_denied(
             context, session_id, owner):
         owner = None
+        history_candidate = None
     if space_id and owner is not None:
         conv = get_conversation_store()
         try:
@@ -3273,7 +3317,8 @@ def chat_history(
         raise _neutral_not_found()
     return read_history(session_id, owner, limit=limit, offset=offset,
                         page_size=page_size, before=before,
-                        around_seq=around_seq)
+                        around_seq=around_seq,
+                        history_principal=history_candidate)
 
 
 def _search_in_scope(

@@ -129,3 +129,32 @@ def test_read_history_helpers_skip_duplicate_resolution():
     _register_chat_session(
         "s1", "owner", history_principal="jarvis-owner-s1",
         store=stub)
+
+
+def test_activity_touch_throttled_per_session():
+    from src.gateway.chat import _register_chat_session
+
+    class StubStore:
+        db_path = "/tmp/stub-touch.db"
+
+        def __init__(self):
+            self.registers = 0
+            self.touches = 0
+
+        def register_chat_session(self, *args, **kwargs):
+            self.registers += 1
+            return {}
+
+        def touch_session_activity(self, *args, **kwargs):
+            self.touches += 1
+            return {}
+
+    stub = StubStore()
+    for _ in range(5):
+        _register_chat_session(
+            "s-touch", "owner",
+            history_principal="jarvis-owner-s-touch", store=stub)
+    # Register memo + 60s activity resolution: one register and
+    # one FULL-commit touch per window, not one per read.
+    assert stub.registers == 1
+    assert stub.touches == 1
