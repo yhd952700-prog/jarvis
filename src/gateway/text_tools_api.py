@@ -887,9 +887,9 @@ _EXAMPLES: Dict[str, Any] = {
     "context7-check": ("输入 probe 本机真启 Context7 官方 MCP "
                        "查工具表（无密钥不查文档）；输入 status 查状态",
                        "probe", {}),
-    "graphiti-check": ("输入 run 隔离临时图真跑存/查/隔离/失效"
-                       "（不联网不用模型）；输入 status 查状态",
-                       "run", {}),
+    "graphiti-check": (
+        "输入 run 隔离临时图真跑存/查/隔离/失效"
+        "（不联网不用模型）；输入 status 查状态", "run", {}),
     "hindsight-check": ("输入 probe 只查自配服务器版本（不读不写"
                         "记忆）；输入 status 查状态", "status", {}),
     "scrapling-check": ("输入 status 查 Scrapling 抓取预置状态", "status", {}),

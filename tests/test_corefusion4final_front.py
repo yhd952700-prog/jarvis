@@ -221,6 +221,27 @@ def test_end_own_idempotent_and_ended_send_409(tmp_path, monkeypatch):
     assert exc.value.status_code == 409
 
 
+def test_register_memo_is_per_store_and_delete_invalidates(
+        tmp_path, monkeypatch):
+    # CI 53241504142 shard4: memo from a previous store must not
+    # skip registration in a fresh store (known-check then 404s).
+    from src.ai.conversation_store import ConversationStore
+
+    chat_module, _store_a, NS = _chat_env(tmp_path, monkeypatch)
+    chat_module._register_chat_session("s1", "alice")
+    store_b = ConversationStore(str(tmp_path / "second.db"))
+    monkeypatch.setattr(chat_module, "get_conversation_store",
+                        lambda: store_b)
+    chat_module._register_chat_session("s1", "alice")
+    assert store_b.get_chat_session("jarvis-alice-s1") is not None
+    out = chat_module.chat_end_session("s1", None, None,
+                                       NS(principal="alice"))
+    assert out["ended"] is True
+    chat_module.delete_session("s1", "alice")
+    assert not any(item[0] == "jarvis-alice-s1"
+                   for item in chat_module._registered_sessions)
+
+
 def test_end_other_principal_neutral_404(tmp_path, monkeypatch):
     import pytest
     from fastapi import HTTPException

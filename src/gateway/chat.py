@@ -368,7 +368,7 @@ _MAX_SESSIONS_DEFAULT = 128
 _session_last_used: Dict[str, float] = {}
 _sessions_lock = threading.Lock()
 # Register memo (database-90ba6bd17436): read-history re-register
-# of the same (key, principal, space) in one process is idempotent
+# of the same (key, store, principal, space) in one process is idempotent
 # apart from updated_at; skipping repeats removes an upsert+commit
 # +full-row judgement per history read (20-concurrent mount).
 # Different space still registers (cross-Space mismatch preserved);
@@ -548,8 +548,17 @@ def _register_chat_session(
             )
             # Hermes lifecycle: create/register binds the request Space
             # (write-once) and touches activity; cross-Space fails closed.
-            _memo_key = (history_principal, principal or "",
-                         _clean_space_id(space_id))
+            # Memo is per-store: a fresh store (restart/test) must
+            # re-register, else known-check 404s own session
+            # (CI 53241504142 shard4 cross-test memo pollution).
+            # Key by db_path: id(store) can be reused once a test
+            # store is freed. history_principal stays item[0] so
+            # delete_session invalidation keeps matching.
+            _db_path = getattr(store, "db_path", None)
+            _memo_key = (history_principal,
+                         _db_path if isinstance(_db_path, str)
+                         and _db_path else id(store),
+                         principal or "", _clean_space_id(space_id))
             with _registered_lock:
                 _seen = _memo_key in _registered_sessions
             if not _seen:
