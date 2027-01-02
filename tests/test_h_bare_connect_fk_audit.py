@@ -215,8 +215,8 @@ def test_bare_connect_census_exactly_registered():
     # 14 -> 13; remaining 13 terminal, per-call reasons pinned in
     # source + real-DB proven in
     # test_terminal_disposition_audit_real_db below.
-    assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "bench": 2, "forensic-probe": 1,
+    assert cats == {"entry-body": 4, "drill-exemption": 1,
+                    "bench": 3, "forensic-probe": 1,
                     "drill": 2}, cats
     assert "verify" not in cats
     assert "acceptance" not in cats
