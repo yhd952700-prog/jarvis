@@ -28,10 +28,11 @@ database-90ba6bd17436）：
 现行契约（legacy12）：注册/密码登录已删（脚本内钉 404），主人经
 回环 ``POST /v1/auth/local-session`` 直达（principal=owner）；
 造数键 ``jarvis-owner-session-XXXX`` 且 ``owner_principal=owner``
-与真实 append 落盘同形。tantivy 索引首次搜索时在网关内冷建
-（500k 文档），脚本先发一次不计时的预热搜索并把冷建耗时记进
-报告 ``search_warmup_ms`` 如实披露，计时轮测稳态 p95——冷建
-不藏进 p95、也不假装不存在。
+与真实 append 落盘同形。tantivy 索引冷建 500k 文档超过 HTTP 120 秒超时（Actions run
+53232831512 实测预热搜索 TimeoutError），与 FTS 索引同口径由
+脚本进程内预建（``tantivy_build_ms`` 单独记账披露），再发一次
+不计时的 HTTP 预热搜索（``search_warmup_ms``）验稳态，计时轮
+测稳态 p95——冷建不藏进 p95、也不假装不存在。
 """
 from __future__ import annotations
 
@@ -185,6 +186,28 @@ def _build_index(db_path: str) -> Dict[str, Any]:
     return {**status, "build_ms": round(elapsed_ms, 1)}
 
 
+def _build_tantivy(db_path: str, principal: str) -> Dict[str, Any]:
+    """进程内预建 tantivy 索引（同 FTS 预建口径）。
+
+    冷建 500k 文档在网关内首次搜索时同步发生会超过 HTTP 超时
+    （run 53232831512）；预建走同一 store.search 入口、同一
+    指纹，网关随后命中已建索引。耗时单独披露，不进 p95。
+    """
+    from src.ai.conversation_store import ConversationStore
+
+    store = ConversationStore(db_path)
+    started = time.perf_counter()
+    result = store.search(
+        principal, "复盘", limit=20, offset=0,
+        known_principals=[principal])
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    return {
+        "tantivy_build_ms": round(elapsed_ms, 1),
+        "tantivy_mode": result.get("mode"),
+        "tantivy_total": result.get("total"),
+    }
+
+
 def _index_stats(db_path: str) -> Dict[str, Any]:
     """FTS 索引体积（dbstat 按表名前缀统计页大小）。"""
     # Readonly entry (batch 8), same 60s lock patience. No
@@ -254,8 +277,9 @@ def run(args: argparse.Namespace) -> int:
         report["dataset"] = seed
 
         index = _build_index(db_path)
+        tantivy = _build_tantivy(db_path, OWNER)
         index_stats = _index_stats(db_path)
-        report["index"] = {**index, **index_stats}
+        report["index"] = {**index, **tantivy, **index_stats}
 
         auth = {"Authorization": f"Bearer {token}"}
 
@@ -488,6 +512,7 @@ def run(args: argparse.Namespace) -> int:
             f"search_mode={fts_body.get('mode')} "
             f"search_total={fts_body.get('total')} "
             f"warmup_ms={report['search_warmup_ms']} "
+            f"tantivy_build_ms={fts.get('tantivy_build_ms')} "
             f"slow_count={report['slow_count']} "
             f"check_fail_count={report['check_fail_count']} "
             "p95_ms=" + ",".join(

@@ -69,6 +69,8 @@ def test_script_current_contract_no_fake_green():
     # degraded-as-pass; cold build disclosed, not hidden.
     assert '"tantivy-bigram", "fts5-bigram"' in script
     assert "search_warmup_ms" in script
+    assert "tantivy_build_ms" in script
+    assert "_build_tantivy" in script
     assert "SESSION_SCALE_EVIDENCE" in script
     # Strict gate stays a real exit code.
     assert "if args.strict and (report[\"slow_count\"]" in script
