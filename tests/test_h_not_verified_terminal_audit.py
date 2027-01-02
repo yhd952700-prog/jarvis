@@ -4,7 +4,9 @@ database-9f2f03c0be0e audited every remaining database-route
 NOT_VERIFIED item into VERIFIED / PINNED / OWED-BY-CI-WATCH in
 the audit doc; database-1bcb0b4bb457 refreshed it 2027-01-02
 (cross-version 0/4 pinned, session p95 faces verified, whole-CI
-still owed) and this guard pins the refresh markers too.
+still owed); database-bf9850605a5f refreshed it again after the
+single-char/deep-offset/mount-second-pass QG passes, and this
+guard pins both refreshes' markers.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
 cross-version face is claimed verified while its archive is still
@@ -36,9 +38,14 @@ REQUIRED = (
     ("0/4", "PINNED NOT_VERIFIED"),
     ("53280147207", "920.7"),
     ("53278092635", "559"),
-    ("53279797065", "OWED-BY-CI-WATCH"),
     ("53218272052", "failure"),
-    ("database-bf299929edce", "pending work"),
+    # 2027-01-02 terminal refresh (database-bf9850605a5f)
+    ("database-bf9850605a5f", "Terminal audit refresh"),
+    ("53281649418", "677.5"),
+    ("53287164377", "1191.5"),
+    ("53290491133", "1314.2"),
+    ("53290097041", "OWED-BY-CI-WATCH"),
+    ("database-724eb762db06", "pending work"),
 )
 
 
@@ -76,6 +83,12 @@ def test_refresh_no_fake_green():
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
     assert "cross-version backup restore — VERIFIED" not in text
     assert "Whole-CI terminal — VERIFIED" not in text
+    # database-bf9850605a5f: verified margin faces must not upgrade
+    # the two live debts; pending seed stays pending, not verified.
+    assert "Exactly two live NOT_VERIFIED debts" in text
+    assert "database-724eb762db06 pending work" in text or \
+        "database-724eb762db06` pending work" in text or \
+        "pending database-724eb762db06" in text
 
 
 def test_uncovered_scripts_still_exist():
