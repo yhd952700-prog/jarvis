@@ -31,6 +31,7 @@ from __future__ import annotations
 from src.common.policy_value import TRUTHY_WORDS
 
 import contextlib
+import functools
 import json
 import os
 import sqlite3
@@ -663,19 +664,55 @@ class InMemoryExecutorLease(ExecutorLease):
             return eid in self._leases
 
 
+def _serialized(method):
+    """Run a SqliteExecutorLease method under the lease's connection lock.
+
+    The production lease shares the audit store's ONE sqlite3 connection
+    (check_same_thread=False, but a connection object is still not safe for
+    concurrent use). Audit appends hold AuditStore._lock across their
+    BEGIN IMMEDIATE..commit; the fence must hold that SAME lock, or it races
+    the writer on the shared handle: executescript() implicitly commits the
+    writer's in-flight transaction, acquire() sees in_transaction=True and
+    refuses with "cannot start a transaction within a transaction", and
+    truly simultaneous use raises SystemError ("returned NULL without
+    setting an exception") -- CI run 53218272052 shard 23, where a healthy
+    boot was recorded as a fence-install failure and ran un-fenced.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
 class SqliteExecutorLease(ExecutorLease):
     """Fencing token lease backed by a SQLite connection (production).
 
     The lease tables live in the SAME database as the audit events when this is
     constructed from the audit store's connection, so the fence check and the
     audit append can be atomic under one transaction. No external dependency.
+
+    ``lock`` must be the lock that serializes every other user of ``conn``
+    (the audit store's append lock in production); it defaults to a private
+    RLock for a dedicated connection. It must be re-entrant: acquire_within
+    folds into a caller's transaction, and that caller may already hold it.
     """
 
-    def __init__(self, conn: sqlite3.Connection, heartbeat_timeout: float = 60.0) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        heartbeat_timeout: float = 60.0,
+        lock: Optional[threading.RLock] = None,
+    ) -> None:
         self._conn = conn
+        self._lock = lock if lock is not None else threading.RLock()
         self._heartbeat_timeout = _judged_heartbeat(heartbeat_timeout)
-        conn.executescript(_FENCE_SCHEMA)
+        with self._lock:
+            conn.executescript(_FENCE_SCHEMA)
 
+    @_serialized
     def acquire(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
         ttl_sec = _judged_ttl(ttl_sec)
         executor_id, owner, granted_capabilities, boot_gen, my_last_token = \
@@ -694,6 +731,7 @@ class SqliteExecutorLease(ExecutorLease):
             self._conn.rollback()
             raise
 
+    @_serialized
     def acquire_within(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
         ttl_sec = _judged_ttl(ttl_sec)
         executor_id, owner, granted_capabilities, boot_gen, my_last_token = \
@@ -817,6 +855,7 @@ class SqliteExecutorLease(ExecutorLease):
             return False
         return expires_at > now - _SKEW_BUDGET_SEC
 
+    @_serialized
     def validate(self, executor_id, token, capabilities=None):
         executor_id = identity_or_none(executor_id)
         token = token_or_none(token)
@@ -855,6 +894,7 @@ class SqliteExecutorLease(ExecutorLease):
     def is_stale(self, executor_id, token):
         return not self.validate(executor_id, token)
 
+    @_serialized
     def heartbeat(self, executor_id, token):
         executor_id = identity_or_none(executor_id)
         token = token_or_none(token)
@@ -879,6 +919,7 @@ class SqliteExecutorLease(ExecutorLease):
         if own:
             self._conn.commit()
 
+    @_serialized
     def renew(self, executor_id, token, ttl_sec):
         ttl_sec = _judged_ttl(ttl_sec)
         executor_id = identity_or_none(executor_id)
@@ -908,6 +949,7 @@ class SqliteExecutorLease(ExecutorLease):
             self._conn.commit()
         return token
 
+    @_serialized
     def release(self, executor_id, token):
         executor_id = identity_or_none(executor_id)
         token = token_or_none(token)
@@ -937,6 +979,7 @@ class SqliteExecutorLease(ExecutorLease):
             self._conn.commit()
         return released
 
+    @_serialized
     def consume_token(self, executor_id, token, correlation_id):
         # Manage our own transaction so the replay marker is durable even when
         # the connection is in the sqlite3 module's implicit-transaction mode
@@ -978,6 +1021,7 @@ class SqliteExecutorLease(ExecutorLease):
         if own_txn:
             self._conn.commit()
 
+    @_serialized
     def force_new_era(self):
         # Self-commit when standalone; fold into a caller's transaction otherwise
         # (see heartbeat/renew/release for the same durability pattern).
@@ -1007,6 +1051,7 @@ class SqliteExecutorLease(ExecutorLease):
             self._conn.commit()
         return new_epoch
 
+    @_serialized
     def current(self, executor_id):
         executor_id = identity_or_none(executor_id)
         if executor_id is None:
@@ -1035,6 +1080,7 @@ class SqliteExecutorLease(ExecutorLease):
             stored_capabilities(caps_json), rel, state,
         )
 
+    @_serialized
     def count_active(self, now=None):
         now = epoch_seconds_or_none(now)
         if now is None:
@@ -1056,6 +1102,7 @@ class SqliteExecutorLease(ExecutorLease):
             active += 1
         return active
 
+    @_serialized
     def known_executor(self, executor_id):
         executor_id = identity_or_none(executor_id)
         if executor_id is None:
@@ -1474,16 +1521,29 @@ def attach_default_executor_fence(
         or "sqlite"
     ).strip().lower()
 
-    if backend in ("sqlite", "none", ""):
-        from src.kernels.audit import get_audit_connection
+    def _attach_sqlite() -> ExecutorFence:
+        # The lease shares the audit connection, so it must also share the
+        # audit append lock that serializes that connection (see
+        # _serialized); a private lock would still race audit writers.
+        from src.kernels.audit import get_audit_connection_and_lock
 
-        conn = get_audit_connection()
-        lease = SqliteExecutorLease(conn)
-        fence = ExecutorFence(
-            lease, audit_available=lambda: True, max_executors=max_executors
-        )
-        set_executor_fence(fence)
+        conn, lock = get_audit_connection_and_lock()
+        # Hold the lock across construct+install: an audit rebind swaps the
+        # connection under this same lock and then points the installed
+        # fence at the new handle -- it must not slip between reading the
+        # old handle here and set_executor_fence, or the fence would be
+        # left on the stale connection.
+        with lock:
+            lease = SqliteExecutorLease(conn, lock=lock)
+            fence = ExecutorFence(
+                lease, audit_available=lambda: True,
+                max_executors=max_executors,
+            )
+            set_executor_fence(fence)
         return fence
+
+    if backend in ("sqlite", "none", ""):
+        return _attach_sqlite()
 
     if backend == "file":
         from src.distribution import coordination as _coord
@@ -1494,15 +1554,7 @@ def attach_default_executor_fence(
             # Fail-safe: no persistent dir -> keep single-node sqlite rather
             # than silently use a temp dir (which would lose fencing on restart
             # and make "two processes both execute" undetectable).
-            from src.kernels.audit import get_audit_connection
-
-            conn = get_audit_connection()
-            lease = SqliteExecutorLease(conn)
-            fence = ExecutorFence(
-                lease, audit_available=lambda: True, max_executors=max_executors
-            )
-            set_executor_fence(fence)
-            return fence
+            return _attach_sqlite()
 
         resolved_dir = os.path.abspath(lease_dir)
 

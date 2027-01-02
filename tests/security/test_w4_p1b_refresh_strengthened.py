@@ -22,6 +22,7 @@ import pytest
 import jwt as pyjwt
 from fastapi import HTTPException
 
+from src.common.token_value import metadata_clean, metadata_or_raise
 from src.gateway.policy import _human_claims, _is_admin_claim
 from src.security.jwt_handler import JWTHandler, TokenType
 
@@ -161,3 +162,18 @@ def test_reused_rotated_refresh_rejected():
     handler.refresh_access_token(pair["refresh_token"])
     with pytest.raises(pyjwt.InvalidTokenError):
         handler.refresh_access_token(pair["refresh_token"])
+
+
+def test_uuid_access_jti_metadata_not_refused_as_pii():
+    """CI run 53218272052 shard11: create_token_pair 把新 access 的
+    uuid jti 写进 refresh metadata，metadata 判定把约 0.4% 的 uuid
+    数字串误读为电话/银行卡，刷新随机 ValueError；解码 clean 面
+    还会静默丢 access_jti。uuid 形值两面都必须保留，非 uuid 的
+    真电话串仍拒绝（不放宽）。"""
+    for jti in ("7bec6c04-f518-40e0-ba34-173d37efaf74",   # 银行卡形
+                "41b22438-0916-49ae-88d4-074223307943"):  # 电话形
+        md = {"kind": "human", "access_jti": jti}
+        assert metadata_or_raise(md)["access_jti"] == jti
+        assert metadata_clean(md)["access_jti"] == jti
+    with pytest.raises(ValueError):
+        metadata_or_raise({"kind": "human", "note": "13800138000"})

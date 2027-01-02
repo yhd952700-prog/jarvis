@@ -571,6 +571,14 @@ def _metadata_text_ok(value: str) -> bool:
     if any(ch not in NEWLINE_TAB_CR_CHARS
            and _invisible(ch, display=True) for ch in value):
         return False
+    # Minted access_jti rides metadata (create_token_pair): the
+    # secret/PII battery randomly refuses ~0.4% of UUIDs (digit runs
+    # read as phone/bank-card), killing refresh minting and dropping
+    # access_jti on decode -- same exemption jti_or_none already has.
+    # Exact lowercase uuid shape only; a real phone/card cannot
+    # spell itself that way.
+    if _is_uuid_shape(value):
+        return True
     return not _secret_shaped(value) and not _pii_shaped(value)
 
 

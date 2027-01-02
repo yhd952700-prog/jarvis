@@ -409,6 +409,75 @@ def test_sqlite_lease_parity(tmp_path):
     conn2.close()
 
 
+def test_sqlite_lease_serializes_with_audit_writer_on_shared_connection(tmp_path):
+    """CI 53218272052 shard 23: healthy boot recorded as fence-install failure.
+
+    Production shares ONE sqlite3 connection between the audit store and the
+    fence lease. Audit appends hold the store lock across BEGIN
+    IMMEDIATE..commit; the fence used the handle with no lock, so a boot
+    racing an in-flight append either executescript()ed over the writer's
+    transaction (implicitly committing it / SystemError on simultaneous
+    use) or refused acquire with "cannot start a transaction within a
+    transaction" -- and the gateway then ran un-fenced. With the shared
+    lock, attach + acquire must WAIT for the writer, then succeed, and the
+    writer's transaction must not be committed behind its back.
+    """
+    import threading
+
+    conn = sqlite3.connect(
+        str(tmp_path / "shared.db"), check_same_thread=False)
+    conn.execute("CREATE TABLE audit_events (id INTEGER)")
+    conn.commit()
+    audit_lock = threading.RLock()
+    writer_in_txn = threading.Event()
+    release_writer = threading.Event()
+
+    def audit_writer():
+        with audit_lock:  # AuditStore holds its lock across the append
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("INSERT INTO audit_events VALUES (1)")
+            writer_in_txn.set()
+            release_writer.wait(timeout=10)
+            conn.commit()
+
+    writer = threading.Thread(target=audit_writer)
+    writer.start()
+    assert writer_in_txn.wait(timeout=5)
+
+    started = threading.Event()
+    done = threading.Event()
+    outcome = {}
+
+    def boot_attach_and_acquire():
+        started.set()
+        try:
+            lease = SqliteExecutorLease(conn, lock=audit_lock)
+            outcome["token"] = lease.acquire("proc", "proc", 30.0, [])
+            outcome["lease"] = lease
+        except Exception as exc:  # noqa: BLE001 - asserted below
+            outcome["error"] = exc
+        finally:
+            done.set()
+
+    boot = threading.Thread(target=boot_attach_and_acquire)
+    boot.start()
+    assert started.wait(timeout=5)
+    # Blocked on the writer's lock -- not failed, and the writer's
+    # transaction is still open (executescript did not commit it early).
+    assert not done.wait(timeout=0.5), outcome
+    assert conn.in_transaction
+
+    release_writer.set()
+    writer.join(timeout=5)
+    boot.join(timeout=5)
+    assert done.is_set()
+    assert "error" not in outcome, outcome.get("error")
+    assert outcome["lease"].validate("proc", outcome["token"]) is True
+    assert conn.execute(
+        "SELECT COUNT(*) FROM audit_events").fetchone()[0] == 1
+    conn.close()
+
+
 # --------------------------------------------------------------------------- #
 # 18. INTEGRATION: @kernel_action gate is default-DENY when armed
 # --------------------------------------------------------------------------- #

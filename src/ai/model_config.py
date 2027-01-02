@@ -1610,6 +1610,13 @@ class ModelConfigStore:
         import uuid as _uuid
 
         model_id = _uuid.uuid4().hex[:12]
+        # 生成的 id 必须能过读侧同一判定（_clean_id）：12 位 hex
+        # 约 0.035% 抽中「0 开头纯数字」的电话形（如
+        # 090998315768），label 判定按 PII 拒绝，行已落库却
+        # get/update/delete 全 404、名字被永久占用（CI
+        # 53218272052 shard15）。抽中就重抽，不落不可达行。
+        while _clean_id(model_id) is None:
+            model_id = _uuid.uuid4().hex[:12]
         now = _now_iso()
         if owner_principal is not None:
             from src.common.principal_names import principal_or_none

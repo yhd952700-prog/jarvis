@@ -327,6 +327,24 @@ def test_migration_copy_map_restart_and_rollback(env):
     assert store2.get_file_space_map("alice", sa) is None
 
 
+def test_generated_space_id_path_not_pii_refused():
+    # ci53218272052 shard10: sp-<hex16> + following segments
+    # folded to spaces randomly read as a mod-97-valid IBAN,
+    # so put_file_space_map refused the migration new_rel.
+    from src.common.space_value import rel_path_or_none
+    path = "spaces/sp-eb841c5d9071d392/accounts/alice"
+    assert rel_path_or_none(path) == path
+    assert rel_path_or_none(
+        "spaces/sp-eb841c5d9071d392/shared") is not None
+    # Leet glued-label shadow suffixes (_tel/_dob) likewise.
+    for sid in ("sp-abfa4f7e1596a3ea", "sp-79158dcd8d0b8d1c"):
+        path = f"spaces/{sid}/accounts/alice"
+        assert rel_path_or_none(path) == path
+    # Labelled PII filenames still refuse.
+    assert rel_path_or_none(
+        "银行卡号-6222021234567890123.txt") is None
+
+
 def test_migration_public_single_space(env):
     # 删乙公司后全库恰一 Space，公共区复制进 shared，旧文件保留
     store, sa, ws = env["store"], env["sa"], env["ws"]

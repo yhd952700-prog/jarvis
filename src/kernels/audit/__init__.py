@@ -1344,6 +1344,10 @@ class AuditStore(Kernel):
             fence.lease = fence_module.SqliteExecutorLease(
                 self._conn,
                 heartbeat_timeout=getattr(lease, "_heartbeat_timeout", 60.0),
+                # Keep sharing the append lock across the rebind/reopen, or
+                # the fence goes back to racing audit writers on the new
+                # connection handle.
+                lock=self._lock,
             )
         except Exception:  # noqa: BLE001 - fence follows best-effort
             logger.warning(
@@ -6269,9 +6273,24 @@ def get_audit_connection() -> "sqlite3.Connection":
     so the fence check and the audit append share ONE connection/transaction and
     are therefore atomic. The fence tables live in the same database file.
     """
+    conn, _lock = get_audit_connection_and_lock()
+    return conn
+
+
+def get_audit_connection_and_lock():
+    """The audit connection TOGETHER WITH the lock that serializes it.
+
+    Sharing the connection without sharing this lock is a data race: audit
+    appends hold it across BEGIN IMMEDIATE..commit, and a second user of the
+    same handle (the executor fence) otherwise executescript()s over the
+    writer's in-flight transaction (implicitly committing it), refuses its
+    own acquire with "cannot start a transaction within a transaction", or
+    hits sqlite3 SystemError on simultaneous use. Any borrower of the
+    connection must hold this lock for every statement on it.
+    """
     store = get_audit_store()
     store._ensure_connection()
-    return store._conn
+    return store._conn, store._lock
 
 
 def log_event(

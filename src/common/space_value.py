@@ -1737,10 +1737,32 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     # credit-score-explained) keep: no digit/long value tail.
     from .privacy_value import _is_plaintext_field
     from .redaction import _is_pii_key, pii_violations
-    folded = _re.sub(r"[-_/.]+", " ", text)
-    if pii_violations(text) or pii_violations(folded):
+    # ci53218272052 shard10: a store-generated id segment
+    # (spaces/sp-<hex16>/accounts/<owner>, the migration
+    # new_rel) randomly (~1% each) reads as a mod-97-valid
+    # IBAN once separators fold to spaces and following
+    # segments become IBAN groups, and as a leet glued
+    # label (``..._tel``/``..._dob`` shadow suffixes),
+    # refusing the migration map.  Exact generated shape
+    # only (same shape space_id_or_none canonicalises,
+    # ci57): that segment is an id, not labelled PII, so
+    # the PII/label/secret probes neutralise or skip it;
+    # every other segment still judges.
+    def _generated(segment: str) -> bool:
+        return _re.fullmatch(
+            r"(?:sp|co|of)-[0-9a-f]{16}"
+            r"|(?:space|stask|bot)-[0-9a-f]{12}",
+            segment) is not None
+
+    pii_probe = "/".join(
+        "id" if _generated(segment) else segment
+        for segment in text.split("/"))
+    folded = _re.sub(r"[-_/.]+", " ", pii_probe)
+    if pii_violations(pii_probe) or pii_violations(folded):
         return None
     for segment in text.split("/"):
+        if _generated(segment):
+            continue
         stem = segment.rsplit(".", 1)[0] \
             if "." in segment else segment
         tokens = [t for t in _re.split(r"[-_]+", stem) if t]
@@ -1785,7 +1807,7 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     # actual credential shapes refuse.
     from .grant_value import _split_secret
     from .redaction import contains_secret
-    joined = text.replace("/", "")
+    joined = pii_probe.replace("/", "")
     if contains_secret(joined) or _split_secret(joined):
         return None
     return text

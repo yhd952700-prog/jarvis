@@ -236,6 +236,37 @@ def test_concurrent_model_config_updates_do_not_lose_each_other(tmp_path):
     assert final["base_url"] == "http://127.0.0.1:9"
 
 
+def test_model_config_create_redraws_phone_shaped_id(tmp_path, monkeypatch):
+    # 12 位 hex id 约 0.035% 抽中「0 开头纯数字」电话形，读侧
+    # _clean_id 按 PII 拒绝：行落库后 create 自身的 get_public
+    # 即 404（CI 53218272052 shard15），且名字被不可达行占用。
+    # 生成侧必须重抽到可达 id。create 先抽 id 再连库，故前两次
+    # uuid4 依次是首抽与重抽，其后委托真 uuid4（连接判定也用）。
+    import uuid
+    from types import SimpleNamespace
+
+    draws = iter(["090998315768" + "0" * 20, "abcdef012345" + "0" * 20])
+    real_uuid4 = uuid.uuid4
+
+    def fake_uuid4():
+        try:
+            return SimpleNamespace(hex=next(draws))
+        except StopIteration:
+            return real_uuid4()
+
+    monkeypatch.setattr(uuid, "uuid4", fake_uuid4)
+    store = ModelConfigStore(
+        db_path=str(tmp_path / "models.sqlite3"), key_path=str(tmp_path / "models.key")
+    )
+    created = store.create(
+        {"name": "本地", "provider": "mock", "model": "m", "timeout": 30.0}, "admin"
+    )
+    assert created["id"] == "abcdef012345"
+    assert store.get_public(created["id"])["id"] == "abcdef012345"
+    updated = store.update(created["id"], {"timeout": 45.0}, "admin")
+    assert updated["timeout"] == 45.0
+
+
 def _upgrade_manager(tmp_path) -> UpgradeManager:
     cfg = UpgradeConfig(
         app_root=tmp_path / "app",
