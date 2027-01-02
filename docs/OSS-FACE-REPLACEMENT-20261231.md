@@ -2953,6 +2953,10 @@
 - 真跑：本地 POC 绿（UTM_POC version=0.9.0
   zone=51R south=56H roundtrip=ok + WEBCOLORS_POC
   version=26.12.1 css4_names=148 + BATCH43_POC_OK）；
-  tools-verify 终态待推恢复分支后回填。
+  tools-verify run 53323383623 success @7d972fa47
+  （批次43步绿，日志 UTM_POC/WEBCOLORS_POC/
+  BATCH43_POC_OK）+ SBOM --check 绿（1290 组件
+  不变，两家既有 required 各恰一、无重复）。
 - 五条件：真装✓（wheel 哈希）真跑✓（POC 面）
-  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
+  另计）。不销账，送 QG。
