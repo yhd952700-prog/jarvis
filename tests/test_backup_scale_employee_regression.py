@@ -83,3 +83,18 @@ def test_deserialize_skips_throwaway_pool():
 
     source = inspect.getsource(EmployeeStore._deserialize_employee)
     assert "_skip_agent_pool=True" in source
+
+
+def test_restore_target_underscore_edge_path_keeps():
+    # Ops drill flake (run 53226204497): tempfile random suffix
+    # ended in "_" and the restore target was refused as an
+    # edge identity.  Underscore edges are ordinary filename
+    # spelling; labelled segments still refuse.
+    from src.common.restore_value import judged_entry_path
+
+    assert judged_entry_path(
+        "/tmp/jarvis-drill-369_gv1_/restored") is not None
+    assert judged_entry_path("a/__init__.py") is not None
+    assert judged_entry_path(
+        "_bank_account-12345678_.txt") is None
+    assert judged_entry_path("nu11.txt") is None

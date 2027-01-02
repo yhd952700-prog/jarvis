@@ -465,12 +465,21 @@ def _path_text(value: Any) -> Optional[str]:
         # edge identity and refused beside the relative
         # spelling; only the leading empty segment skips,
         # internal/trailing empty segments still refuse.
+        # Underscore edges are ordinary filename spelling
+        # (tempfile ``jarvis-drill-369_gv1_`` random suffix,
+        # ``__init__.py``), not a second identity beside the
+        # bare name -- unlike identity faces, a path segment
+        # keeps them; judge the underscore-stripped core so
+        # labelled/synonym segments still refuse.
+        core = segment.strip("_")
+        stem_core = stem.strip("_")
         if segment not in DOT_SEGMENTS \
                 and not (index == 0 and (
                     segment == ""
                     or re.fullmatch(r"[A-Za-z]:", segment))) and (
-                _extra_identity_refused(segment)
-                or _extra_identity_refused(stem)
+                not core
+                or _extra_identity_refused(core)
+                or _extra_identity_refused(stem_core or stem)
                 or " " not in stem
                 and _identity_refused(stem)
                 and any(ch in stem for ch in "[]()<>«»")):
