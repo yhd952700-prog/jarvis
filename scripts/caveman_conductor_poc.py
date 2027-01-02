@@ -136,7 +136,13 @@ def caveman_part() -> dict:
         text = "The quick brown fox. " * 40 + "\n"
         comp = _run(cli + ["tools", "compress"], env, inp=text)
         assert comp.returncode == 0, comp.stderr
-        stats = json.loads(comp.stdout.strip().splitlines()[-1])
+        stats = None
+        for line in (comp.stdout + comp.stderr).splitlines():
+            line = line.strip()
+            if line.startswith("{") and "tokens_before" in line:
+                stats = json.loads(line)
+        assert stats is not None, (comp.stdout[-500:],
+                                   comp.stderr[-500:])
         assert stats["tokens_before"] > 0, stats
         assert stats["token_count_basis"] != "unavailable", stats
         return {"binaries": len(installed),
