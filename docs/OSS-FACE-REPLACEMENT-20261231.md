@@ -2591,12 +2591,17 @@
   pansalegrand 种子已补（scheduler SEED，核重复：
   批次1-37 各面已做、两家皆 2 类无登记/入口，
   parse/pathvalidate/pint 已登记声明，跳过）。
-- 真跑：tools-verify 终态待回填（本地不跑上游
-  桌面代理代码，POC 在 Actions 干净环境执行，
-  日志 MINISKYDIVE_POC / OBSIDIAN_SKILLS_POC /
-  BATCH37_POC_OK 为准）。守卫与 SBOM --check
-  本地直跑结果见提交说明。真桌面/真 vault 接线
+- 真跑：本地不跑上游桌面代理代码，POC 在
+  Actions 干净环境执行；推恢复分支 5866f2a36 后
+  tools-verify run 53310549160 success @5866f2a36，
+  批次37步绿，日志 MINISKYDIVE_POC
+  pin=d1420dc022cc files=306 src=36 tests=53
+  parser=ok verbs=click,wait +
+  OBSIDIAN_SKILLS_POC pin=43d0e1faa2c6 files=30
+  skills=7 plugin=1.2.4 + BATCH37_POC_OK。守卫
+  直跑 4 passed + SBOM regen/--check 绿
+  （1278→1280 组件）。真桌面/真 vault 接线
   NOT_VERIFIED。
-- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面，
-  终态回填后）入口✓ 配套✓ CI 待终态。不销账，
-  送 QG。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
+  另计）。不销账，送 QG。
