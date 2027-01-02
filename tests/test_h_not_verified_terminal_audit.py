@@ -15,8 +15,10 @@ database-c096d6bc7b3a refreshed it after the mount warmup
 QG pass (run 53303764871, mount_warmup 1277.2ms);
 database-371b78258d88 refreshed it after the chat step
 double-low QG pass (run 53311418224, chat_step 352.0ms,
-list_warmup 492.9ms), and this guard pins all refreshes'
-markers.
+list_warmup 492.9ms); database-5e6d062809e6 refreshed it
+after the mount warmup second QG pass (run 53314108802,
+mount_warmup 1369.8ms, runner uniformly slower disclosed),
+and this guard pins all refreshes' markers.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
 cross-version face is claimed verified while its archive is still
@@ -91,6 +93,15 @@ REQUIRED = (
     ("53311418224", "slow_count=0"),
     ("53312100249", "queued"),
     ("database-8f41da3e0bf1", "closed VERIFIED"),
+    # 2027-01-02 terminal refresh (database-5e6d062809e6)
+    ("database-5e6d062809e6", "Terminal audit refresh"),
+    ("53314108802", "1369.8"),
+    ("53314108802", "449.4"),
+    ("53314108802", "689.1"),
+    ("53314108802", "slow_count=0"),
+    ("1167.4", "mount_warmup"),
+    ("53314051193", "queued"),
+    ("database-4414b21df1d4", "closed VERIFIED"),
 )
 
 
@@ -169,6 +180,17 @@ def test_refresh_no_fake_green():
     assert "database-8f41da3e0bf1 pending work is now closed VERIFIED" in text
     assert "53311418224" in text and "352.0" in text and "492.9" in text
     assert "53312100249" in text and "53218272052" in text
+    assert "Exactly two live NOT_VERIFIED debts" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+    # database-5e6d062809e6: mount warmup second verified face
+    # must not upgrade the two live debts; the higher
+    # mount_warmup on a uniformly slower runner stays
+    # disclosed, whole-CI latest run stays queued/owed.
+    assert "database-4414b21df1d4 pending work is now closed VERIFIED" in text
+    assert "53314108802" in text and "1369.8" in text
+    assert "449.4" in text and "689.1" in text and "1167.4" in text
+    assert "53314051193" in text and "53218272052" in text
     assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text

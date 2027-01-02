@@ -1,5 +1,31 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-5e6d062809e6) at
+recovery-branch HEAD `ea485ee09` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the previous refresh: mount warmup second pass
+(database-4414b21df1d4) closed VERIFIED QG-passed, code
+`42cf1d55c` merged at `0829bb613`,
+session-scale run `53314108802` success @`0829bb613`
+re-verified via gh at this refresh (item 2b: mount_warmup
+1369.8ms vs the unchanged 2000ms gate, chat_step 449.4ms,
+list_warmup 689.1ms, mount concurrency p95 1170.0ms,
+slow_count=0, check_fail_count=0). Honest disclosure:
+mount_warmup 1369.8ms is higher than the previous run's
+1167.4ms (run `53311418224`), and chat_step / list_warmup /
+mount p95 all rose in the same run (352.0 -> 449.4ms,
+492.9 -> 689.1ms, 971.0 -> 1170.0ms) -- the runner was
+uniformly slower, so no mount improvement is claimed from
+this run alone; the margin under the gate held and no cost
+was moved. Cross-version stays PINNED NOT_VERIFIED 0/4
+(item 1, re-verified: no `dist/`, remote tags 0, GitHub
+Releases 0, workflow NOT-covered pin present); whole-CI
+terminal still OWED-BY-CI-WATCH (item 3, latest ci.yml
+queued `53314051193`, prior `53312100249` cancelled,
+latest non-cancelled terminal failure `53218272052`). No
+new NOT_VERIFIED debt was opened by the mount warmup
+second pass. Seven-debt repayment is not claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-371b78258d88) at
 recovery-branch HEAD `b9888621f` (= github
 `recovery/ci-root-cause-20261231` tip, verified by ls-remote).
@@ -232,6 +258,13 @@ its disposition marker disappears from this file.
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-371b78258d88): still 0/4 —
+  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
+  empty), GitHub Releases 0 (`gh release list` empty),
+  backup-restore-e2e workflow still carries the NOT-covered
+  NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
+  present but unwired. Disposition renewed again: PINNED
+  NOT_VERIFIED, unlock conditions unchanged, no archive invented.
+- Re-verified 2027-01-02 (database-5e6d062809e6): still 0/4 —
   no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
   empty), GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
@@ -526,6 +559,30 @@ Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
   cold step now sits above the steady margins; runner
   variance is narrowed, never declared impossible; no
   capacity guarantee. Seven-debt repayment is not claimed.
+- Mount warmup second pass (database-4414b21df1d4): skip
+  unusable bot-space resolve (only fills a NULL binding;
+  jarvis agent is None by definition, a bound row keeps its
+  space) plus light register/touch faces (gateway discards
+  those rows yet paid judged re-reads around the same
+  upsert/UPDATE x20 first mount reads); mismatch/ended/
+  fill semantics and synchronous activity persist kept,
+  stub fallback kept, code `42cf1d55c` merged at
+  `0829bb613`. Run `53314108802` success @`0829bb613`
+  (re-verified via gh at refresh database-5e6d062809e6,
+  SESSION_SCALE_EVIDENCE line read from the run log):
+  mount_warmup 1369.8ms vs the unchanged 2000ms gate,
+  chat_step 449.4ms, list_warmup 689.1ms, mount
+  concurrency p95 1170.0ms, steady list p95 83.0/94.3ms,
+  slow_count=0, check_fail_count=0, rows=500000. Honest
+  disclosure: mount_warmup rose from 1167.4ms (run
+  `53311418224`) and every other disclosed step rose with
+  it (chat_step 352.0 -> 449.4ms, list_warmup 492.9 ->
+  689.1ms, mount p95 971.0 -> 1170.0ms) -- a uniformly
+  slower runner, so this run proves margin held under a
+  slow runner, not a mount improvement; no cost moved, no
+  rerun-as-fix. Runner variance is narrowed, never
+  declared impossible; no capacity guarantee. Seven-debt
+  repayment is not claimed.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
@@ -569,6 +626,12 @@ lookback, next two also failure, zero success). Refreshed again
 `53301436266`, now cancelled) cancelled by successor pushes,
 latest completed non-cancelled terminal still failure
 `53218272052` @`59d14c24f` (65-run lookback, next five also
+failure, zero success). Refreshed again 2027-01-02
+(database-5e6d062809e6): latest ci.yml run `53314051193`
+@`b9fc9fc73` queued, the runs before it (incl.
+`53312100249`, now cancelled) cancelled by successor pushes,
+latest completed non-cancelled terminal still failure
+`53218272052` @`59d14c24f` (80-run lookback, next five also
 failure, zero success). No completed
 ci.yml success exists for any recent HEAD, so the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
@@ -631,11 +694,11 @@ above truly run the same code. It does not upgrade item 3.
 ## Remaining after this audit
 
 Exactly two live NOT_VERIFIED debts, each with owner + unlock
-(re-confirmed at 2027-01-02 refresh database-371b78258d88):
+(re-confirmed at 2027-01-02 refresh database-5e6d062809e6):
 cross-version archive face (item 1, 0/4, needs a real 0.1.0
 archive nobody has) and whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions,
-latest ci.yml queued `53312100249`, latest non-cancelled
+latest ci.yml queued `53314051193`, latest non-cancelled
 terminal failure `53218272052`). Session mount/list/search p95
 faces item 2b VERIFIED incl. runs `53281649418`, `53287164377`,
 `53290491133`, `53294935773` (deep p95 239.5ms),
@@ -644,12 +707,18 @@ faces item 2b VERIFIED incl. runs `53281649418`, `53287164377`,
 `53303764871` (mount_warmup 1277.2ms, chat_step 1847.3ms,
 steady mount p95 1118.3ms, slow_count=0),
 `53311418224` (chat_step 352.0ms, list_warmup 492.9ms
-double-low, slow_count=0);
+double-low, slow_count=0),
+`53314108802` (mount_warmup 1369.8ms vs 2000ms gate,
+higher than prior 1167.4ms on a uniformly slower runner,
+chat_step 449.4ms, list_warmup 689.1ms, slow_count=0);
 database-3ad5ed52bcf7 pending work is now closed VERIFIED
 (session mount warmup cold margin, QG-passed);
 database-8f41da3e0bf1 pending work is now closed VERIFIED
 (session chat step cold margin, QG-passed, double-low
-run `53311418224`).
+run `53311418224`);
+database-4414b21df1d4 pending work is now closed VERIFIED
+(session mount warmup second pass, QG-passed,
+run `53314108802`).
 Operator scripts:
 six batch-1 faces VERIFIED run `53247523557`, two batch-2
 faces VERIFIED run `53253584929`, batch-3
