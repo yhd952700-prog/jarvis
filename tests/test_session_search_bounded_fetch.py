@@ -109,3 +109,15 @@ def test_tantivy_add_empty_title_skips_segment_ipc(tmp_path, monkeypatch):
     assert calls == ["季度复盘"], calls
     assert added[0]["title"] == ""
     assert added[0]["body"] == "seg:季度复盘"
+
+
+def test_root_space_denied_short_circuits_store(monkeypatch):
+    """root 实体门不限域：不得逐会话查 get_chat_session。"""
+    import src.gateway.chat as chat
+
+    def _boom():
+        raise AssertionError("root must not touch the store")
+
+    monkeypatch.setattr(chat, "get_conversation_store", _boom)
+    assert chat._session_space_denied(
+        _owner_ctx(), "session-0001", "owner") is False

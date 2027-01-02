@@ -2895,6 +2895,13 @@ def _session_space_denied(context: AccountContext, session_id: str,
     调用者须本人是该 Space 成员——owner 本人被移出、省略或自报
     正确 space_id 都不绕门（space_guard.entity_space_member_ok
     单权威）；root/无 Space 会话口径不变。"""
+    # Root is unlimited in entity_space_member_ok; short-circuit
+    # before _session_space_id so listing/searching at scale does
+    # not pay a get_chat_session judgement per session/row for a
+    # verdict that cannot deny (database-90ba6bd17436: 1000-row
+    # session list p50 10.8s at 1000 sessions/500k rows).
+    if context.is_root is True:
+        return False
     from .space_guard import entity_space_member_ok
     return not entity_space_member_ok(
         context.principal,

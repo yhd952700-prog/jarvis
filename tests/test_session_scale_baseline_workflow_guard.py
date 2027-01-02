@@ -83,3 +83,7 @@ def test_gateway_search_bounded_fetch_pinned():
     # page-through-100k-hit-set loop must not come back.
     assert "len(kept) < offset + limit" in chat
     assert "database-90ba6bd17436" in chat
+    assert "context.is_root is True" in chat
+    store = (ROOT / "src" / "ai" / "conversation_store.py").read_text(
+        encoding="utf-8")
+    assert "_tantivy_len_memo" in store

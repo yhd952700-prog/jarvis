@@ -2659,12 +2659,33 @@ class ConversationStore:
         index = ScopedFullTextIndex(root, principal)
         with self._lock:
             row = self._conn.execute(
-                "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS max_seq,"
-                " COALESCE(SUM(LENGTH(content)), 0) AS total_len"
+                "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS max_seq"
                 " FROM conversation_turns WHERE owner_principal = ?",
                 (principal,),
             ).fetchone()
-            count, max_seq, total_len = int(row[0]), int(row[1]), int(row[2])
+            count, max_seq = int(row[0]), int(row[1])
+            # Fingerprint total_len memo (database-90ba6bd17436):
+            # SUM(LENGTH(content)) reads every row body on every
+            # search (500k rows -> seconds). Count+max_seq come
+            # from idx_conv_owner; total_len is recomputed only
+            # when they change. Same-count/max in-place rewrite
+            # within one process lifetime is the accepted narrow
+            # window (append/clear/delete all move count or max).
+            memo = getattr(self, "_tantivy_len_memo", None)
+            if memo is None:
+                memo = self._tantivy_len_memo = {}
+            cached = memo.get(principal)
+            if cached is not None and cached[0] == count \
+                    and cached[1] == max_seq:
+                total_len = cached[2]
+            else:
+                total_len = int(self._conn.execute(
+                    "SELECT COALESCE(SUM(LENGTH(content)), 0)"
+                    " FROM conversation_turns"
+                    " WHERE owner_principal = ?",
+                    (principal,),
+                ).fetchone()[0])
+                memo[principal] = (count, max_seq, total_len)
             fingerprint = fingerprint_of(
                 [principal, count, max_seq, total_len])
             try:
