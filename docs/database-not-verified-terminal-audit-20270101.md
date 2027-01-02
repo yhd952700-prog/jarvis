@@ -325,6 +325,28 @@ Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
   investigation), not claimed further here. Runner variance
   is narrowed, never declared impossible; no capacity
   guarantee.
+- Cold warmup margin (database-93f7294584b1): root cause of
+  cold list_warmup 2291.2ms (run `53298313188`, steady list
+  p95 105.4ms) was first-request store construction, not
+  list SQL: canonicalize ran a DISTINCT scan over all 500k
+  owner-index entries, chat-session backfill ran a GROUP BY
+  over all 500k turns even when every entity existed, and
+  chat.warmup() only imported the store module (construction
+  happened only with search-index warmup on), so the cold
+  cost landed on the first user-facing list; title-key
+  resolution also paid one has_rows seek per page session.
+  Fix landed this batch: skip-scan distinct, missing-only
+  backfill (exact row semantics, guard-pinned), warmup
+  constructs the store singleton even with index warmup
+  off, bulk has_rows (VALUES+EXISTS). Local component:
+  restart-shape construction 391ms -> 9.3ms on the seeded
+  500k-row library, bulk probe 0.79ms -> 0.09ms per page;
+  guard tests/test_session_cold_warmup_guard.py 5 passed.
+  Actions warmup evidence for this batch is recorded after
+  the session-scale-baseline run; until then this face is
+  pending work, not a verified claim. Steady 2000ms gate
+  unchanged, no rerun-as-fix. Seven-debt repayment is not
+  claimed.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 

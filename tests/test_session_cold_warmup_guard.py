@@ -1,0 +1,169 @@
+"""Session cold-warmup margin guard (database-93f7294584b1).
+
+Run 53298313188: steady list p95 105.4ms but cold
+list_warmup 2291.2ms. Root cause: the first list request
+paid conversation-store construction -- canonicalize ran a
+DISTINCT scan over all 500k owner-index entries, chat-session
+backfill ran a GROUP BY over all 500k turns even when every
+entity already existed, and chat.warmup() only imported the
+store module (construction happened only when the search
+index warmup was on), so the cold cost landed on the first
+user-facing list. Title-key resolution also paid one
+has_rows seek per page session.
+
+Pins: skip-scan distinct, missing-only backfill with exact
+row semantics, bulk has_rows equivalence, and warmup
+constructing the store singleton even with the index
+warmup off. Steady 2000ms gate unchanged.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _store(tmp_path):
+    from src.ai.conversation_store import ConversationStore
+
+    return ConversationStore(str(tmp_path / "conv.db"))
+
+
+def _seed_turns(store, rows):
+    store._conn.executemany(
+        "INSERT INTO conversation_turns "
+        "(principal_id, turn, role, content, created_at,"
+        " owner_principal) VALUES (?, ?, 'user', 'x', ?, ?)",
+        rows)
+    store._conn.commit()
+
+
+def test_backfill_missing_only_exact_semantics(tmp_path):
+    store = _store(tmp_path)
+    _seed_turns(store, [
+        ("jarvis-owner-s1", 1, 100.0, "owner"),
+        ("jarvis-owner-s1", 2, 200.0, "owner"),
+        ("jarvis-owner-s2", 1, 300.0, "human:owner"),
+        ("jarvis-owner-s2", 2, 50.0, ""),
+    ])
+    store._conn.execute(
+        "INSERT INTO conversation_session_titles "
+        "(principal_id, title, updated_at) VALUES (?, ?, ?)",
+        ("jarvis-owner-s2", "手动标题", 999.0))
+    store._conn.execute(
+        "INSERT INTO conversation_session_titles "
+        "(principal_id, title, updated_at) VALUES (?, ?, ?)",
+        ("jarvis-owner-title-only", "只有标题", 777.0))
+    # s1 already registered + archived: backfill must not touch it.
+    store._conn.execute(
+        "INSERT INTO chat_sessions (session_id, agent_id,"
+        " owner_principal, title, archived, created_at,"
+        " updated_at, title_source) VALUES"
+        " ('jarvis-owner-s1', 'jarvis', 'owner', 'keep', 1,"
+        "  10.0, 20.0, 'user')")
+    store._conn.commit()
+
+    assert store.backfill_chat_sessions() == 2
+    rows = {
+        r[0]: r[1:]
+        for r in store._conn.execute(
+            "SELECT session_id, owner_principal, title, archived,"
+            " created_at, updated_at, title_source"
+            " FROM chat_sessions")
+    }
+    assert rows["jarvis-owner-s1"] == (
+        "owner", "keep", 1, 10.0, 20.0, "user")
+    # MAX(owner) picks human:owner -> normalised owner; times
+    # are MIN/MAX(created_at), not title updated_at.
+    assert rows["jarvis-owner-s2"] == (
+        "owner", "手动标题", 0, 50.0, 300.0, "user")
+    assert rows["jarvis-owner-title-only"] == (
+        "", "只有标题", 0, 777.0, 777.0, "user")
+
+    # Second run: nothing missing -> no GROUP BY aggregate
+    # over the turns table, no inserts.
+    seen = []
+    store._conn.set_trace_callback(seen.append)
+    try:
+        assert store.backfill_chat_sessions() == 0
+    finally:
+        store._conn.set_trace_callback(None)
+    assert not any("GROUP BY" in sql for sql in seen), seen
+    assert not any("INSERT" in sql for sql in seen), seen
+
+
+def test_canonicalize_skip_scan_folds_and_bounds(tmp_path):
+    store = _store(tmp_path)
+    _seed_turns(store, [
+        ("jarvis-bob-s1", 1, 100.0, "human:bob"),
+        ("jarvis-bob-s1", 2, 101.0, "bob"),
+        ("jarvis-x-s1", 1, 100.0, "human:" + "x" * 600),
+        ("jarvis-y-s1", 1, 100.0, ""),
+    ])
+    seen = []
+    store._conn.set_trace_callback(seen.append)
+    try:
+        store._canonicalize_owner_columns()
+    finally:
+        store._conn.set_trace_callback(None)
+    owners = sorted(
+        r[0] for r in store._conn.execute(
+            "SELECT owner_principal FROM conversation_turns"))
+    assert owners[0] == ""
+    assert owners[1] == owners[2] == "bob"
+    assert len(owners[3]) > 600  # overlong garbage untouched
+    assert not any("SELECT DISTINCT" in sql for sql in seen), seen
+
+
+def test_has_rows_bulk_equivalence(tmp_path):
+    store = _store(tmp_path)
+    _seed_turns(store, [("jarvis-owner-s1", 1, 100.0, "owner")])
+    keys = ["jarvis-owner-s1", "jarvis-owner-nope", "",
+            "role:admin", None, 123, "jarvis-owner-s1"]
+    bulk = store.has_rows_bulk(keys)
+    assert bulk == {"jarvis-owner-s1"}
+    for key in keys:
+        assert store.has_rows(key) == (key in bulk)
+    assert store.has_rows_bulk([]) == set()
+    assert store.has_rows_bulk("jarvis-owner-s1") == set()
+
+
+def test_warmup_constructs_store_even_index_warmup_off(
+        tmp_path, monkeypatch):
+    from src.ai import conversation_store as cs
+    from src.gateway import chat
+
+    db = tmp_path / "warm.db"
+    monkeypatch.setenv("CONVERSATION_DB_PATH", str(db))
+    monkeypatch.setenv("JARVIS_SEARCH_INDEX_WARMUP", "0")
+    saved = cs._conversation_store
+    cs._conversation_store = None
+    try:
+        chat.warmup()
+        assert cs._conversation_store is not None
+        assert os.path.exists(db)
+    finally:
+        warmed = cs._conversation_store
+        cs._conversation_store = saved
+        if warmed is not None and warmed is not saved:
+            try:
+                warmed._conn.close()
+            except Exception:
+                pass
+
+
+def test_cold_path_pins_in_source():
+    store = (ROOT / "src/ai/conversation_store.py").read_text(
+        encoding="utf-8")
+    chat = (ROOT / "src/gateway/chat.py").read_text(
+        encoding="utf-8")
+    assert "database-93f7294584b1" in store
+    assert "database-93f7294584b1" in chat
+    assert "def has_rows_bulk" in store
+    assert "has_rows_bulk" in chat
+    # Steady gate untouched.
+    script = (ROOT / "scripts/acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    assert "SLOW_THRESHOLD_MS = 2000.0" in script

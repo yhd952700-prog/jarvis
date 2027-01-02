@@ -329,7 +329,7 @@ def get_conversation_store():
 def warmup() -> None:
     """后台预热对话链的重依赖（不阻塞就绪；失败由调用方如实上报）。
 
-    只做导入与历史搜索索引构建，不创建会话实例、不读模型配置 —— 不会因为
+    做导入、会话存储单例构造与历史搜索索引构建，不创建会话实例、不读模型配置 —— 不会因为
     "用户还没配模型"而失败。如果这里失败，第一次真实对话也会以同样的方式
     失败，而且错误会在启动日志与 ``/v1/startup`` 的 background.errors 里
     出现，不会被拖到用户按下发送键才暴露。
@@ -338,17 +338,30 @@ def warmup() -> None:
     __import__("src.ai.jarvis", fromlist=["JarvisAssistant"])
     __import__("src.ai.model_router", fromlist=["provider_for_task"])
 
+    # Construct the store singleton here, not on the first
+    # user request (database-93f7294584b1): this step is the
+    # "session storage" warmup, but construction only happened
+    # when the search-index warmup below was on -- with it off
+    # (or before it ran) the first session list paid schema
+    # checks + canonicalize + entity backfill on a 500k-row
+    # library (cold list_warmup 2291.2ms run 53298313188 vs
+    # steady p95 105.4ms). Construction failure propagates to
+    # the background-step report, same as an import failure:
+    # the first real conversation would fail identically, and
+    # it must surface in the startup log, not on send.
+    from ..ai.conversation_store import (
+        get_conversation_store as _get_store,
+    )
+
+    store = _get_store()
+
     # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
     # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
     # JARVIS_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。
     from src.common.env_parse import env_flag
     if env_flag("JARVIS_SEARCH_INDEX_WARMUP"):
         try:
-            from ..ai.conversation_store import (
-                get_conversation_store as _get_store,
-            )
-
-            _get_store().build_search_index()
+            store.build_search_index()
         except Exception:  # noqa: BLE001 - 预热失败不影响对话/搜索降级
             logger.warning("history search index warmup failed", exc_info=True)
 
@@ -3145,11 +3158,32 @@ def chat_sessions(
     sessions = page["sessions"]
     # Bulk titles (database-90ba6bd17436): one page, two queries,
     # not 50x get_chat_session+load(1) judgements.
-    _title_keys = {
-        session_id: _resolve_history_principal(
+    # Bulk key resolution (database-93f7294584b1): resolving
+    # each page session paid one has_rows seek per candidate
+    # (50 cold seeks on the first list); one bulk probe over
+    # every candidate picks the identical key per session.
+    # Stub stores without the bulk face keep the per-key path.
+    _candidates = {
+        session_id: _history_principal_candidates(
             users.get(session_id), session_id)
         for session_id in sessions
     }
+    _bulk_probe = getattr(
+        get_conversation_store(), "has_rows_bulk", None)
+    if callable(_bulk_probe) and all(_candidates.values()):
+        _present = _bulk_probe(
+            [c for cands in _candidates.values() for c in cands])
+        _title_keys = {
+            session_id: next(
+                (c for c in cands if c in _present), cands[0])
+            for session_id, cands in _candidates.items()
+        }
+    else:
+        _title_keys = {
+            session_id: _resolve_history_principal(
+                users.get(session_id), session_id)
+            for session_id in sessions
+        }
     try:
         _bulk = get_conversation_store().session_titles_bulk(
             list(_title_keys.values()))

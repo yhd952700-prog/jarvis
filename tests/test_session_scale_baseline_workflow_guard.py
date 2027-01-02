@@ -33,6 +33,7 @@ TRIGGER_PATHS = (
     "src/dual_engine/protocol.py",
     "src/integrations/hermes/session_lifecycle.py",
     "tests/test_session_mount_p95_hardening_guard.py",
+    "tests/test_session_cold_warmup_guard.py",
     "src/common/session_value.py",
     "tests/test_session_list_p95_hardening_guard.py",
     "src/dual_engine/contract.py",

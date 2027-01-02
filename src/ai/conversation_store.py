@@ -525,32 +525,81 @@ class ConversationStore:
         """
         assert self._conn is not None
         with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT keys.principal_id,
-                       COALESCE(turns.owner_principal, ''),
-                       COALESCE(titles.title, ''),
-                       COALESCE(turns.first_at, titles.updated_at,
-                                strftime('%s', 'now')),
-                       COALESCE(turns.last_at, titles.updated_at,
-                                strftime('%s', 'now'))
-                FROM (
-                    SELECT principal_id FROM conversation_turns
-                    UNION
-                    SELECT principal_id FROM conversation_session_titles
-                ) AS keys
-                LEFT JOIN (
-                    SELECT principal_id,
-                           MAX(owner_principal) AS owner_principal,
-                           MIN(created_at) AS first_at,
-                           MAX(created_at) AS last_at
-                    FROM conversation_turns
-                    GROUP BY principal_id
-                ) AS turns ON turns.principal_id = keys.principal_id
-                LEFT JOIN conversation_session_titles AS titles
-                    ON titles.principal_id = keys.principal_id
-                """
-            ).fetchall()
+            # Missing-only (database-93f7294584b1): construction
+            # runs this on every restart, and the old shape paid
+            # a GROUP BY over all 500k turns even when every
+            # entity already existed -- that scan landed on the
+            # first list request (cold list_warmup 2291.2ms run
+            # 53298313188, steady p95 105.4ms). Distinct keys via
+            # recursive skip-scan (one index seek per session,
+            # same as list_session_ids), anti-join against the
+            # existing entities, aggregates only for the missing
+            # keys. Row semantics unchanged: MAX(owner),
+            # MIN/MAX(created_at), title-table fallback times.
+            existing = {
+                row[0] for row in self._conn.execute(
+                    "SELECT session_id FROM chat_sessions")
+                if type(row[0]) is str
+            }
+            keys = [
+                row[0] for row in self._conn.execute(
+                    "WITH RECURSIVE ids(x) AS ("
+                    " SELECT MIN(principal_id)"
+                    " FROM conversation_turns"
+                    " UNION ALL"
+                    " SELECT (SELECT MIN(principal_id)"
+                    " FROM conversation_turns"
+                    " WHERE principal_id > x)"
+                    " FROM ids WHERE x IS NOT NULL)"
+                    " SELECT x FROM ids WHERE x IS NOT NULL")
+                if type(row[0]) is str and row[0]
+            ]
+            keys.extend(
+                row[0] for row in self._conn.execute(
+                    "SELECT principal_id"
+                    " FROM conversation_session_titles")
+                if type(row[0]) is str and row[0]
+            )
+            missing = sorted(set(keys) - existing)
+            if not missing:
+                return 0
+            aggregates: Dict[str, Tuple[Any, Any, Any]] = {}
+            titles: Dict[str, Tuple[Any, Any]] = {}
+            for start in range(0, len(missing), 400):
+                chunk = missing[start:start + 400]
+                marks = ",".join("?" for _ in chunk)
+                for pid, owner, first_at, last_at in \
+                        self._conn.execute(
+                            "SELECT principal_id,"
+                            " MAX(owner_principal),"
+                            " MIN(created_at), MAX(created_at)"
+                            " FROM conversation_turns"
+                            f" WHERE principal_id IN ({marks})"
+                            " GROUP BY principal_id", chunk):
+                    aggregates[pid] = (owner, first_at, last_at)
+                for pid, title, updated_at in self._conn.execute(
+                        "SELECT principal_id, title, updated_at"
+                        " FROM conversation_session_titles"
+                        f" WHERE principal_id IN ({marks})", chunk):
+                    titles[pid] = (title, updated_at)
+            now = time.time()
+            rows = []
+            for principal_id in missing:
+                owner, first_at, last_at = aggregates.get(
+                    principal_id, (None, None, None))
+                title, title_updated = titles.get(
+                    principal_id, (None, None))
+                rows.append((
+                    principal_id,
+                    owner or "",
+                    title or "",
+                    first_at if first_at is not None else (
+                        title_updated
+                        if title_updated is not None else now),
+                    last_at if last_at is not None else (
+                        title_updated
+                        if title_updated is not None else now),
+                ))
             inserted = 0
             for principal_id, owner, title, created, updated in rows:
                 key = str(principal_id or "")
@@ -613,14 +662,29 @@ class ConversationStore:
                     ("chat_sessions", "owner_principal"),
                     ("shared_threads", "owner"),
                 ):
-                    # Thread check b: bounded distinct scan; garbage
+                    # Thread check b: bounded distinct; garbage
                     # overlong/non-text owners are read-judged, not
-                    # rewritten here.
+                    # rewritten here. Skip-scan (database-
+                    # 93f7294584b1): plain DISTINCT walked all
+                    # 500k owner-index entries on every store
+                    # construction; recursive MIN-seek returns
+                    # the identical bounded set in one index seek
+                    # per distinct owner.
                     values = [r[0] for r in self._conn.execute(
-                        f"SELECT DISTINCT {column} FROM {table}"
+                        "WITH RECURSIVE ids(x) AS ("
+                        f" SELECT MIN({column}) FROM {table}"
                         f" WHERE typeof({column}) = 'text'"
                         f" AND {column} != ''"
-                        f" AND length({column}) <= 512 LIMIT 10000")]
+                        f" AND length({column}) <= 512"
+                        " UNION ALL"
+                        f" SELECT (SELECT MIN({column}) FROM {table}"
+                        f" WHERE {column} > x"
+                        f" AND typeof({column}) = 'text'"
+                        f" AND {column} != ''"
+                        f" AND length({column}) <= 512)"
+                        " FROM ids WHERE x IS NOT NULL)"
+                        " SELECT x FROM ids WHERE x IS NOT NULL"
+                        " LIMIT 10000")]
                     for value in values:
                         canonical = shared_owner_or_none(value)
                         if canonical and canonical != value:
@@ -2314,6 +2378,39 @@ class ConversationStore:
                 (principal_id,),
             ).fetchone()
         return row is not None
+
+    def has_rows_bulk(self, principal_ids: Any) -> set:
+        """Bulk has_rows (database-93f7294584b1): the subset of
+        the given keys that have any persisted turn, in chunked
+        IN seeks instead of one seek per key (session-list
+        title-key resolution paid 50 cold seeks per page).
+        Same judgement as has_rows per key; a bare string is
+        not a key list."""
+        if type(principal_ids) not in (list, tuple):
+            return set()
+        keys = [k for k in dict.fromkeys(
+            chat_principal_or_none(item)
+            for item in list(principal_ids)[:2000]) if k]
+        found = set()
+        if not keys:
+            return found
+        with self._lock:
+            for start in range(0, len(keys), 400):
+                chunk = keys[start:start + 400]
+                # VALUES+EXISTS, not DISTINCT..IN: the latter
+                # scans every turn of each hit session to
+                # distinct it (50x500 index entries); EXISTS
+                # stops at the first row per key, identical
+                # verdict to has_rows LIMIT 1.
+                values = ",".join("(?)" for _ in chunk)
+                for (pid,) in self._conn.execute(
+                        f"SELECT column1 FROM (VALUES {values})"
+                        " WHERE EXISTS (SELECT 1"
+                        " FROM conversation_turns"
+                        " WHERE principal_id = column1)", chunk):
+                    if type(pid) is str:
+                        found.add(pid)
+        return found
 
     def list_session_ids(
         self,
