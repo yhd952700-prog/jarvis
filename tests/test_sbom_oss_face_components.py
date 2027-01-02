@@ -73,6 +73,8 @@ EXPECTED = {
     "ag-ui": ("1.0.1", "excluded"),
     "assistant-ui": ("0.16.4", "excluded"),
     "anarlog": ("2.0.22", "excluded"),
+    "astryx": ("0.7.37", "excluded"),
+    "caddy": ("2.11.9", "excluded"),
 }
 
 

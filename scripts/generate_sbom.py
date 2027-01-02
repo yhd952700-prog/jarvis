@@ -954,6 +954,29 @@ OSS_FACE_COMPONENTS = (
      "excluded, not bundled",
      "https://github.com/fastrepl/anarlog",
      "meeting-notes", "excluded"),
+    ("astryx", "0.7.37", "MIT",
+     "pkg:npm/%40astryxdesign/core@0.7.37",
+     "OSS design-system/server batch 31 astryx preset "
+     "proven whole in Actions POC (Theme neutral dark, "
+     "Button/Badge/Card render, click run, CLI component "
+     "list, single exit astryx_status, astryx-check "
+     "entry); queue class-2 preset only, locked workbench "
+     "sole shipped UI authority, render_value sole "
+     "component judgement, lab/canary not taken, not "
+     "bundled",
+     "https://github.com/meta/astryx",
+     "design-system", "excluded"),
+    ("caddy", "2.11.9", "Apache-2.0",
+     "pkg:github/caddyserver/caddy@v2.11.9",
+     "OSS design-system/server batch 31 caddy preset "
+     "proven whole in Actions POC (version, list-modules, "
+     "adapt, validate, loopback respond + reverse_proxy, "
+     "bad config fail-closed, single exit caddy_status, "
+     "caddy-check entry); queue class-2 preset only, "
+     "proxy_value sole HTTPS-exposure judgement, shipped "
+     "gateway sole server authority, not bundled",
+     "https://github.com/caddyserver/caddy",
+     "https-server", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

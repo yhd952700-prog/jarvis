@@ -298,6 +298,14 @@ _CATALOG = [
      "MIT 社区层 enterprise 排除，只查状态不运行不录音，"
      "note_value 仍是唯一会议捕获判定权威）", "anarlog",
      "MIT"),
+    ("astryx-check", "设计系统预置状态（astryx 钉版预置、"
+     "MIT，只查状态不导入不渲染，"
+     "定版工作台仍是唯一界面权威）", "astryx",
+     "MIT"),
+    ("caddy-check", "HTTPS 服务器预置状态（caddy 钉版预置、"
+     "Apache-2.0，只查状态不运行不暴露，"
+     "proxy_value 仍是唯一 HTTPS 暴露判定权威）", "caddy",
+     "Apache-2.0"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -965,6 +973,8 @@ _EXAMPLES: Dict[str, Any] = {
     "ag-ui-check": ("输入 status 查 ag-ui 事件协议预置状态", "status", {}),
     "assistant-ui-check": ("输入 status 查 assistant-ui 聊天原语预置状态", "status", {}),
     "anarlog-check": ("输入 status 查 anarlog 会议笔记预置状态", "status", {}),
+    "astryx-check": ("输入 status 查 astryx 设计系统预置状态", "status", {}),
+    "caddy-check": ("输入 status 查 caddy HTTPS 服务器预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3618,6 +3628,28 @@ def _run_anarlog_check(text: str,
     return anarlog_status()
 
 
+def _run_astryx_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.astryx_status import astryx_status
+
+    if options:
+        raise _bad("astryx-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("astryx-check text must be: status")
+    return astryx_status()
+
+
+def _run_caddy_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.caddy_status import caddy_status
+
+    if options:
+        raise _bad("caddy-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("caddy-check text must be: status")
+    return caddy_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5725,6 +5757,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ag-ui-check": _run_ag_ui_check,
     "assistant-ui-check": _run_assistant_ui_check,
     "anarlog-check": _run_anarlog_check,
+    "astryx-check": _run_astryx_check,
+    "caddy-check": _run_caddy_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

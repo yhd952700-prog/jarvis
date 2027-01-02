@@ -110,6 +110,10 @@ on:
       - "src/common/assistant_ui_status.py"
       - "src/common/anarlog_status.py"
       - "tests/test_assistant_ui_anarlog_batch30.py"
+      - "scripts/astryx_caddy_poc.py"
+      - "src/common/astryx_status.py"
+      - "src/common/caddy_status.py"
+      - "tests/test_astryx_caddy_batch31.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -402,3 +406,6 @@ jobs:
 
       - name: assistant-ui + anarlog whole-official POC (batch 30)
         run: python scripts/assistant_ui_anarlog_poc.py
+
+      - name: astryx + caddy whole-official POC (batch 31)
+        run: python scripts/astryx_caddy_poc.py

@@ -1684,6 +1684,34 @@
       "version": "3.2"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40astryxdesign/core@0.7.37",
+      "name": "astryx",
+      "version": "0.7.37",
+      "description": "OSS design-system/server batch 31 astryx preset proven whole in Actions POC (Theme neutral dark, Button/Badge/Card render, click run, CLI component list, single exit astryx_status, astryx-check entry); queue class-2 preset only, locked workbench sole shipped UI authority, render_value sole component judgement, lab/canary not taken, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40astryxdesign/core@0.7.37",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/meta/astryx"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L288",
       "description": "requirements line 288: asyncpg==0.32.0",
       "externalReferences": [
@@ -3661,6 +3689,34 @@
       "purl": "pkg:pypi/cachetools@8.0.5",
       "type": "library",
       "version": "8.0.5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/caddyserver/caddy@v2.11.9",
+      "name": "caddy",
+      "version": "2.11.9",
+      "description": "OSS design-system/server batch 31 caddy preset proven whole in Actions POC (version, list-modules, adapt, validate, loopback respond + reverse_proxy, bad config fail-closed, single exit caddy_status, caddy-check entry); queue class-2 preset only, proxy_value sole HTTPS-exposure judgement, shipped gateway sole server authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/caddyserver/caddy@v2.11.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/caddyserver/caddy"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L777",

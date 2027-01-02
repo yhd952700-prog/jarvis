@@ -6308,6 +6308,20 @@ non_python_components:
     shipped: false
     source: https://github.com/fastrepl/anarlog
     evidence: fastrepl/anarlog MIT read 2027-01-02 (LICENSE verbatim Copyright (c) 2023-present Fastrepl, Inc. community layer; LICENSING.md path boundary - enterprise/** commercially licensed, never taken bundled or run); pin desktop_v2.0.22 official linux x86_64 deb sha256 3ee7dff655e8bfa3f5dc74b0e7e23c71ebfbf1172de13c79116e33f972591e2b in scripts/assistant_ui_anarlog_poc.py; pinned preset single exit src/common/anarlog_status.py, status entry anarlog-check only, not bundled. 2027-01-02 SBOM winner batch 30 division - proven whole in Actions POC (bundled anarlog-cli version/help/auth status/meetings capabilities, doctor empty base fail-closed, MCP initialize + tools/list), note_value.judged_meeting_capture stays sole meeting-capture judgement authority, queue class 2, real capture/transcription NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: astryx
+    version: 0.7.37
+    license: MIT
+    category: design-system
+    shipped: false
+    source: https://github.com/meta/astryx
+    evidence: meta/astryx MIT read 2027-01-02 (npm tarball LICENSE in @astryxdesign/cli verbatim Copyright (c) 2026 Meta Platforms, Inc.; core/theme-neutral/cli package.json MIT, lab unpublished and charts/vega canary-only never taken); pin @astryxdesign/core 0.7.37 sha512 integrity pinned in scripts/astryx_caddy_poc.py; pinned preset single exit src/common/astryx_status.py, status entry astryx-check only, not a frontend dependency, src zero astryx import, not bundled. 2027-01-02 SBOM winner batch 31 division - proven whole in Actions POC (Theme neutral dark, Button/Badge/Card rendered in jsdom, click run, CLI component list), locked workbench stays sole shipped UI authority and render_value.judged_design_system_component stays sole design-component judgement authority, queue class 2, real wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: caddy
+    version: 2.11.9
+    license: Apache-2.0
+    category: https-server
+    shipped: false
+    source: https://github.com/caddyserver/caddy
+    evidence: caddyserver/caddy Apache-2.0 read 2027-01-02 (official linux amd64 tarball LICENSE verbatim Apache License Version 2.0 January 2004; xcaddy floating plugin builds never taken); pin v2.11.9 official tarball sha256 5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb in scripts/astryx_caddy_poc.py; pinned preset single exit src/common/caddy_status.py, status entry caddy-check only, not bundled. 2027-01-02 SBOM winner batch 31 division - proven whole in Actions POC (version, list-modules, Caddyfile adapt, validate, loopback respond + reverse_proxy, bad config fail-closed, admin off fixture), proxy_value.judged_https_site_exposure stays sole HTTPS-exposure judgement authority and shipped gateway stays sole server authority, queue class 2, real TLS/ACME/public exposure NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

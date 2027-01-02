@@ -2182,3 +2182,51 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 设计系统/服务器面分工（2027-01-02，SBOM赢家批次31，不销账）
+- 许可证先行逐家核原文：astryx MIT
+  （meta/astryx npm tarball 内 @astryxdesign/cli
+  LICENSE 逐字 Copyright (c) 2026 Meta Platforms,
+  Inc.；@astryxdesign/core/theme-neutral/cli 0.7.37
+  sha512 完整性钉版，lab 未发布、charts/vega
+  canary-only 绝不拿）、caddy Apache-2.0
+  （caddyserver/caddy 官方 linux amd64 tarball
+  LICENSE 逐字 Apache License Version 2.0 January
+  2004；v2.11.9 tarball sha256 5b8cb7fa 钉版，
+  xcaddy 浮动插件构建绝不拿）。两家皆四类队列
+  2 类。
+- 分工裁定防第二权威：astryx 整套官方真跑证明
+  （Theme neutral dark、Button/Badge/Card jsdom
+  真渲染、click run、官方 CLI component list）后
+  钉版预置单出口 astryx_status + 可点入口
+  astryx-check 状态-only，定版工作台留唯一随包
+  界面权威、render_value.judged_design_system_
+  component 留唯一设计组件判定权威，不加
+  frontend 依赖、React 19 peer 不随包升级、src
+  零 astryx import；caddy 整套官方真跑证明
+  （version、list-modules、Caddyfile adapt、
+  validate、回环 respond + reverse_proxy 至本地
+  后端、坏配置 fail-closed、admin off +
+  auto_https off 仅夹具）后单出口 caddy_status +
+  入口 caddy-check，proxy_value.judged_https_site_
+  exposure 留唯一 HTTPS 暴露判定权威、随包网关
+  留唯一服务器权威，不作第二服务器/代理权威。
+  真接线/真 TLS/ACME/公网暴露 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写设计组件/服务器
+  余面可删，本批只补两家整套真跑证明与单出口/
+  入口、SBOM 缺口（两家均未登记，excluded 组件
+  补齐）。
+- 配套同批：NOTICE/oss-registry（astryx+caddy
+  批次31 登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check，1266→1268 组件）/守卫
+  tests/test_astryx_caddy_batch31.py/四类队列
+  （astryx/caddy 留2类分工登记）/tools-verify 步
+  （npm sha512 + tarball sha256 钉版）。缓冲
+  upcoming 空，批次32 caveman+conductor 种子已补
+  （scheduler SEED，核重复：批次1-31 各面已做、
+  两家皆 2 类无登记/入口，cbor2 已登记声明、
+  cloudflare/security-audit-skill 已装 repo skill
+  跳过）。
+- 真跑：tools-verify dispatch 待终态回填。
+- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+  不销账，送 QG。

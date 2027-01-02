@@ -696,6 +696,19 @@ SEED = [
      "astryx + caddy whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch31 claimed, buffer
+    # upcoming empty: next 714 class-2 faces caveman +
+    # conductor (both class-2, no registry/status entry
+    # yet, division vs shipped authorities to prove;
+    # duplicate-checked: batches 1-31 faces done,
+    # astryx/caddy class-2 batch31 -- neither reseeded;
+    # cbor2 already registered declared and
+    # cloudflare/security-audit-skill already installed
+    # as repo skill, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 32: skills/workflow faces", 2, "heavy",
+     "caveman + conductor whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

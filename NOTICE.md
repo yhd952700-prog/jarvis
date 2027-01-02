@@ -979,6 +979,30 @@ doctor fail-closed, MCP tools/list), note_value stays
 sole meeting-capture judgement authority, queue class 2,
 not repaid QG owed.
 
+astryx (meta/astryx, MIT verbatim npm tarball LICENSE in
+@astryxdesign/cli, Copyright (c) 2026 Meta Platforms,
+Inc.; lab unpublished, charts/vega canary-only never
+taken): pinned design-system preset @astryxdesign/core
+0.7.37, status entry astryx-check only; not bundled, src
+zero import, no frontend dependency. SBOM winner batch
+31 division: proven whole in Actions POC (Theme neutral
+dark, Button/Badge/Card rendered, click run, CLI
+component list), locked workbench stays sole shipped UI
+authority, render_value stays sole component judgement
+authority, queue class 2, not repaid QG owed.
+
+caddy (caddyserver/caddy, Apache-2.0 verbatim LICENSE in
+official linux amd64 tarball, Apache License Version 2.0
+January 2004; xcaddy floating plugin builds never
+taken): pinned HTTPS server preset v2.11.9, status entry
+caddy-check only; not bundled. SBOM winner batch 31
+division: proven whole in Actions POC (version,
+list-modules, adapt, validate, loopback respond +
+reverse_proxy, bad config fail-closed), proxy_value
+stays sole HTTPS-exposure judgement authority, shipped
+gateway stays sole server authority, queue class 2, not
+repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not
