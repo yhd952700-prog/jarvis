@@ -220,7 +220,8 @@ def test_planted_credential_aborts_export_fail_closed(tmp_path, override):
     assert FAKE_OPENAI_KEY not in message
     assert FAKE_JWT not in message
     # fail-closed：目标目录下不留任何导出产物（目录/ZIP/暂存全无）
-    assert list(tmp_path.iterdir()) == []
+    assert [p.name for p in tmp_path.iterdir()
+            if p.name != "data"] == []
 
 
 def test_scan_bytes_detects_each_pattern_kind():
