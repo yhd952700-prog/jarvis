@@ -1231,3 +1231,47 @@
 - 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
   CI△（本 workflow 绿，整仓终态另计）。不销账，
   QG 独立验收欠。
+
+## queue面（2027-01-01，SBOM赢家批次7，不销账）
+- 许可证先行裁定：pika 1.5.2 BSD-3-Clause（PyPI
+  license 字段 2027-01-01 复读，wheel LICENSE
+  2026-12-30 巡逻5 实读）AMQP 唯一权威，单出口
+  src/common/amqp_url.py；kafka-python 3.0.13
+  Apache-2.0（PyPI license_expression 复读，wheel
+  LICENSE 巡逻6 实读）Kafka 唯一权威，单出口
+  src/common/kafka_bootstrap.py。选一裁定：AMQP 与
+  Kafka 不同线协议非重复器官，pika 说不了 Kafka、
+  kafka-python 说不了 AMQP，按批次5/6 先例各协议
+  一赢家双保留，删任一即删能力；落选为同协议替代
+  客户端（aio-pika/confluent-kafka 等）不装登记。
+  RabbitMQ server MPL-2.0（文件级 copyleft）只作
+  Actions digest 钉版临时 fixture，未修改不随包
+  不分发；Apache Kafka server Apache-2.0，官方
+  镜像 digest 钉版仅 fixture。Jarvis 队列权威仍
+  LocalScheduler + SQLite outbox，不冒充生产接线。
+- 删自研 0 行（如实）：无自研 AMQP/Kafka 客户端
+  可删；amqp_url/kafka_bootstrap 判定层保留。
+- 入口：text-tools amqp-url-check +
+  kafka-bootstrap-check Hughes 点得到（只解析
+  不连接、不回显凭证）。
+- 配套同批：NOTICE/oss-registry（MPL-2.0 裁定
+  入册）/SBOM（两包 purl 在册，无新 shipped 依赖
+  不 regen，--check 绿）/守卫
+  tests/test_queue_face.py/面台账/哈希闭包
+  packaging/ci-queue-poc-requirements.txt（两包
+  零必需依赖，PyPI 文件 digest 全哈希）。
+- 真跑：queue-verify run 53220892568 success
+  （SHA 5ebd222df；首轮 53220549197 红根因 pika
+  1.5.2 confirm 模式 basic_publish 成功返回
+  None、nack 走异常，断言改 is not False 修绿）：
+  pika confirm_delivery/exchange/queue/bind/
+  publish/get/ack/nack/删队列删交换机对
+  rabbitmq:4.1-alpine digest 钉版 fixture PASS；
+  kafka-python admin 建/列/删 topic + producer
+  acks=all + consumer poll/commit 对
+  apache/kafka:4.0.0 digest 钉版单节点 KRaft
+  fixture PASS。生产 RabbitMQ/Kafka 集群/TLS/
+  auth、真用户消息 NOT_VERIFIED。
+- 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
+  CI△（本 workflow 绿，整仓终态另计）。不销账，
+  QG 独立验收欠。
