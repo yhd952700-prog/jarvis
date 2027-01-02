@@ -21,6 +21,7 @@ Gateway-failure classification (exit-check), error shapes
 """
 from __future__ import annotations
 
+import math as _math
 import unicodedata
 from typing import Any, Dict, Optional
 
@@ -228,9 +229,13 @@ def _clean_params(value: Any, depth: int, max_depth: int,
     drop sentinel / None like the log cleaner did; subclass
     hooks never run (exact types / unbound base access).
     """
-    import math
-
-    _unsafe, _secret_key, _decoded_fold_key = _params_helpers()
+    # Exact-type dispatch first (database-b8d47f4973ec): the
+    # 201-row history skeleton is exact dict/list/str/int/float/
+    # bool/None throughout, and the isinstance chain plus a
+    # _params_helpers() call per node cost more than the
+    # judgement. Subclasses keep the original isinstance order
+    # and base-access reads below; helpers resolve only on a
+    # dict key-verdict cache miss.
     if cache is None:
         cache = {"key": {}, "str": {}}
 
@@ -241,22 +246,27 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 poison.append(True)
             return _DROP
 
-    if value is None or type(value) is bool:
+    value_type = type(value)
+    if value is None or value_type is bool:
         return value
-    if isinstance(value, int):
-        number = int.__int__(value)
-        if abs(number) > 10**18 and poison is not None:
+    if value_type is int or isinstance(value, int):
+        number = value if value_type is int else int.__int__(value)
+        if -10**18 <= number <= 10**18:
+            return number
+        if poison is not None:
             poison.append(True)
-        return number if abs(number) <= 10**18 else None
-    if isinstance(value, float):
-        number = float.__float__(value)
-        if not math.isfinite(number) and poison is not None:
+        return None
+    if value_type is float or isinstance(value, float):
+        number = value if value_type is float \
+            else float.__float__(value)
+        if not _math.isfinite(number) and poison is not None:
             poison.append(True)
         # failure-check-d: -0.0 is the one zero, never a second
         # spelling riding into records/IPC.
-        return (number + 0.0) if math.isfinite(number) else None
-    if isinstance(value, str):
-        text = str.__getitem__(value, slice(None))
+        return (number + 0.0) if _math.isfinite(number) else None
+    if value_type is str or isinstance(value, str):
+        text = value if value_type is str else \
+            str.__getitem__(value, slice(None))
         if budget is not None:
             budget[1] -= len(text)
             if budget[1] < 0:
@@ -281,7 +291,8 @@ def _clean_params(value: Any, depth: int, max_depth: int,
         if poison is not None:
             poison.append(True)
         return None
-    if isinstance(value, (list, tuple)):
+    if value_type in (list, tuple) \
+            or isinstance(value, (list, tuple)):
         if id(value) in seen:
             return None
         # Stored contents via base hooks: a list/tuple subclass
@@ -290,11 +301,11 @@ def _clean_params(value: Any, depth: int, max_depth: int,
         base = list if isinstance(value, list) else tuple
         seen.add(id(value))
         try:
-            if base.__len__(value) > max_items \
-                    and poison is not None:
+            length = base.__len__(value)
+            if length > max_items and poison is not None:
                 poison.append(True)
             out = []
-            for index in range(min(base.__len__(value), max_items)):
+            for index in range(min(length, max_items)):
                 if budget is not None and budget[0] < 0:
                     break
                 cleaned = _clean_params(
@@ -306,7 +317,7 @@ def _clean_params(value: Any, depth: int, max_depth: int,
             return out
         finally:
             seen.discard(id(value))
-    if isinstance(value, dict):
+    if value_type is dict or isinstance(value, dict):
         if id(value) in seen:
             return None
         seen.add(id(value))
@@ -319,11 +330,13 @@ def _clean_params(value: Any, depth: int, max_depth: int,
             for key, item in items[:max_items]:
                 if budget is not None and budget[0] < 0:
                     break
-                if not isinstance(key, str):
+                if type(key) is not str \
+                        and not isinstance(key, str):
                     if poison is not None:
                         poison.append(True)
                     continue
-                raw_name = str.__getitem__(key, slice(None))
+                raw_name = key if type(key) is str else \
+                    str.__getitem__(key, slice(None))
                 # _secret_key verdict depends on the value only
                 # via bool-ness / str-ness (log_value contract);
                 # cache the whole key verdict per that class.
@@ -332,6 +345,8 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 _ck = (raw_name, scan_secrets is True, _kind)
                 _verdict = cache["key"].get(_ck, False)
                 if _verdict is False:
+                    _unsafe, _secret_key, _decoded_fold_key = \
+                        _params_helpers()
                     name = _fold_fullwidth_alnum(raw_name)
                     if not name or len(name) > _MAX_PARAMS_KEY_CHARS:
                         _verdict = None
@@ -363,12 +378,12 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 # name are a second identity: later drops (strict
                 # fails closed); case-only content keys both ride.
                 prior = identities.get(identity)
-                if prior is not None and prior.casefold() \
-                        != raw_name.casefold():
+                if prior is None:
+                    identities[identity] = raw_name
+                elif prior.casefold() != raw_name.casefold():
                     if poison is not None:
                         poison.append(True)
                     continue
-                identities.setdefault(identity, raw_name)
                 cleaned = _clean_params(
                     item, depth + 1, max_depth, max_items, seen,
                     poison, scan_secrets, budget, cache)

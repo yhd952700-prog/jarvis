@@ -68,10 +68,60 @@ def _bound(value):
     return _capped(value)
 
 
-def _judge(method, params):
-    from src.dual_engine.pagination_judgement import judge
+# Deterministic-verdict memo (database-b8d47f4973ec): every
+# history read re-ran the clamp_offset TS judgement over IPC
+# (offset=0 included) and load_page ran clamp_limit+clamp_offset
+# IPCs per read; the 20-concurrent mount serialised behind
+# them (p95 1906.7/2000ms, run 53278092635). The verdict is a
+# pure function of (method, exact fact params) -- items never
+# cross IPC, paginate facts carry items_len/total only.
+# Memoise by (client identity, method, frozen params);
+# resolving the client first keeps core-unavailable
+# fail-closed (a dead/swapped client never serves a cached
+# verdict, same pattern as session_lifecycle), failures are
+# never cached, the client ref is held so its id cannot be
+# reused, and verdicts are copied in/out so a caller cannot
+# poison the cache. Bounded; clear-on-full.
+_VERDICT_CACHE: dict = {}
+_VERDICT_CACHE_MAX = 512
 
-    return judge(method, "global_legacy", params)
+
+def _freeze_params(value):
+    if value is None or type(value) in (str, int, bool):
+        return value
+    if type(value) is dict:
+        frozen = []
+        for key, item in value.items():
+            if type(key) is not str:
+                return None
+            frozen_item = _freeze_params(item)
+            if frozen_item is None and item is not None:
+                return None
+            frozen.append((key, frozen_item))
+        return tuple(sorted(frozen))
+    return None
+
+
+def _judge(method, params):
+    from src.dual_engine.pagination_judgement import (
+        default_client, judge)
+
+    client = default_client()
+    frozen = _freeze_params(params)
+    cache_key = None
+    if frozen is not None and type(method) is str:
+        cache_key = (id(client), method, frozen)
+        entry = _VERDICT_CACHE.get(cache_key)
+        if entry is not None:
+            return dict(entry[1])
+    verdict = judge(method, "global_legacy", params)
+    if cache_key is not None and type(verdict) is dict and all(
+            item is None or type(item) in (str, int, bool)
+            for item in verdict.values()):
+        if len(_VERDICT_CACHE) >= _VERDICT_CACHE_MAX:
+            _VERDICT_CACHE.clear()
+        _VERDICT_CACHE[cache_key] = (client, dict(verdict))
+    return verdict
 
 
 def _int_verdict(verdict, key, lo=None, hi=None):

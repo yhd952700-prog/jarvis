@@ -195,3 +195,137 @@ def test_judged_transport_skips_second_params_walk():
     assert len(side.calls) == 1
     assert message_pages._supervisor_transport \
         ._jarvis_judged_transport is True
+
+
+def test_pagination_verdict_memo_and_fail_closed(monkeypatch):
+    # database-b8d47f4973ec: clamp_offset/clamp_limit IPC per
+    # history read memoised by (client identity, exact facts);
+    # a client that cannot be resolved still fails closed.
+    import src.dual_engine.pagination_judgement as contract
+    from src.common import pagination as page
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, method, space_id, params):
+            self.calls.append((method, params))
+            if method == "clamp_limit":
+                return {"limit": params["limit"]["value"]}
+            return {"offset": params["offset"]["value"]}
+
+    fake = FakeClient()
+    monkeypatch.setattr(contract, "default_client", lambda: fake)
+    assert page.clamp_offset(0) == 0
+    assert page.clamp_offset(0) == 0
+    assert page.clamp_limit(200, max_limit=2000) == 200
+    assert page.clamp_limit(200, max_limit=2000) == 200
+    assert len(fake.calls) == 2
+    # Different facts are a different verdict, never a memo hit.
+    assert page.clamp_offset(5) == 5
+    assert len(fake.calls) == 3
+    # Caller mutation cannot poison the cached verdict.
+    verdict = page._judge("clamp_offset", {
+        "offset": {"kind": "value", "value": "0"},
+        "max_offset": "1000000"})
+    verdict["offset"] = "999999"
+    assert page.clamp_offset(0) == 0
+    assert len(fake.calls) == 3
+
+    def _boom():
+        raise RuntimeError("core down")
+
+    monkeypatch.setattr(contract, "default_client", _boom)
+    assert page.clamp_limit(200, max_limit=2000) == 1
+    assert page.clamp_offset(0) == 0
+    with pytest.raises(RuntimeError):
+        page.paginate([1, 2, 3], limit=2)
+
+
+def test_protocol_validate_registered_schema_cache():
+    # Registered module-constant schemas reuse the judged copy;
+    # validation itself is unchanged and a caller-owned schema
+    # is re-judged every call (mutation cannot ride a cache).
+    from src.dual_engine.protocol import (
+        REQUEST_ENVELOPE_SCHEMA, SidecarError, method_schema,
+        validate)
+    envelope = {"protocol": 1, "id": "x" * 32,
+                "method": "message.pages", "params": {},
+                "timestamp_ms": 1, "nonce": "0" * 32,
+                "space_id": "global_legacy"}
+    validate(REQUEST_ENVELOPE_SCHEMA, envelope)
+    validate(REQUEST_ENVELOPE_SCHEMA, envelope)
+    with pytest.raises(SidecarError):
+        validate(REQUEST_ENVELOPE_SCHEMA,
+                 {**envelope, "surprise": True})
+    schema = {"type": "object",
+              "properties": {"a": {"type": "string"}},
+              "additionalProperties": False}
+    validate(schema, {"a": "x"})
+    schema["properties"]["a"] = {"type": "integer"}
+    with pytest.raises(SidecarError):
+        validate(schema, {"a": "x"})
+    # Mutating the public deepcopy never rewrites the contract.
+    copied = method_schema("message.pages")
+    copied["params"]["properties"].clear()
+    validate(method_schema("message.pages")["params"],
+             {"space_id": "global_legacy", "op": "load_message_page",
+              "payload": {}})
+
+
+def test_stored_content_fast_path_exhaustive_equivalence():
+    # Regex fast path must refuse exactly the codepoints the
+    # authoritative per-character predicate refuses, on this
+    # unicodedata version (chunked under the 100k bound; CR is
+    # normalised before cleaning, so it is excluded here and
+    # pinned separately below).
+    from src.common.chat_value import _stored_char_kept, stored_content
+    for start in range(0, 0x110000, 50000):
+        text = "".join(
+            chr(code) for code in range(
+                start, min(start + 50000, 0x110000))
+            if code != 0x0D)
+        expected = "".join(
+            char for char in text if _stored_char_kept(char))
+        assert stored_content(text) == expected
+    assert stored_content("a\r\nb\rc") == "a\nb\nc"
+    assert stored_content("clean 季度复盘\ttext\n") == \
+        "clean 季度复盘\ttext\n"
+
+
+def test_failure_params_exact_dispatch_subclass_equivalence():
+    # Exact-type fast dispatch must keep subclass semantics:
+    # base-value reads, evil hooks never run, secret/unsafe
+    # drops and strict poison unchanged.
+    from src.common.failure_value import failure_params_or_none
+
+    class EvilInt(int):
+        def __int__(self):
+            raise AssertionError("evil __int__ ran")
+
+    class EvilStr(str):
+        def __getitem__(self, key):
+            raise AssertionError("evil __getitem__ ran")
+
+    class EvilList(list):
+        def __iter__(self):
+            raise AssertionError("evil __iter__ ran")
+
+    params = {
+        "seq": EvilInt(7),
+        "role": EvilStr("user"),
+        "ratio": 1.5,
+        "neg_zero": -0.0,
+        "huge": 10**19,
+        "rows": EvilList([{"seq": 1}, {"api_key": "x", "seq": 2}]),
+        "flag_token": True,
+        "name_token": "secret-material",
+    }
+    cleaned = failure_params_or_none(params)
+    assert cleaned == {
+        "seq": 7, "role": "user", "ratio": 1.5, "neg_zero": 0.0,
+        "huge": None, "rows": [{"seq": 1}, {"seq": 2}],
+        "flag_token": True}
+    assert type(cleaned["seq"]) is int
+    assert type(cleaned["role"]) is str
+    assert failure_params_or_none(params, strict=True) is None

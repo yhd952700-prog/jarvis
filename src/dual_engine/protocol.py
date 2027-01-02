@@ -779,6 +779,48 @@ def _contract_validator():
     return _CONTRACT_VALIDATOR
 
 
+# Judged-schema cache for the module-constant contract schemas
+# (database-b8d47f4973ec): validate() re-judged the schema
+# itself (json_schema_or_none deep walk) on every IPC call --
+# params + envelope + result, three schema walks per history
+# read inside the 20-concurrent mount. Only schemas registered
+# by identity below (the METHOD_SCHEMAS params/result dicts,
+# REQUEST_ENVELOPE_SCHEMA, _ERROR_SCHEMA -- module constants
+# nobody may mutate) reuse their judged copy; any other schema
+# object is judged fresh every call, so a caller mutating its
+# own schema dict between calls can never ride a stale verdict.
+# The validator instance is still built per call.
+_REGISTERED_SCHEMAS: dict[int, dict[str, Any]] | None = None
+_JUDGED_SCHEMA_CACHE: dict[int, dict[str, Any]] = {}
+
+
+def _registered_schema(schema: Any) -> bool:
+    global _REGISTERED_SCHEMAS
+    if _REGISTERED_SCHEMAS is None:
+        registered: dict[int, dict[str, Any]] = {}
+        for entry in METHOD_SCHEMAS.values():
+            for face in ("params", "result"):
+                face_schema = entry.get(face)
+                if type(face_schema) is dict:
+                    registered[id(face_schema)] = face_schema
+        registered[id(REQUEST_ENVELOPE_SCHEMA)] = \
+            REQUEST_ENVELOPE_SCHEMA
+        registered[id(_ERROR_SCHEMA)] = _ERROR_SCHEMA
+        _REGISTERED_SCHEMAS = registered
+    return _REGISTERED_SCHEMAS.get(id(schema)) is schema
+
+
+def _judged_schema(schema: Any) -> dict[str, Any] | None:
+    if type(schema) is dict and _registered_schema(schema):
+        judged = _JUDGED_SCHEMA_CACHE.get(id(schema))
+        if judged is None:
+            judged = json_schema_or_none(schema)
+            if judged is not None:
+                _JUDGED_SCHEMA_CACHE[id(schema)] = judged
+        return judged
+    return json_schema_or_none(schema)
+
+
 def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
     """Validate ``value`` against a JSON schema (jsonschema authority).
 
@@ -792,7 +834,7 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
     if not isinstance(path, str) or len(path) > 200 \
             or "\n" in path or "\r" in path:
         path = "$"
-    judged = json_schema_or_none(schema)
+    judged = _judged_schema(schema)
     if judged is None:
         raise SidecarError(
             ErrorCode.CONTRACT_INVALID, f"{path}: invalid schema"
@@ -837,10 +879,15 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
     raise SidecarError(ErrorCode.CONTRACT_INVALID, f"{location}: {reason}")
 
 
-def method_schema(method: str) -> dict[str, Any]:
+def _method_schema_ref(method: str) -> dict[str, Any]:
+    """Registered schema dict itself (internal validate only).
+
+    Same refusals as method_schema; the returned dict is a
+    module constant and must never be mutated or handed out --
+    validate() recognises it by identity for its judged-schema
+    cache. External callers keep the deepcopy face below.
+    """
     if type(method) is str and method in FORBIDDEN_STATE_WRITE_METHODS:
-        # Explicit anti-double-write refusal, same wording as the
-        # sidecar server (B-15): never a silent unknown-method shrug.
         raise SidecarError(
             ErrorCode.METHOD_UNKNOWN,
             "state-write method is not in the dual-engine "
@@ -851,13 +898,18 @@ def method_schema(method: str) -> dict[str, Any]:
             or "\n" in method or "\r" in method:
         raise SidecarError(ErrorCode.METHOD_UNKNOWN, "unknown method")
     try:
-        # Deep copy: a caller mutating the returned schema must not
-        # rewrite the contract for every later request.
-        return copy.deepcopy(METHOD_SCHEMAS[method])
+        return METHOD_SCHEMAS[method]
     except KeyError:
         raise SidecarError(
             ErrorCode.METHOD_UNKNOWN, "unknown method"
         ) from None
+
+
+def method_schema(method: str) -> dict[str, Any]:
+    # Deep copy: a caller mutating the returned schema must not
+    # rewrite the contract for every later request. Refusals
+    # (forbidden state-write / unknown) live in _method_schema_ref.
+    return copy.deepcopy(_method_schema_ref(method))
 
 
 # --------------------------------------------------------------------------
@@ -929,7 +981,7 @@ def build_request(
     space_id: str | None = None,
 ) -> SignedRequest:
     """Build and sign one RPC request, validating params first."""
-    schema = method_schema(method)
+    schema = _method_schema_ref(method)
     if params is not None and type(params) is not dict:
         raise SidecarError(
             ErrorCode.CONTRACT_INVALID, "invalid request params")
@@ -1046,7 +1098,7 @@ def parse_response(
         )
     if envelope["ok"] is True and "result" in envelope:
         result = envelope["result"]
-        validate(method_schema(method)["result"], result, "$.result")
+        validate(_method_schema_ref(method)["result"], result, "$.result")
         return result
     if envelope["ok"] is False and "error" in envelope:
         validate(_ERROR_SCHEMA, envelope["error"], "$.error")

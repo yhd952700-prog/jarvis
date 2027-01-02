@@ -29,6 +29,8 @@ TRIGGER_PATHS = (
     "tests/test_session_scale_baseline_workflow_guard.py",
     "src/common/failure_value.py",
     "src/common/chat_value.py",
+    "src/common/pagination.py",
+    "src/dual_engine/protocol.py",
     "src/integrations/hermes/session_lifecycle.py",
     "tests/test_session_mount_p95_hardening_guard.py",
     "src/common/session_value.py",
