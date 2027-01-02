@@ -473,6 +473,21 @@ SEED = [
      "margin pass; cross-version pinned + whole-CI owed honest",
      "Audit doc + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 mount third QG pass (run
+    # 53298313188 mount p95 1266.7ms, slow_count=0): steady
+    # p95 all <1300ms; cold list_warmup 2291.2ms disclosed.
+    ("database", "Database terminal audit refresh after mount third",
+     1, "light",
+     "Refresh NOT_VERIFIED terminal audit after mount third "
+     "margin pass; cross-version pinned + whole-CI owed honest",
+     "Audit doc + guard, QG pass",
+     "replenish"),
+    ("database", "Session cold warmup margin investigation",
+     2, "heavy",
+     "Cold list_warmup 2291.2ms run 53298313188 disclosed; "
+     "root-cause cold path, no gate lowering, no rerun-as-fix",
+     "Actions success + warmup evidence, guard same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
