@@ -400,6 +400,23 @@ SEED = [
      "Actions success + mount p95 evidence with margin, guard "
      "same batch, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database mount residual QG pass
+    # (run 53280147207 mount p95 920.7ms): thinnest rows now
+    # single-char search degrade + terminal audit refresh.
+    ("database", "Session search single-char degrade p95 margin",
+     1, "heavy",
+     "Single-char search p95 836.3ms run 53280147207; root-cause "
+     "degrade path per-request work, harden margin, no gate "
+     "lowering, no rerun-as-fix",
+     "Actions success + search p95 evidence with margin, guard "
+     "same batch, QG pass",
+     "replenish"),
+    ("database", "Database NOT_VERIFIED terminal re-audit refresh",
+     2, "light",
+     "Refresh terminal audit after operator batches/PG/session "
+     "scale faces; cross-version pinned + whole-CI owed honest",
+     "Audit doc + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
