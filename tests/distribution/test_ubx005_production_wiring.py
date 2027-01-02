@@ -193,6 +193,7 @@ def test_two_processes_cannot_both_execute(tmp_path):
     lease_dir = tmp_path / "leases"
     lease_dir.mkdir()
     ready = tmp_path / "ready"
+    release = tmp_path / "release"
     denied_parent = tmp_path / "denied_parent"
     ok_parent = tmp_path / "ok_parent"
 
@@ -214,7 +215,14 @@ def test_two_processes_cannot_both_execute(tmp_path):
                     "repo_root": REPO_ROOT,
                     "env": env,
                     "ready": str(ready),
-                    "hold_for": 40.0,
+                    "release": str(release),
+                    # Hold until released (cap only): a fixed 40s hold
+                    # raced the 40s ready-wait and floored every pass
+                    # at ~40s; TTL must outlive ready-wait + try-startup
+                    # under shard load or the cap check sees an expired
+                    # lease and the second process legitimately wins.
+                    "hold_for": 300.0,
+                    "ttl_sec": 600.0,
                 }
             ),
         ],
@@ -222,40 +230,61 @@ def test_two_processes_cannot_both_execute(tmp_path):
         stderr=subprocess.PIPE,
     )
 
-    # 等待子进程真正持有租约。
-    for _ in range(400):
-        if ready.exists():
-            break
-        time.sleep(0.1)
-    assert ready.exists(), "child never acquired the lease (deadlock in worker?)"
+    try:
+        # 等待子进程真正持有租约。
+        # CI 53244287742 shard11: 40s was too short for child startup
+        # under shard load (collection alone took 4.5min, a neighbour
+        # test 179s); wait 120s, fail fast if the child exits, and
+        # surface its stderr instead of a bare deadlock guess. The
+        # old loop also never read the PIPEs, so a crashed child was
+        # indistinguishable from a slow one for the full 40s.
+        for _ in range(1200):
+            if ready.exists() or child.poll() is not None:
+                break
+            time.sleep(0.1)
+        if not ready.exists():
+            child.kill()
+            _out, _err = child.communicate(timeout=10)
+            raise AssertionError(
+                "child never acquired the lease; stderr tail: "
+                + _err.decode(errors="replace")[-2000:])
 
-    # 父进程（另一个独立进程）尝试获取 -> 必须被 N+1 上限拒绝。
-    parent = subprocess.run(
-        [
-            VENV_PY,
-            WORKER,
-            json.dumps(
-                {
-                    "mode": "try",
-                    "dir": str(lease_dir),
-                    "repo_root": REPO_ROOT,
-                    "env": env,
-                    "ok": str(ok_parent),
-                    "denied": str(denied_parent),
-                }
-            ),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+        # 父进程（另一个独立进程）尝试获取 -> 必须被 N+1 上限拒绝。
+        parent = subprocess.run(
+            [
+                VENV_PY,
+                WORKER,
+                json.dumps(
+                    {
+                        "mode": "try",
+                        "dir": str(lease_dir),
+                        "repo_root": REPO_ROOT,
+                        "env": env,
+                        "ok": str(ok_parent),
+                        "denied": str(denied_parent),
+                        "ttl_sec": 600.0,
+                    }
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
 
-    assert denied_parent.exists(), (
-        f"parent was NOT denied (cap=1 failed): ok={ok_parent.exists()} "
-        f"stdout={parent.stdout!r} stderr={parent.stderr!r}"
-    )
-    assert not ok_parent.exists()
-    child.wait(timeout=50)
+        assert denied_parent.exists(), (
+            f"parent was NOT denied (cap=1 failed): ok={ok_parent.exists()} "
+            f"stdout={parent.stdout!r} stderr={parent.stderr!r}"
+        )
+        assert not ok_parent.exists()
+    finally:
+        # Never leak the holder: release it on pass and on failure.
+        release.write_text("release")
+        if child.poll() is None:
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=10)
 
 
 # =============================================================================
