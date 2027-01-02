@@ -1,5 +1,31 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-0a3dbce81c6f) at
+recovery-branch HEAD `4f1571e35` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the previous refresh: tantivy cold-build
+(database-be18809b773f) closed VERIFIED QG-passed, code
+`18bbbb826`, terminal backfill `75e617032`, session-scale run
+`53317326507` success @`18bbbb826` re-verified via gh at this
+refresh (SESSION_SCALE_EVIDENCE line read from the run log:
+tantivy_build_ms 144619.1, was 251122 run `53314108802`,
+-42%, chat_step 291.3ms, list_warmup 419.9ms, mount_warmup
+896.3ms, mount concurrency p95 672.2ms, slow_count=0,
+check_fail_count=0, rows=500000). Honest residual:
+144619.1ms is still the largest disclosed cold cost (one
+identity judgement per doc remains); no gate lowered, no
+cost hidden, production first search no longer pays it when
+background warmup completes first. Cross-version stays
+PINNED NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`,
+3 legacy tags, none is a 0.1.0 archive, GitHub Releases 0,
+workflow NOT-covered pin present); whole-CI terminal still
+OWED-BY-CI-WATCH (item 3, latest ci.yml queued `53317482584`
+@`f0b954942`, prior runs incl. `53314051193` cancelled,
+latest non-cancelled terminal failure `53218272052`, 70-run
+lookback zero success). No new NOT_VERIFIED debt was opened
+by the tantivy cold-build work. Seven-debt repayment is not
+claimed.
+
 Tantivy cold-build terminal backfill 2027-01-02 PST
 (database-be18809b773f, awaiting QG): session-scale run
 `53317326507` success @`18bbbb826`, tantivy_build_ms
@@ -306,6 +332,13 @@ GitHub Releases 0 (`gh release list` empty),
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-5e6d062809e6): still 0/4 —
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
+  backup-restore-e2e workflow still carries the NOT-covered
+  NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
+  present but unwired. Disposition renewed again: PINNED
+  NOT_VERIFIED, unlock conditions unchanged, no archive invented.
+- Re-verified 2027-01-02 (database-0a3dbce81c6f): still 0/4 —
   no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
 GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
@@ -624,6 +657,29 @@ Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
   rerun-as-fix. Runner variance is narrowed, never
   declared impossible; no capacity guarantee. Seven-debt
   repayment is not claimed.
+- Tantivy cold-build (database-be18809b773f): per-doc
+  identity judgement ran twice on the identical
+  doc_id==group_id seq string, and background warmup built
+  only FTS5 so the cold rebuild landed synchronously on
+  first search under the store lock; dedup of the identical
+  judgement (identical verdicts, secret-shaped ids still
+  refused), single-flight ensure off the store lock, and
+  bounded daemon tantivy warmup landed at `18bbbb826`
+  (persistence reuse + incremental watermark unchanged,
+  gate unchanged). Run `53317326507` success @`18bbbb826`
+  (re-verified via gh at refresh database-0a3dbce81c6f,
+  SESSION_SCALE_EVIDENCE line read from the run log):
+  tantivy_build_ms 144619.1 (was 251122 run `53314108802`,
+  -42%), chat_step 291.3ms, list_warmup 419.9ms,
+  mount_warmup 896.3ms, mount concurrency p95 672.2ms,
+  slow_count=0, check_fail_count=0, rows=500000. Closed
+  VERIFIED QG-passed; terminal backfill `75e617032`.
+  Honest residual: 144619.1ms is still the largest
+  disclosed cold cost, disclosed in full by the
+  session-scale prebuild; no cost hidden, no rerun-as-fix.
+  Runner variance is narrowed, never declared impossible;
+  no capacity guarantee. Seven-debt repayment is not
+  claimed.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
@@ -673,6 +729,12 @@ failure, zero success). Refreshed again 2027-01-02
 `53312100249`, now cancelled) cancelled by successor pushes,
 latest completed non-cancelled terminal still failure
 `53218272052` @`59d14c24f` (80-run lookback, next five also
+failure, zero success). Refreshed again 2027-01-02
+(database-0a3dbce81c6f): latest ci.yml run `53317482584`
+@`f0b954942` queued, the runs before it (incl.
+`53314051193`, now cancelled) cancelled by successor pushes,
+latest completed non-cancelled terminal still failure
+`53218272052` @`59d14c24f` (70-run lookback, next five also
 failure, zero success). No completed
 ci.yml success exists for any recent HEAD, so the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
@@ -735,11 +797,11 @@ above truly run the same code. It does not upgrade item 3.
 ## Remaining after this audit
 
 Exactly two live NOT_VERIFIED debts, each with owner + unlock
-(re-confirmed at 2027-01-02 refresh database-5e6d062809e6):
+(re-confirmed at 2027-01-02 refresh database-0a3dbce81c6f):
 cross-version archive face (item 1, 0/4, needs a real 0.1.0
 archive nobody has) and whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions,
-latest ci.yml queued `53314051193`, latest non-cancelled
+latest ci.yml queued `53317482584`, latest non-cancelled
 terminal failure `53218272052`). Session mount/list/search p95
 faces item 2b VERIFIED incl. runs `53281649418`, `53287164377`,
 `53290491133`, `53294935773` (deep p95 239.5ms),
@@ -753,7 +815,11 @@ double-low, slow_count=0),
 higher than prior 1167.4ms on a uniformly slower runner,
 chat_step 449.4ms, list_warmup 689.1ms, slow_count=0);
 `53317326507` (tantivy_build_ms 144619.1, was 251122,
-mount_warmup 896.3ms, slow_count=0, awaiting QG);
+mount_warmup 896.3ms, chat_step 291.3ms, list_warmup
+419.9ms, slow_count=0, QG-passed);
+database-be18809b773f tantivy cold-build now closed VERIFIED
+(QG-passed, run `53317326507`, residual 144619.1ms still
+largest disclosed cold cost);
 database-3ad5ed52bcf7 pending work is now closed VERIFIED
 (session mount warmup cold margin, QG-passed);
 database-8f41da3e0bf1 pending work is now closed VERIFIED

@@ -22,7 +22,10 @@ QG rework of the 4d1ef93b0 refresh corrected the cross-version
 tag evidence throughout: 3 legacy tags, none is a 0.1.0
 archive (workbench-visual-baseline-20261219, v0.4.6-recovered,
 pre-zeroaccount-retire-20261217, all 2026-12-31), cross-version
-still PINNED NOT_VERIFIED 0/4; this guard pins all refreshes'
+still PINNED NOT_VERIFIED 0/4; database-0a3dbce81c6f refreshed
+it after the tantivy cold-build QG pass (run 53317326507,
+tantivy_build_ms 144619.1 was 251122, residual still largest
+disclosed cold cost); this guard pins all refreshes'
 markers and forbids the old false tag-count wording.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
@@ -119,6 +122,16 @@ REQUIRED = (
     ("53317326507", "144619.1"),
     ("53317326507", "slow_count=0"),
     ("251122", "tantivy_build_ms"),
+    # 2027-01-02 terminal refresh (database-0a3dbce81c6f)
+    ("database-0a3dbce81c6f", "Terminal audit refresh"),
+    ("53317326507", "144619.1"),
+    ("53317326507", "291.3"),
+    ("53317326507", "419.9"),
+    ("53317326507", "896.3"),
+    ("144619.1", "largest disclosed cold cost"),
+    ("53317482584", "queued"),
+    ("database-be18809b773f tantivy cold-build now closed VERIFIED",
+     "QG-passed"),
 )
 
 
@@ -208,6 +221,19 @@ def test_refresh_no_fake_green():
     assert "53314108802" in text and "1369.8" in text
     assert "449.4" in text and "689.1" in text and "1167.4" in text
     assert "53314051193" in text and "53218272052" in text
+    assert "Exactly two live NOT_VERIFIED debts" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+    # database-0a3dbce81c6f: tantivy cold-build verified face
+    # must not upgrade the two live debts; the 144619.1ms
+    # residual stays disclosed as the largest cold cost,
+    # whole-CI latest run stays queued/owed, cross-version
+    # stays pinned 0/4.
+    assert "database-be18809b773f tantivy cold-build now closed VERIFIED" in text
+    assert "53317326507" in text and "144619.1" in text
+    assert "291.3" in text and "419.9" in text and "896.3" in text
+    assert "largest disclosed cold cost" in text
+    assert "53317482584" in text and "53218272052" in text
     assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
