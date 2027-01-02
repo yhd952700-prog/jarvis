@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "src/common/atomic_value.py": (2, 2, 0, 0),
-    "src/common/auth_value.py": (2, 2, 0, 12),
+    "src/common/auth_value.py": (2, 2, 0, 13),
     "src/common/automation_value.py": (2, 2, 0, 0),
     "src/common/boot_value.py": (2, 2, 0, 0),
 }

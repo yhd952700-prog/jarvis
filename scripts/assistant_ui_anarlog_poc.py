@@ -242,7 +242,6 @@ def anarlog_part(tmp: Path) -> int:
         named, key=lambda p: ("cli" not in p.name.lower(),
                               p.stat().st_size))
     cli = None
-    ver = None
     for cand in ordered:
         cand.chmod(0o755)
         probe = run([str(cand), "--version"], env=env,
