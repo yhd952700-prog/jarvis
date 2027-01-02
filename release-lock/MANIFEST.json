@@ -100,14 +100,14 @@
     },
     {
       "mode": "exact",
-      "sha256": "1642680215535c5d3fe609d04ea4accb3e390e5362dedff28355d16fb0a5e1f5",
+      "sha256": "f25cb64f3f43bfb997dce553bea209460ac84ad4388cbade178b0ae00c33a8f8",
       "size": 46978,
       "source": "scripts/check_docs_commands.py",
       "target": "scripts/check_docs_commands.py"
     },
     {
       "mode": "exact",
-      "sha256": "3b72fc687b586fe12b2e1113cde08daa4edac2e52a12bd564483205e8c55f780",
+      "sha256": "741c651080782f478be7b3326ddb783271d75c2fcbaa05bdef440a7dc9a86574",
       "size": 48797,
       "source": "scripts/lint_audit_claims.py",
       "target": "scripts/lint_audit_claims.py"
@@ -298,7 +298,7 @@
   "git_author": "King Ye",
   "reason": "database-ce278eaeecfd batch3 fix2: sync exact lock copy local_attack_surface_e2e (win32 DACL readback, orphan-sweep needle), restamp seq10",
   "schema": "liuhao.release-lock/1",
-  "seq": 11,
+  "seq": 12,
   "source_commit": "482fbd7e269c298b1b64004ede5f84bef82e8ee5",
   "stamped_at": "2027-01-02T08:07:15+00:00"
 }
