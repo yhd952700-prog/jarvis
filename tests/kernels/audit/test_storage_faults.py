@@ -348,9 +348,15 @@ def test_fence_connection_follows_recovery(tmp_path, monkeypatch):
     old_conn = store._conn
 
     class _Lease:
-        def __init__(self, conn, heartbeat_timeout=60.0):
+        # Mirror SqliteExecutorLease.__init__ exactly, including ``lock``:
+        # _follow_fence_connection re-creates the lease with the audit
+        # store's append lock so the fence keeps serializing on the same
+        # lock as audit writers across the rebind (run 53225934012 shard 3
+        # went red when this double lagged that signature change).
+        def __init__(self, conn, heartbeat_timeout=60.0, lock=None):
             self._conn = conn
             self._heartbeat_timeout = heartbeat_timeout
+            self._lock = lock
 
     fence_mod = _types.ModuleType("src.kernels.execution.fence")
     fence_mod.SqliteExecutorLease = _Lease
@@ -366,6 +372,9 @@ def test_fence_connection_follows_recovery(tmp_path, monkeypatch):
         store2.check_storage_health()
     assert fence_mod._DEFAULT_FENCE.lease._conn is store2._conn
     assert fence_mod._DEFAULT_FENCE.lease._conn is not old_conn
+    # The re-created lease must share the store's append lock, not fall
+    # back to a private one that races audit writers on the new handle.
+    assert fence_mod._DEFAULT_FENCE.lease._lock is store2._lock
 
 
 def test_closed_connection_self_heals(tmp_path):

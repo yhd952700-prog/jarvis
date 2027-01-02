@@ -1,8 +1,10 @@
 """日历导入幂等：同一 UID 重复导入/CalDAV 重同步不得复制日程。"""
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
+import src.calendar_ledger.calendar_store as calendar_store
 from src.calendar_ledger.calendar_store import CalendarEvent, CalendarStore
 
 
@@ -70,3 +72,28 @@ def test_import_ics_twice_idempotent_and_all_day_end(cal):
     rows = cal.list(account_ids={"alice"})
     assert len(rows) == 1
     assert rows[0].end == datetime(2026, 12, 28, tzinfo=timezone.utc)
+
+
+def test_import_id_drawn_as_iban_shape_still_lists(cal, monkeypatch):
+    # CI 53225934012 shard31: uuid4().hex[:16] 偶然拼出 mod-97
+    # 有效的 IBAN 形状（dd72...）时，PII 判定拒读该 id，导入
+    # 计数 1、重导入仍 1，list 却空。生成端须重抽到判定干净
+    # 的 id，校验器不放松。只换 calendar_store 自己的 uuid
+    # 引用，不动全局 uuid（后台 sidecar 也在用 uuid4）。
+    pytest.importorskip("icalendar")
+    draws = iter(["dd7218d1f0a84983" + "0" * 16,
+                  "0123456789abcdef" + "0" * 16])
+    monkeypatch.setattr(
+        calendar_store, "uuid",
+        SimpleNamespace(uuid4=lambda: SimpleNamespace(hex=next(draws))))
+    ics = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//t//EN\r\n"
+        "BEGIN:VEVENT\r\nUID:evt-1\r\nSUMMARY:全天活动\r\n"
+        "DTSTART;VALUE=DATE:20261227\r\nDTEND;VALUE=DATE:20261228\r\n"
+        "END:VEVENT\r\nEND:VCALENDAR\r\n"
+    ).encode()
+    assert cal.import_ics(ics, account_id="alice") == 1
+    assert cal.import_ics(ics, account_id="alice") == 1
+    rows = cal.list(account_ids={"alice"})
+    assert len(rows) == 1
+    assert rows[0].id == "0123456789abcdef"

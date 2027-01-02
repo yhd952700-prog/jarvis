@@ -125,6 +125,27 @@ def _store_path() -> Path:
     )
 
 
+def _new_event_id() -> str:
+    """生成能通过读回判定的日程 id。
+
+    CI 53225934012 shard31: a random ``uuid4().hex[:16]`` can
+    spell a mod-97-valid IBAN shape (two hex letters + two
+    digits + 12 hex chars, ~0.06% of draws); the PII judgement
+    inside ``event_id_or_none`` then refuses it, so the row
+    inserted fine (import counted 1 twice, upsert found it by
+    UID) yet ``_from_row`` read it absent and ``list`` came
+    back empty. Not shard pollution -- the draw is the flake.
+    Regenerate until the id judges clean; the PII validator
+    itself is not weakened. Bounded so a broken uuid source
+    fails loud instead of looping or storing an invisible row.
+    """
+    for _ in range(100):
+        candidate = uuid.uuid4().hex[:16]
+        if event_id_or_none(candidate) is not None:
+            return candidate
+    raise RuntimeError("日程 id 生成失败。")
+
+
 class CalendarStore(SqlitePathConnectMixin):
     """日程的本机存储：一个 SQLite 文件，无云端。"""
 
@@ -259,7 +280,7 @@ class CalendarStore(SqlitePathConnectMixin):
         # row (list/get/delete all read it absent); add
         # generates the id like upsert/import already did.
         if not event.id:
-            event.id = uuid.uuid4().hex[:16]
+            event.id = _new_event_id()
         with self._connect() as conn:
             self._insert(conn, event)
         return event
@@ -285,12 +306,12 @@ class CalendarStore(SqlitePathConnectMixin):
         if verdict.get("action") == "insert_new":
             event.uid = uuid.uuid4().hex
             if not event.id or event.id == "ignored-on-upsert":
-                event.id = uuid.uuid4().hex[:16]
+                event.id = _new_event_id()
             return self.add(event)
         event.uid = uid
         with self._connect() as conn:
             if verdict.get("action") == "insert":
-                event.id = uuid.uuid4().hex[:16]
+                event.id = _new_event_id()
                 self._insert(conn, event)
                 return event
             keep = rows[0]["id"]
@@ -316,7 +337,7 @@ class CalendarStore(SqlitePathConnectMixin):
                source: str = "local", uid: str = "",
                account_id: str = "") -> CalendarEvent:
         return self.add(CalendarEvent(
-            id=uuid.uuid4().hex[:16], title=title, start=start, end=end,
+            id=_new_event_id(), title=title, start=start, end=end,
             location=location, description=description, source=source,
             uid=uuid.uuid4().hex if type(uid) is str and not uid else uid,
             account_id=account_id,

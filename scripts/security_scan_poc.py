@@ -51,7 +51,8 @@ def check(cond, label):
 def fetch_gitleaks(tmp: Path) -> Path:
     tarball = tmp / "gitleaks.tar.gz"
     urllib.request.urlretrieve(GITLEAKS_URL, tarball)
-    digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
+    with tarball.open("rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
     check(digest == GITLEAKS_SHA256, "gitleaks tarball sha256 pin")
     with tarfile.open(tarball) as tf:
         tf.extract("gitleaks", tmp)
