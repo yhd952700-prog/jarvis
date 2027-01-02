@@ -110,6 +110,30 @@ for (const [key, value] of Object.entries({
   Object.defineProperty(globalThis, key,
     { value, configurable: true, writable: true });
 }
+// jsdom has no canvas 2d without @napi-rs/canvas; the
+// official bundle probes canvas filter support at import
+// (run 53297372893). Provide a deterministic 2d stub --
+// element/serialize/svg logic under test is excalidraw's
+// own, only rasterisation is stubbed.
+const ctxStub = new Proxy({
+  canvas: null, filter: 'none', font: '', fillStyle: '',
+  strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+  measureText: (s) => ({ width: String(s).length * 8,
+    actualBoundingBoxAscent: 8,
+    actualBoundingBoxDescent: 2 }),
+  createLinearGradient: () => ({ addColorStop() {} }),
+  createPattern: () => null,
+  getImageData: (x, y, w, h) => ({ data:
+    new Uint8ClampedArray(w * h * 4), width: w,
+    height: h }),
+  getLineDash: () => [],
+}, { get: (o, k) => (k in o ? o[k] : () => {}),
+     set: (o, k, v) => { o[k] = v; return true; } });
+dom.window.HTMLCanvasElement.prototype.getContext =
+  function () { ctxStub.canvas = this; return ctxStub; };
+dom.window.HTMLCanvasElement.prototype.toDataURL =
+  () => 'data:image/png;base64,';
+globalThis.Path2D = class { addPath() {} };
 const assert = (cond, msg) => {
   if (!cond) throw new Error('ASSERT ' + msg);
 };
