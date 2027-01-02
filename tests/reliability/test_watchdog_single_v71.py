@@ -156,8 +156,18 @@ def test_thread_start_failure_clears_handle(monkeypatch):
 
 
 def test_tray_hung_stop_start_single():
+    from src.common import thread_stop
     from src.desktop.tray_state import TrayStatePoller
 
+    # shard23 (CI 53321752707): a leaked running poller from an
+    # earlier test owns the per-class singleton, so start() below is
+    # silently refused and the failure reads as a bare _wait timeout.
+    # Name the leak instead.
+    state = thread_stop._REGISTRY.get(TrayStatePoller)
+    assert state is None or not thread_stop.judged_alive(
+        state.get("thread")), (
+        "TrayStatePoller singleton already owned by a leaked poller "
+        f"from an earlier test: {state}")
     peak = _Peak()
     peak.gate.clear()
     poller = TrayStatePoller(
@@ -165,7 +175,8 @@ def test_tray_hung_stop_start_single():
         on_snapshot=lambda snap: None, interval=0.5)
     poller.poll_once = lambda: peak.run() or {}
     poller.start()
-    assert _wait(lambda: peak.calls == 1)
+    assert _wait(lambda: peak.calls == 1), (
+        f"tray poller never entered first poll; calls={peak.calls}")
     poller.stop()  # hung poll, join bound 2s in mixin (1+1)
     poller.start()  # pending, no second poller
     time.sleep(0.2)

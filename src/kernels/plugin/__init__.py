@@ -1262,6 +1262,15 @@ _auto_start_generation = 0
 # 别人的数据目录（CI shard3 实测：endpoint 用例关停后线程在
 # snapshot 用例内重建 identity，干净状态断言被打红；S3-5 同类）。
 _auto_start_thread: Optional[threading.Thread] = None
+# 待重调度（shard23，CI 53317482584）：上一代线程 stop join 超时
+# 后仍在当前插件内、status=stopped 时的新调度请求。旧实现直接
+# 拒绝——同进程重启（新 lifespan）里再没有「下一次调用」，插件
+# 自启整轮丢失；测试里则表现为新线程从未起、started 永不置位。
+# 与 watchdog v71 pending 同口径：受理为 pending（status=pending
+# + deferred 如实暴露），等上一代真退出才起新线程，绝不并发
+# 激活同一插件；stop / disabled 新决策取消 pending。
+# 形如 (generation, reg, gate, yield_seconds)。
+_auto_start_pending: Optional[tuple] = None
 
 
 def _next_auto_start_generation() -> int:
@@ -1285,8 +1294,11 @@ def stop_plugin_auto_start(timeout: float = 5.0) -> bool:
     激活卡死超过 ``timeout`` 时如实返回 False 并记日志，关停不
     被拖死（与 metrics/checkpointer 关停同口径）。
     """
+    global _auto_start_pending
     _next_auto_start_generation()
     with _auto_start_lock:
+        # 关停取消待重调度：上一代真退出后不得再起新一轮。
+        _auto_start_pending = None
         if _auto_start_state["status"] in ("pending", "running"):
             _auto_start_state.update(
                 status="stopped", deferred=False,
@@ -1403,6 +1415,10 @@ def _activate_disk_plugins(
     同步直调（gate/yield 皆默认）语义不变。
     """
     if generation is None:
+        # 同步直调是新调度决策，取消待重调度防陈旧 pending 复活。
+        global _auto_start_pending
+        with _auto_start_lock:
+            _auto_start_pending = None
         generation = _next_auto_start_generation()
     _log = logging.getLogger(__name__)
     if gate is not None:
@@ -1505,6 +1521,28 @@ def _activate_disk_plugins(
         _auto_start_state["failed"])
 
 
+def _run_pending_auto_start(previous, generation: int) -> None:
+    """等上一代真退出后执行待重调度（见 ``_auto_start_pending``）。
+
+    代次已被 stop / disabled / 更新的 pending 取代时直接放弃；
+    执行前先把 status 落回 stopped，让正常调度路径重新判定
+    （期间若已有更新的调度抢先，本轮调度见 pending/running
+    自动让位，不双跑）。
+    """
+    global _auto_start_pending
+    previous.join()
+    with _auto_start_lock:
+        pending = _auto_start_pending
+        if (pending is None or pending[0] != generation
+                or generation != _auto_start_generation):
+            return
+        _, reg, gate, yield_seconds = pending
+        _auto_start_pending = None
+        _auto_start_state.update(status="stopped", deferred=False)
+    _schedule_plugin_auto_start(
+        reg, gate=gate, yield_seconds=yield_seconds)
+
+
 def _schedule_plugin_auto_start(
     reg: "PluginRegistry",
     *,
@@ -1517,7 +1555,9 @@ def _schedule_plugin_auto_start(
     之前 /v1/startup 也如实显示「已调度、延后中、未激活」，而不是
     idle 假装没这回事或 activated 假报。代次与 pending 同锁递增：
     并发的 disabled 决策不会被本线程随后覆盖（或反之）。
-    返回是否新调度了线程。
+    返回是否受理了调度：上一代 stop 后仍未真退出时受理为
+    pending（真退出才起新线程），同样返回 True——拒绝会让
+    同进程重启整轮丢失自启（CI shard23 实测）。
     """
     try:
         total = sum(
@@ -1527,7 +1567,7 @@ def _schedule_plugin_auto_start(
         )
     except Exception:  # noqa: BLE001 - 计数失败不挡调度，线程内重算
         total = 0
-    global _auto_start_generation, _auto_start_thread
+    global _auto_start_generation, _auto_start_thread, _auto_start_pending
     joined_finishing_thread = False
     while True:
         with _auto_start_lock:
@@ -1538,6 +1578,13 @@ def _schedule_plugin_auto_start(
                 and previous is not threading.current_thread()
                 and previous.is_alive())
             if status in ("pending", "running"):
+                if status == "pending" and _auto_start_pending is not None:
+                    # 已有待重调度：最新请求取代参数，代次不变，
+                    # waiter 仍只执行一轮。
+                    _auto_start_pending = (
+                        _auto_start_pending[0], reg, gate, yield_seconds)
+                    _auto_start_state.update(total=total, deferred=True)
+                    return True
                 return False
             if previous_alive and status not in ("done", "failed"):
                 # A stopped-but-hung activation thread still owns its
@@ -1545,12 +1592,43 @@ def _schedule_plugin_auto_start(
                 # join. Scheduling a second thread re-activated the
                 # same plugins concurrently (probe: entered twice), and
                 # repeated stop/schedule cycles accumulated hung
-                # threads. Refuse until it truly exits; a later call
-                # schedules then.
-                logging.getLogger(__name__).warning(
-                    "plugin auto-start not rescheduled: previous thread "
-                    "still alive after stop (status=%s)", status)
-                return False
+                # threads. But refusing loses the restart entirely:
+                # within one lifespan there is no later call
+                # (CI 53317482584 shard23). Accept as pending instead
+                # (watchdog v71 shape): a waiter joins the previous
+                # thread and only then spawns the new generation.
+                _auto_start_generation += 1
+                generation = _auto_start_generation
+                _auto_start_pending = (generation, reg, gate, yield_seconds)
+                _auto_start_state.update(
+                    status="pending", total=total, activated=0, failed=0,
+                    failures=[], started_at=None, finished_at=None,
+                    deferred=True)
+                waiter = threading.Thread(
+                    target=_run_pending_auto_start,
+                    args=(previous, generation),
+                    name="plugin-auto-start-pending", daemon=True,
+                )
+                try:
+                    waiter.start()
+                except Exception as exc:  # noqa: BLE001 - visible failure
+                    _auto_start_pending = None
+                    _auto_start_state.update(
+                        status="failed", deferred=False,
+                        failures=[{
+                            "plugin_id": None,
+                            "error": f"插件自启待重调度线程启动失败：{exc}",
+                        }],
+                        finished_at=datetime.now(UTC).isoformat())
+                    logging.getLogger(__name__).warning(
+                        "plugin auto-start pending waiter failed to "
+                        "start: %s", exc)
+                    return False
+                logging.getLogger(__name__).info(
+                    "plugin auto-start reschedule pending: previous "
+                    "thread still alive after stop (status=%s); new "
+                    "generation starts when it truly exits", status)
+                return True
             if not previous_alive:
                 _auto_start_generation += 1
                 generation = _auto_start_generation
@@ -1711,8 +1789,11 @@ def register_builtin_plugins(
         # 写状态前核代次、过期即停），无条件标 disabled——旧守卫
         # （pending/running 时不覆盖）会让在途 running 把 disabled
         # 挡住不可见（2026-12-18 全量回归 flaky）。
+        global _auto_start_pending
         _next_auto_start_generation()
         with _auto_start_lock:
+            # disabled 同样取消待重调度，上一代退出后不复活。
+            _auto_start_pending = None
             _auto_start_state.update(
                 status="disabled", total=0, activated=0, failed=0,
                 failures=[], started_at=None, finished_at=None,

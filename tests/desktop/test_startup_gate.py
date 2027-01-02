@@ -105,8 +105,36 @@ class _Tray:
         self.disabled_actions = set(actions or ())
 
 
+# shard23 (CI 53321752707): _apply_boot_result on ready/degraded
+# starts the real TrayStatePoller (per-class singleton); these tests
+# never stopped it, so the leaked running poller owned the singleton
+# for the rest of the shard and the watchdog tray test's poller was
+# silently refused (peak.calls stayed 0). Track every stub app and
+# stop its poller/health threads at teardown, asserting true exit.
+_STUB_APPS: list[desktop_app.DesktopApp] = []
+
+
+@pytest.fixture(autouse=True)
+def _stop_stub_app_threads():
+    yield
+    while _STUB_APPS:
+        app = _STUB_APPS.pop()
+        poller = app._state_poller
+        app._stop_state_poller()
+        if poller is not None and poller._thread is not None:
+            poller._thread.join(timeout=5.0)
+            assert not poller._thread.is_alive(), (
+                "tray state poller leaked past test teardown")
+        health = app._health_thread
+        if health is not None:
+            health.join(timeout=5.0)
+            assert not health.is_alive(), (
+                "health poll thread leaked past test teardown")
+
+
 def _app_with_stubs() -> tuple[desktop_app.DesktopApp, _Tray]:
     app = desktop_app.DesktopApp(open_browser=True)
+    _STUB_APPS.append(app)
     app._labels.update({"service": _Label(), "startup": _Label(), "health": _Label()})
     tray = _Tray()
     app._tray = tray

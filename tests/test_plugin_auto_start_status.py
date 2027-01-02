@@ -27,6 +27,20 @@ from src.gateway.main import get_app
 
 @pytest.fixture(autouse=True)
 def _restore_auto_start_state():
+    # shard23 (CI 53317482584): a previous test's real auto-start
+    # thread (TestClient lifespan, shutdown join timed out) still
+    # owned the singleton when the next test scheduled its fake
+    # generation, so that generation never started and the failure
+    # read as a bare started.wait timeout. Establish the isolation
+    # precondition explicitly: inherited generation stopped and
+    # truly exited before each test, with an attributable failure
+    # if it is genuinely hung. The tests' own waits are unchanged.
+    inherited = plugin_mod._auto_start_thread
+    if inherited is not None and inherited.is_alive():
+        plugin_mod.stop_plugin_auto_start(timeout=30.0)
+        assert not inherited.is_alive(), (
+            "inherited plugin-auto-start thread still alive 30s "
+            "after stop; it leaks into this test's generation")
     with plugin_mod._auto_start_lock:
         saved = copy.deepcopy(plugin_mod._auto_start_state)
     yield
@@ -235,7 +249,9 @@ def test_stop_plugin_auto_start_stops_thread_at_next_boundary(
         plugin_mod, "_read_plugins_config", lambda: {"auto_start": True})
 
     plugin_mod.register_builtin_plugins(auto_start_background=True)
-    assert started.wait(timeout=5)
+    assert started.wait(timeout=5), (
+        "fake generation never entered activate_plugin; status="
+        f"{plugin_mod.plugin_auto_start_status()}")
     assert plugin_mod.plugin_auto_start_status()["status"] == "running"
 
     stop_result = []
