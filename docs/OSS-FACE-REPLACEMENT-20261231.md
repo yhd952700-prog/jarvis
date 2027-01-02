@@ -1449,11 +1449,13 @@
   packaging/ci-chart-cdp-poc-requirements.txt（uv.lock
   闭包 19 包）/tools-verify 步。缓冲 upcoming 空，
   批次14 ruff+ty 种子已补（scheduler SEED）。
-- 真跑：tools-verify 终态待回填（SHA/run id 见终态
-  提交）：altair 四 mark 单出口 + 官方 layer/transform
-  规格；cdp-use 离线单出口 + 官方 CDPClient
-  send Browser.getVersion/Page.navigate + register
-  Page.loadEventFired 事件对本地线格式 stub。真 Chrome
-  DevTools 端点 NOT_VERIFIED。
-- 五条件：真装△（CI 哈希闭包待终态）真跑△（POC 面
-  待终态）入口✓ 配套✓ CI△。不销账，送 QG。
+- 真跑：tools-verify run 53237501004 success
+  （SHA 7892fb2b3，batch13 步绿）：altair version=6.4.0
+  四 mark 单出口 + 官方 layer/transform 规格
+  layered_bytes=644 PASS；cdp-use methods=
+  [Browser.getVersion, Page.navigate] events=1 PASS
+  （官方 CDPClient send/register/event，本地线格式
+  stub）。真 Chrome DevTools 端点 NOT_VERIFIED。
+- 五条件：真装✓（CI 哈希闭包真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
