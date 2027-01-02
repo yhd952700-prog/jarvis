@@ -262,17 +262,36 @@ def _bare_identifier_shape(text: str) -> bool:
     # their digit runs otherwise read as bank-card/phone PII
     # and ~6% of crypto event ids refused (ci50). Sensitive
     # label prefixes never exempt.
+    sensitive = (
+        "secret", "token", "password", "passwd", "credential",
+        "private", "session", "magic", "invite", "reset",
+        "access", "refresh", "api", "key", "pin", "bank",
+        "account", "credit", "national", "ssh", "sk", "ghp",
+        "gho", "akia", "aiza", "xox", "bearer")
     prefixed = re.fullmatch(
         r"([A-Za-z][A-Za-z0-9]{1,30})[-_]"
         r"(?:[0-9a-fA-F]{8,64}|\d{9,}(?:[-_][A-Za-z0-9]+)*)",
         stripped)
-    if prefixed and prefixed.group(1).casefold() not in (
-            "secret", "token", "password", "passwd", "credential",
-            "private", "session", "magic", "invite", "reset",
-            "access", "refresh", "api", "key", "pin", "bank",
-            "account", "credit", "national", "ssh", "sk", "ghp",
-            "gho", "akia", "aiza", "xox", "bearer"):
+    if prefixed and prefixed.group(1).casefold() not in sensitive:
         return True
+    # Minted slug-hex ids (agent-ok-<hex10>, CI 53314051193):
+    # the slug has hyphenated segments, so the single-segment
+    # prefix above never matched, and an all-digit suffix
+    # starting with 0 read as a landline phone PII, randomly
+    # (~0.09%/id) refusing fresh agent registration.  Same
+    # identifier shape, judged by shape; a sensitive slug
+    # segment (credential-label words above) never exempts.
+    # Underscore spellings judge the same: principal variant
+    # folding rewrites hyphens to underscores before re-judging.
+    if len(stripped) <= 128:
+        slug = re.fullmatch(
+            r"([a-z][a-z0-9]*(?:[-_][a-z0-9]+)+)[-_][0-9a-f]{10}",
+            stripped)
+        if slug and not any(
+                seg in sensitive + ("auth", "otp", "verification",
+                                    "phone", "mobile")
+                for seg in re.split(r"[-_]", slug.group(1))):
+            return True
     # The path:line pattern needs "/" and ":"; without them
     # the nested quantifiers backtrack quadratically over a
     # long plain token (critique 4000-char strengths timed
