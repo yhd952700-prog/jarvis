@@ -1275,3 +1275,42 @@
 - 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
   CI△（本 workflow 绿，整仓终态另计）。不销账，
   QG 独立验收欠。
+
+## notify/cache面（2027-01-01，SBOM赢家批次8，不销账）
+- 许可证先行裁定：ntfy 上游双许可 Apache-2.0/GPL-2.0，
+  选 Apache-2.0 路径，GPL 代码不拿不改不分发；官方镜像
+  binwiederhier/ntfy:v2.41.0 digest 钉版仅 Actions 临时
+  fixture，单出口 src/common/ntfy_status.py。Valkey
+  server BSD-3-Clause 赢缓存服务端面；Redis server 8+
+  AGPLv3 受限永不拿、不随包、不作 CI fixture、只学
+  设计。官方客户端 valkey-py 6.2.0 MIT 整套官方用法
+  CI 哈希闭包真跑、不随包——redis-py（MIT）已是 shipped
+  RESP 客户端器官且与 Valkey 协议兼容，第二 shipped
+  客户端即重复器官不装。单出口
+  src/common/valkey_status.py。Jarvis 通知/缓存权威仍
+  自有审批/outbox + 本地状态/SQLite，不冒充生产接线。
+- 删自研 0 行（如实）：无自研推送服务器/缓存服务器可删；
+  cache_value 判定层保留。
+- 入口：text-tools ntfy-check + valkey-check Hughes
+  点得到（只查状态不启动 Docker、不连主题/服务器、
+  不发消息）。
+- 配套同批：NOTICE/oss-registry（双许可选路 + AGPL
+  裁定入册，shipped:false）/SBOM（无新 shipped 依赖
+  不 regen，守卫断言两 purl 不在册）/守卫
+  tests/test_notify_cache_face.py 4 passed/面台账/
+  哈希闭包 packaging/ci-notify-cache-poc-
+  requirements.txt（valkey 零必需依赖，PyPI 文件
+  digest 全哈希）。缓冲 upcoming 空同批补批次9种子
+  （security-scan gitleaks+trivy），scheduler 21 passed。
+- 真跑：notify-cache-verify run 53223939125 success
+  首轮绿（SHA cb6c045ea）：ntfy serve + /v1/health +
+  HTTP POST publish（Title/Priority/Tags）+ JSON
+  subscribe stream 实收 + poll/cache replay PASS；
+  valkey-py ping/info 9.2.2/set/get/expire/ttl/hash/
+  list/pipeline/Lua eval/pubsub/delete 对
+  valkey/valkey:9.2.2-alpine digest 钉版 fixture PASS。
+  生产 ntfy host/auth/TLS、真手机 push、生产 Valkey
+  集群/TLS/auth/持久化 NOT_VERIFIED。
+- 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
+  CI△（本 workflow 绿，整仓终态另计）。不销账，
+  QG 独立验收欠。
