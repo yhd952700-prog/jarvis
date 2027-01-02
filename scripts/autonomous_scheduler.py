@@ -29,6 +29,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owner_approval  # noqa: E402
+
 ROUTES = ("ci", "voice", "reliability", "sbom", "database", "vector")
 STATUSES = ("pending", "running", "awaiting_test", "awaiting_review",
             "blocked", "done")
@@ -704,6 +707,21 @@ def replenish(conn, route) -> int:
     return cur.rowcount
 
 
+_APPROVAL_CONNS = {}
+
+
+def _approval_conn(conn):
+    """Approval DB sits beside the task DB (same .jarvis-autonomous)."""
+    rows = conn.execute("PRAGMA database_list").fetchall()
+    db_file = rows[0][2] if rows else ""
+    path = (str(Path(db_file).parent / "approvals.db")
+            if db_file else owner_approval.DEFAULT_DB)
+    if path not in _APPROVAL_CONNS:
+        _APPROVAL_CONNS[path] = owner_approval.connect(path)
+        owner_approval.init(_APPROVAL_CONNS[path], actor="scheduler")
+    return _APPROVAL_CONNS[path]
+
+
 def claim(conn, route, owner, lease_seconds=DEFAULT_LEASE_SECONDS, now=None,
           execution="local"):
     """Atomically claim the next dependency-satisfied task for a route.
@@ -746,6 +764,15 @@ def _claim_locked(conn, route, owner, lease_seconds, now, execution="local"):
             "AND resource='heavy'").fetchone()["c"]
         for cand in candidates:
             if not _deps_done(conn, cand):
+                continue
+            # Owner-approval pre-execution gate (Hughes 2027-01-02):
+            # restricted tasks are never claimed without approval.
+            gate = owner_approval.check(
+                _approval_conn(conn),
+                f"{cand['title']} {cand['goal']}")
+            if not gate["allowed"]:
+                _event(conn, cand["id"], "approval_blocked",
+                       json.dumps(gate, ensure_ascii=False))
                 continue
             if cand["resource"] == "heavy" and execution != "actions" \
                     and heavy_running >= HEAVY_LOCAL_LIMIT:

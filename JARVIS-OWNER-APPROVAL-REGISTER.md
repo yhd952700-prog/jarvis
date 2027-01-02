@@ -124,3 +124,10 @@
 - 主人决定：按上述分别处理
 - 决定时间：2027-01-02
 - 批准后的执行记录：pm-skills72 审计后报选、SDK 待计划、CodeQL 核对后报
+
+## 强制化接入（2027-01-02）
+- 原文存档：docs/OWNER-APPROVAL-ORDER-20270102.md
+- 结构化状态：scripts/owner_approval.py，SQLite .jarvis-autonomous/approvals.db（approvals 表 12 项 + approval_events append-only 审计表，UPDATE/DELETE 触发器拦截）；状态变化须 basis+evidence+actor，记录时间/依据/证据/执行人，历史不覆盖。
+- 执行前检查：owner_approval.check() / CLI `python3 scripts/owner_approval.py check "<动作>"`（受限未批准 exit 2）；已接入 scheduler 任务领取（autonomous_scheduler._claim_locked，approval_blocked 事件、任务保持 pending）。
+- 合并/发布前检查：同一 CLI check 以动作描述调用（merge to main / 正式发布 Release 等）；尚未接入 GitHub branch protection 服务端强制与发布流水线硬门（缺口：本地脚本可被绕过执行者不用脚本时不拦截，须靠流程+QG+branch protection 47 必需检查）。
+- 负控测试：tests/test_owner_approval_gate.py。
