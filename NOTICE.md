@@ -1237,6 +1237,31 @@ shipped watch_value stays sole watchdog/monitor
 shape judgement authority, queue class 2, not
 repaid QG owed.
 
+xmltodict (martinblech/xmltodict, MIT verbatim wheel
+licenses/LICENSE Copyright (C) 2012 Martin Blech and
+individual contributors plus Permission is hereby
+granted, free of charge, wheel sha256 pinned in
+batch 41 POC): pinned xml-dict preset 1.1.1, status
+entry xmltodict-check only; not bundled, src zero
+import. SBOM winner batch 41 division: proven whole
+in Actions POC (parse attributes/repeated elements,
+unparse round-trip, force_list, malformed rejected),
+shipped xml_parse stays sole shipped XML parsing
+authority, queue class 2, not repaid QG owed.
+
+stitch-skills (google-labs-code/stitch-skills,
+Apache-2.0 verbatim LICENSE Apache License Version
+2.0, January 2004 at pinned commit 5f0a59a4):
+pinned design-skills preset 1.0.0, status entry
+stitch-skills-check only; not bundled, src zero
+import. SBOM winner batch 41 division: proven whole
+in Actions POC (111 files, 16 skills frontmatter,
+3 plugin manifests, marketplace manifest), hosted
+Stitch MCP/API key never taken, shipped skill
+catalogue stays sole shipped skill authority and
+approval gate stays sole outbound authority, queue
+class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

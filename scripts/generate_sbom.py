@@ -1204,6 +1204,30 @@ OSS_FACE_COMPONENTS = (
      "judgement, not bundled",
      "https://github.com/gorakhargosh/watchdog",
      "filesystem-watch", "excluded"),
+    ("xmltodict", "1.1.1", "MIT",
+     "pkg:pypi/xmltodict@1.1.1",
+     "OSS xml/skill batch 41 xmltodict preset "
+     "proven whole in Actions POC (wheel sha256 "
+     "pinned, parse/unparse round-trip force_list "
+     "malformed rejected, single exit "
+     "xmltodict_status, xmltodict-check entry); "
+     "queue class-2 preset only, xml_parse sole "
+     "shipped XML parsing authority, not bundled",
+     "https://github.com/martinblech/xmltodict",
+     "xml-dict", "excluded"),
+    ("stitch-skills", "1.0.0", "Apache-2.0",
+     "pkg:github/google-labs-code/stitch-skills@"
+     "5f0a59a4b58fd4e1eac60b95447bfb8005412902",
+     "OSS xml/skill batch 41 stitch-skills preset "
+     "proven whole in Actions POC (pinned commit, "
+     "111 files 16 skills 3 plugin manifests, "
+     "single exit stitch_skills_status, "
+     "stitch-skills-check entry); queue class-2 "
+     "preset only, hosted Stitch MCP/API key never "
+     "taken, skill catalogue sole shipped skill "
+     "authority, not bundled",
+     "https://github.com/google-labs-code/stitch-skills",
+     "design-skills", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

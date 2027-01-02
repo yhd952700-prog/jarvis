@@ -93,6 +93,8 @@ EXPECTED = {
     "pyinstrument": ("5.1.4", "excluded"),
     "textual": ("8.2.8", "excluded"),
     "watchdog": ("7.1.1", "excluded"),
+    "xmltodict": ("1.1.1", "excluded"),
+    "stitch-skills": ("1.0.0", "excluded"),
 }
 
 

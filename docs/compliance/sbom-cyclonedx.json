@@ -61312,6 +61312,34 @@
       "version": "1.10.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/google-labs-code/stitch-skills@5f0a59a4b58fd4e1eac60b95447bfb8005412902",
+      "name": "stitch-skills",
+      "version": "1.0.0",
+      "description": "OSS xml/skill batch 41 stitch-skills preset proven whole in Actions POC (pinned commit, 111 files 16 skills 3 plugin manifests, single exit stitch_skills_status, stitch-skills-check entry); queue class-2 preset only, hosted Stitch MCP/API key never taken, skill catalogue sole shipped skill authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/google-labs-code/stitch-skills@5f0a59a4b58fd4e1eac60b95447bfb8005412902",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/google-labs-code/stitch-skills"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L6430",
       "description": "requirements line 6430: striprtf==0.0.35",
       "externalReferences": [
@@ -65993,6 +66021,34 @@
       "purl": "pkg:pypi/xlsxwriter@3.3.7",
       "type": "library",
       "version": "3.3.7"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/xmltodict@1.1.1",
+      "name": "xmltodict",
+      "version": "1.1.1",
+      "description": "OSS xml/skill batch 41 xmltodict preset proven whole in Actions POC (wheel sha256 pinned, parse/unparse round-trip force_list malformed rejected, single exit xmltodict_status, xmltodict-check entry); queue class-2 preset only, xml_parse sole shipped XML parsing authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/xmltodict@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/martinblech/xmltodict"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L7588",

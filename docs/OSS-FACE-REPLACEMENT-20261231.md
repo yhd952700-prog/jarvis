@@ -2783,3 +2783,60 @@
 - 五条件：真装✓（wheel 哈希钉版）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
   另计）。不销账，送 QG。
+
+## XML字典/设计技能面分工（2027-01-02，SBOM赢家批次41，不销账）
+- 许可证先行逐家核原文：xmltodict MIT
+  （martinblech/xmltodict 1.1.1，wheel
+  licenses/LICENSE 逐字 Copyright (C) 2012 Martin
+  Blech and individual contributors + Permission is
+  hereby granted, free of charge，py3 wheel sha256
+  6bf5d7f7 钉版）、stitch-skills Apache-2.0
+  （google-labs-code/stitch-skills 插件 1.0.0，钉版
+  commit 5f0a59a4b58fd4e1，LICENSE 逐字 Apache
+  License Version 2.0, January 2004）。两家皆四类
+  队列 2 类，种子查重复：批次1-40 各面已做、两家
+  无登记/入口，thinkflowlab/tinycss2/tldextract/
+  tqdm/uniseg/uptime-kuma/utm/webcolors/xxhash/
+  zstandard 已登记声明或重型延后、superset 重型
+  延后，本批跳过。
+- 分工裁定防第二权威：xmltodict 整套官方真跑证明
+  （哈希核验装入、parse 属性/重复元素、unparse
+  round-trip、force_list、畸形 XML 拒绝）后钉版
+  预置单出口 xmltodict_status + 可点入口
+  xmltodict-check 状态-only，xml_parse（硬化
+  lxml）留唯一随包 XML 解析权威，不作第二 XML
+  权威，src 零 import；stitch-skills 整套官方真跑
+  证明（钉版 fetch 111 文件、16 技能 frontmatter、
+  3 插件 manifests、marketplace manifest）后单
+  出口 stitch_skills_status + 入口
+  stitch-skills-check，Jarvis 技能目录留唯一随包
+  技能权威、审批门留唯一对外/执行权威，托管
+  Stitch MCP 服务与 API Key 绝不拿、不批量导入
+  技能。真 XML 字典/真设计技能接线 NOT_VERIFIED。
+- 删自研 0 行（如实）：XML 解析/技能目录判定面已是
+  唯一权威，无手写余面可删，本批只补两家整套真跑
+  证明与单出口/入口、SBOM 缺口（两家均未登记，
+  excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（xmltodict+
+  stitch-skills 批次41 登记）/SBOM（两家 excluded
+  组件缺口补齐 regen+--check）/守卫
+  tests/test_xmltodict_stitch_skills_batch41.py/
+  四类队列（xmltodict/stitch-skills 留2类分工
+  登记）/tools-verify 步（wheel sha256+钉版
+  commit）。缓冲 upcoming 空，批次42
+  security-audit-skill+uptime-kuma 种子已补
+  （scheduler SEED，核重复：批次1-41 各面已做、
+  两家皆 2 类无登记/入口，superset 重型延后、
+  hot-skills-fourteen 合集条目非单仓、
+  thinkflowlab 身份未核实，本批跳过）。
+- 真跑：本地 POC 绿（XMLTODICT_POC version=1.1.1
+  parse=ok attr=@id items=2 unparse=roundtrip
+  force_list=ok malformed=rejected +
+  STITCH_SKILLS_POC pin=5f0a59a4b58f files=111
+  skills=16 plugins=3 version=1.0.0 +
+  BATCH41_POC_OK）；tools-verify 终态待推恢复
+  分支后回填。真 XML 字典/真设计技能接线
+  NOT_VERIFIED。
+- 五条件：真装✓（wheel 哈希/钉版 commit）真跑✓
+  （POC 面）入口✓ 配套✓ CI 待终态回填。不销账，
+  送 QG。

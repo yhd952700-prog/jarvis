@@ -154,6 +154,10 @@ on:
       - "src/common/textual_status.py"
       - "src/common/watchdog_status.py"
       - "tests/test_textual_watchdog_batch40.py"
+      - "scripts/xmltodict_stitch_skills_poc.py"
+      - "src/common/xmltodict_status.py"
+      - "src/common/stitch_skills_status.py"
+      - "tests/test_xmltodict_stitch_skills_batch41.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -480,3 +484,6 @@ jobs:
 
       - name: textual + watchdog whole-official POC (batch 40)
         run: python scripts/textual_watchdog_poc.py
+
+      - name: xmltodict + stitch-skills whole-official POC (batch 41)
+        run: python scripts/xmltodict_stitch_skills_poc.py

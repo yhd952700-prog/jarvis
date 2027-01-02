@@ -6448,6 +6448,20 @@ non_python_components:
     shipped: false
     source: https://github.com/gorakhargosh/watchdog
     evidence: gorakhargosh/watchdog Apache-2.0 read 2027-01-02 (wheel licenses/LICENSE verbatim Apache License Version 2.0, January 2004 plus licenses/COPYING Copyright 2018-2026 Mickael Schoentgen and contributors Licensed under the Apache License, Version 2.0, manylinux2014 x86_64 wheel sha256 3bc20dfaf25567fff733f9108f74fda0a32925975ed9bc07118f153730ae5f6f pinned); pinned preset single exit src/common/watchdog_status.py, status entry watchdog-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 40 division - proven whole in Actions POC (PollingObserver schedule/start, created+modified temp-file events, stop/join clean), shipped watch_value stays sole watchdog/monitor shape judgement authority and preview adaptive-poll watchdog stays sole shipped idle-watch authority, queue class 2, real filesystem-watch wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: xmltodict
+    version: 1.1.1
+    license: MIT
+    category: xml-dict
+    shipped: false
+    source: https://github.com/martinblech/xmltodict
+    evidence: martinblech/xmltodict MIT read 2027-01-02 (wheel licenses/LICENSE verbatim Copyright (C) 2012 Martin Blech and individual contributors plus Permission is hereby granted, free of charge, py3 wheel sha256 6bf5d7f787c3faa3d6925421162bc403bc8bc8294a915cbf710b23f3b7beed96 pinned); pinned preset single exit src/common/xmltodict_status.py, status entry xmltodict-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 41 division - proven whole in Actions POC (parse attributes/repeated elements, unparse round-trip, force_list, malformed XML rejected), shipped xml_parse stays sole shipped XML parsing authority, queue class 2, real XML-dict wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: stitch-skills
+    version: 1.0.0
+    license: Apache-2.0
+    category: design-skills
+    shipped: false
+    source: https://github.com/google-labs-code/stitch-skills
+    evidence: google-labs-code/stitch-skills Apache-2.0 read 2027-01-02 (LICENSE verbatim Apache License Version 2.0, January 2004 at pinned commit 5f0a59a4b58fd4e1eac60b95447bfb8005412902); pinned preset single exit src/common/stitch_skills_status.py, status entry stitch-skills-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 41 division - proven whole in Actions POC (111 files fetched whole, 16 skills frontmatter, 3 plugin manifests 1.0.0, marketplace manifest), hosted Stitch MCP/API key never taken, shipped skill catalogue stays sole shipped skill authority and approval gate stays sole outbound authority, queue class 2, real design-skills wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0
