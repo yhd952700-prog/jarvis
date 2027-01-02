@@ -1658,12 +1658,12 @@
   packaging/ci-agent-graph-tracing-poc-requirements.txt
   整装）。缓冲 upcoming 空，批次20 temporal+faststream
   种子已补（scheduler SEED）。
-- 真跑：本地 POC 先行（隔离 venv 哈希钉版整装，
-  langgraph 图 interrupt 恢复 total=50、langfuse
-  span/generation/score 捕获 score=50 交叉一致）；
-  tools-verify Actions 终态待推恢复分支验，CI 绿前
-  五条件 CI 项标待验。真 Langfuse host+密钥、Agent
-  循环切换 langgraph NOT_VERIFIED（待 QG/Hughes 裁定）。
-- 五条件：真装✓（哈希钉版真装）真跑✓（POC 面）
-  入口✓ 配套✓ CI△（待 Actions 终态，整仓终态另计）。
+- 真跑：tools-verify run 53248189680 success
+  @3b0af6b50，langgraph+langfuse 步绿（哈希钉版整装、
+  图 interrupt 恢复 total=50、span/generation/score
+  捕获 score=50 交叉一致）；本地 POC 先行同绿。真
+  Langfuse host+密钥、Agent 循环切换 langgraph
+  NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
