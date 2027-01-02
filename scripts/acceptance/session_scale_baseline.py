@@ -71,8 +71,12 @@ from src.common.sqlite_connection import (  # noqa: E402
 )
 
 SLOW_THRESHOLD_MS = 2000.0
-SEARCH_ROUNDS = 10
-PAGE_ROUNDS = 5
+# Rounds sized so p95 is a percentile, not the max: at 5 rounds
+# p95 == worst (first-call cold outlier decides), at 20 it is the
+# 19th sample (database-90ba6bd17436 run 53239796268: list p50
+# 704ms, cold first call 2988ms).
+SEARCH_ROUNDS = 20
+PAGE_ROUNDS = 20
 
 #: 会话主题：让不同会话命中不同关键词（否则 50 万行全命中，测不出选择性）。
 TOPICS = (
@@ -386,17 +390,22 @@ def run(args: argparse.Namespace) -> int:
             }
         )
 
-        # ── 挂载回填标题（界面并发 20 × history）──────────────────
+        # ── 挂载并发 history（现行前端 page_size=200）────────────
+        # ui2 loadHistory/loadHistoryBySession 均 page_size=200，
+        # 标题走会话列表 titles；旧脚本模拟的无分页全量 history
+        # 挂载已不是现行契约（database-90ba6bd17436 改瞄）。
         def first_screen() -> List[Tuple[int, Any]]:
             ids = [f"session-{i:04d}" for i in range(min(20, args.sessions))]
 
             def one(session_id: str) -> Tuple[int, Any]:
-                return get(f"/v1/chat/history?session_id={session_id}")
+                return get(
+                    f"/v1/chat/history?session_id={session_id}"
+                    "&page_size=200")
 
             with ThreadPoolExecutor(max_workers=8) as pool:
                 return list(pool.map(one, ids))
 
-        mount = _timed(first_screen, rounds=3)
+        mount = _timed(first_screen, rounds=10)
 
         def row(name: str, measured: Dict[str, Any], note: str) -> None:
             report["rows"].append(
@@ -442,9 +451,9 @@ def run(args: argparse.Namespace) -> int:
                 + (f"；{body.get('notice')}" if body.get("notice") else ""),
             )
         row(
-            "首屏 回填标题（并发 20 × history 全量）",
+            "挂载并发 history（20 × page_size=200）",
             mount,
-            "界面挂载时最多并发 20 个 history（标题需要首条消息，暂未分页）",
+            "现行前端 loadHistory 形状；标题走列表 titles 批量面",
         )
 
         slow = [r for r in report["rows"] if r["slow"]]

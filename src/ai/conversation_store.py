@@ -2606,18 +2606,31 @@ class ConversationStore:
         limit: int,
         offset: int,
     ) -> Tuple[int, List[Any]]:
-        """执行一次"总数 + 当前页"查询；调用方持锁。"""
+        """执行一次"总数 + 当前页"查询；调用方持锁。
+
+        Window count single pass (database-90ba6bd17436): the old
+        COUNT(*) + page pair scanned the 500k-row hit set twice
+        (single-char scan p50 1.9s). COUNT(*) OVER() rides the
+        page query; only an empty page past the tail falls back
+        to the count query to report the true total.
+        """
         assert self._conn is not None
+        window_sql = sql.replace(
+            "SELECT t.seq,", "SELECT COUNT(*) OVER() AS _total, t.seq,", 1)
+        rows = self._conn.execute(
+            window_sql + "ORDER BY t.seq DESC LIMIT ? OFFSET ?",
+            params + [limit, offset],
+        ).fetchall()
+        if rows:
+            return int(rows[0][0]), [row[1:] for row in rows]
+        if offset == 0:
+            return 0, []
         total = int(
             self._conn.execute(
                 "SELECT COUNT(*) " + join + " WHERE " + where, params
             ).fetchone()[0]
         )
-        rows = self._conn.execute(
-            sql + "ORDER BY t.seq DESC LIMIT ? OFFSET ?",
-            params + [limit, offset],
-        ).fetchall()
-        return total, rows
+        return total, []
 
     def _resolve_owner_principal(
         self, principal_id: str, known_principals: Sequence[str]
