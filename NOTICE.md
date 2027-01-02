@@ -693,8 +693,19 @@ extra, sole durable checkpoint face src/workflow/durable.py
 JARVIS_DBOS_DURABLE default off, Conductor proprietary piece
 never configured; hard transitive psycopg/psycopg-binary is
 LGPL-3.0-only (dynamic linking, extra not in default payload;
-fulfil LGPL duties before shipping it). Temporal not
-installed (second workflow authority, server cluster).
+fulfil LGPL duties before shipping it).
+temporalio (MIT, 1.38.0, upstream LICENSE verbatim,
+Copyright (c) 2022 Temporal Technologies Inc. All rights
+reserved.): pinned preset only, status single exit
+`src/common/temporal_status.py`, entry temporal-check; not
+a direct runtime dependency, not bundled, no Temporal
+server cluster installed, DBOS stays sole durable
+checkpoint face and engine/store stay workflow authority.
+SBOM winner batch 20 division - whole official
+workflow/activity/signal/query/time-skipping POC in
+Actions only, switching durable execution NOT_VERIFIED
+pending QG/Hughes ruling, zero deletion honest, not
+repaid, QG owed.
 
 Crawl4AI (crawl4ai 0.9.7, Apache-2.0 plus attribution
 requirement, unclecode): face-7 loser, not installed, no
@@ -1452,11 +1463,18 @@ declared in pyproject.toml. SBOM winner batch 5 (2027-01-01)
 exercises the whole official client usage (pub/sub,
 request/reply, JetStream) in Actions against the Apache-2.0
 NATS server official image as an ephemeral fixture only.
-faststream (Apache-2.0, 0.7.9) with fast-depends (MIT,
-Copyright (c) 2025 Pastukhov Nikita, 3.1.0): typed message
-framework / AsyncAPI generation for
-`src/common/faststream_spec.py`, used unmodified as a
-library; declared in pyproject.toml.
+faststream (Apache-2.0, 0.7.9, upstream LICENSE verbatim)
+with fast-depends (MIT, Copyright (c) 2025 Pastukhov
+Nikita, 3.1.0): typed message framework / AsyncAPI
+generation for `src/common/faststream_spec.py`, entry
+faststream-spec-check, used unmodified as a library;
+declared in pyproject.toml. SBOM winner batch 20 division
+- faststream stays typed messaging/AsyncAPI authority
+(per-protocol clients and LocalScheduler + SQLite outbox
+stay messaging truth), whole official typed
+publish/subscribe + AsyncAPI POC in Actions cross-checked
+against the temporal workflow total, zero deletion
+honest, not repaid, QG owed.
 minio (Apache-2.0, 7.2.20) with argon2-cffi (MIT, 25.1.0),
 argon2-cffi-bindings (MIT, 26.2.0) and pycryptodome
 (BSD-2-Clause/public domain, 4.8.1): S3 endpoint/bucket

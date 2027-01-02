@@ -775,6 +775,15 @@ OSS_FACE_COMPONENTS = (
      "B-15 shadow stays deleted, Jarvis agent loop authority",
      "https://github.com/langchain-ai/langgraph",
      "agent", "excluded"),
+    ("temporalio", "1.38.0", "MIT",
+     "pkg:pypi/temporalio@1.38.0",
+     "OSS durable/messaging batch 20 whole official workflow/"
+     "activity/signal/query POC pinned preset (tools-verify "
+     "Actions, single exit temporal_status, temporal-check "
+     "entry); not a direct runtime dependency, not bundled, "
+     "DBOS sole durable checkpoint face, no server cluster",
+     "https://github.com/temporalio/sdk-python",
+     "workflow", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

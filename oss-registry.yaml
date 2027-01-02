@@ -932,7 +932,14 @@ components:
       src/common/faststream_spec.py 用上游 NatsBroker 生成
       AsyncAPI 规格只生成不连接，入口 text-tools
       faststream-spec-check；同批 uv.lock/requirements/
-      NOTICE/许可证清单/SBOM 再生对齐。
+      NOTICE/许可证清单/SBOM 再生对齐。2027-01-01 SBOM
+      winner batch 20 division - faststream 0.7.9 Apache-2.0
+      upstream LICENSE verbatim stays typed messaging/
+      AsyncAPI authority, per-protocol clients and
+      LocalScheduler + SQLite outbox stay messaging truth;
+      whole official typed publish/subscribe + AsyncAPI POC
+      in Actions cross-checked against temporal workflow
+      total, zero deletion honest, not repaid QG owed.
   - name: fast-depends
     import_name: fast_depends
     license: MIT
@@ -3572,6 +3579,27 @@ components:
       形态，单机接受、多机立项再评估 Postgres。硬传递依赖
       psycopg/psycopg-binary 为 LGPL-3.0-only（动态链接；extra 不进
       默认随包，进随包前须履行 LGPL 义务并保留源码获取途径）。
+
+  - name: temporalio
+    import_name: temporalio
+    version: 1.38.0
+    license: MIT
+    category: workflow
+    used: "no"
+    risk: low
+    action: >-
+      2027-01-01 SBOM winner batch 20 division - temporalio
+      1.38.0 MIT upstream LICENSE verbatim (Copyright (c)
+      2022 Temporal Technologies Inc. All rights reserved.);
+      whole official workflow/activity/signal/query/
+      time-skipping POC in Actions, pinned preset only with
+      status single exit src/common/temporal_status.py +
+      entry temporal-check, not a direct runtime dependency,
+      not bundled, no server cluster, src/ zero temporalio
+      imports, DBOS stays sole durable checkpoint face and
+      engine/store stay workflow authority, switch
+      NOT_VERIFIED pending QG/Hughes ruling, zero deletion
+      honest, not repaid QG owed.
 
   - name: pydantic-graph
     import_name: pydantic_graph

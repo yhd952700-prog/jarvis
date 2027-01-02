@@ -498,6 +498,15 @@ SEED = [
      "temporal + faststream whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch20 claimed, buffer
+    # upcoming empty: next 714 winner faces (realtime voice
+    # division pipecat + livekit-agents, both class-1,
+    # sherpa-onnx/funasr voice faces already delivered,
+    # division to prove).
+    ("sbom", "179/714 OSS ledger winner batch 21: realtime voice faces", 2, "heavy",
+     "pipecat + livekit-agents whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

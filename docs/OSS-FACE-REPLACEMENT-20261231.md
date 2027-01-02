@@ -1667,3 +1667,43 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 持久/消息面分工（2027-01-01，SBOM赢家批次20，不销账）
+- 许可证先行逐家核原文：temporalio 1.38.0 MIT（上游
+  LICENSE 逐字，Copyright (c) 2022 Temporal Technologies
+  Inc. All rights reserved.；非直接运行依赖、钉版预置）、
+  faststream 0.7.9 Apache-2.0（上游 LICENSE 逐字，传递
+  fast-depends 3.1.0 MIT；pyproject 直接声明 >=0.7.9、
+  uv.lock 钉 0.7.9）。
+- 分工裁定防第二权威：temporal=整套官方真跑证明
+  （time-skipping WorkflowEnvironment/Worker/activity/
+  signal/query/耐久定时跳过），但须常驻 server 集群，
+  DBOS 留唯一持久 checkpoint 面（面8已交付
+  src/workflow/durable.py）、engine/store 留工作流权威，
+  本批只补单出口 temporal_status + 可点入口
+  temporal-check 状态-only，src 零 temporalio import，
+  切换待 QG/Hughes 裁定；faststream=类型化消息框架/
+  AsyncAPI 唯一权威（单出口 faststream_spec + 入口
+  faststream-spec-check 不变），各协议客户端
+  （nats-py/pika/kafka-python）与 LocalScheduler+SQLite
+  outbox 留消息真相。两面互不替代：持久执行证明归
+  temporal POC，类型化消息归 faststream。
+- 删自研 0 行（如实）：无手写持久引擎/消息框架余面
+  可删（手写 checkpoint 早删），本批只补 temporal
+  入口缺口与整套真跑交叉证明。
+- 配套同批：NOTICE/oss-registry（两家批次20 分工
+  登记，temporalio 新登记）/SBOM（temporalio 组件缺口
+  补齐 regen 核对、faststream 已在册）/守卫
+  tests/test_durable_messaging_batch20.py/四类队列
+  （两家留1类分工登记）/tools-verify 步（哈希钉版
+  packaging/ci-durable-messaging-poc-requirements.txt
+  整装）。缓冲 upcoming 空，批次21 pipecat+livekit-agents
+  种子已补（scheduler SEED）。
+- 真跑：tools-verify Actions 终态待推恢复分支验，CI
+  绿前五条件 CI 项标待验；本地未装 temporalio
+  （执行风险检查拦本地 wheel 处理，真装真跑只走
+  Actions 哈希钉版）。真 Temporal server 集群、持久面
+  切换 temporal NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装△（Actions 哈希钉版待验）真跑△（POC
+  面待 Actions 终态）入口✓ 配套✓ CI△（待 Actions
+  终态，整仓终态另计）。不销账，送 QG。

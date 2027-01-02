@@ -60,6 +60,11 @@ on:
       - "src/common/langgraph_status.py"
       - "src/common/langfuse_status.py"
       - "tests/test_agent_graph_tracing_batch19.py"
+      - "scripts/durable_messaging_poc.py"
+      - "packaging/ci-durable-messaging-poc-requirements.txt"
+      - "src/common/temporal_status.py"
+      - "src/common/faststream_spec.py"
+      - "tests/test_durable_messaging_batch20.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -217,6 +222,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-agent-graph-tracing-poc-requirements.txt
           python scripts/agent_graph_tracing_poc.py
+
+      - name: temporal + faststream whole-package POC (batch 20)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-durable-messaging-poc-requirements.txt
+          python scripts/durable_messaging_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

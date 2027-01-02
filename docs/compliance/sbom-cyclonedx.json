@@ -60518,6 +60518,34 @@
       "version": "0.27.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/temporalio@1.38.0",
+      "name": "temporalio",
+      "version": "1.38.0",
+      "description": "OSS durable/messaging batch 20 whole official workflow/activity/signal/query POC pinned preset (tools-verify Actions, single exit temporal_status, temporal-check entry); not a direct runtime dependency, not bundled, DBOS sole durable checkpoint face, no server cluster",
+      "scope": "excluded",
+      "purl": "pkg:pypi/temporalio@1.38.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/temporalio/sdk-python"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L6472",
       "description": "requirements line 6472: tenacity==9.1.4",
       "externalReferences": [
