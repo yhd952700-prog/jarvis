@@ -128,7 +128,7 @@ async def run_livekit_agents() -> int:
         ctx.add_message(role="user", content=utterance)
     total = 0
     for message in ctx.messages():
-        total += await count_words(message.text_content() or "")
+        total += await count_words(message.text_content or "")
     ctx.add_message(role="assistant", content=f"words={total}")
     provider, _extra = ctx.to_provider_format("openai")
     assert provider[-1]["role"] == "assistant"
