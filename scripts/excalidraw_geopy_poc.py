@@ -90,6 +90,26 @@ if (!dom.window.matchMedia) {
     addListener() {}, removeListener() {} });
 }
 globalThis.matchMedia = dom.window.matchMedia;
+for (const [key, value] of Object.entries({
+  devicePixelRatio: 1, innerWidth: 1280, innerHeight: 800,
+  location: dom.window.location, history: dom.window.history,
+  screen: dom.window.screen,
+  localStorage: dom.window.localStorage,
+  sessionStorage: dom.window.sessionStorage,
+  URL: dom.window.URL, Blob: dom.window.Blob,
+  File: dom.window.File, FileReader: dom.window.FileReader,
+  Image: dom.window.Image,
+  HTMLCanvasElement: dom.window.HTMLCanvasElement,
+  CanvasRenderingContext2D:
+    dom.window.CanvasRenderingContext2D,
+  DOMParser: dom.window.DOMParser,
+  XMLSerializer: dom.window.XMLSerializer,
+  getSelection: dom.window.getSelection.bind(dom.window),
+  scrollTo: () => {},
+})) {
+  Object.defineProperty(globalThis, key,
+    { value, configurable: true, writable: true });
+}
 const assert = (cond, msg) => {
   if (!cond) throw new Error('ASSERT ' + msg);
 };
