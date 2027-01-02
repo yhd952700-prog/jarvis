@@ -67,6 +67,8 @@ EXPECTED = {
     "tauri": ("2.13.1", "excluded"),
     "netbird": ("0.86.1", "excluded"),
     "google-workspace-cli": ("0.22.5", "excluded"),
+    "msgspec": ("0.23.0", "excluded"),
+    "aiofiles": ("25.1.0", "excluded"),
 }
 
 

@@ -6266,6 +6266,20 @@ non_python_components:
     shipped: false
     source: https://github.com/googleworkspace/cli
     evidence: googleworkspace/cli Apache-2.0 read 2027-01-02 (release tarball LICENSE verbatim Apache License Version 2.0 January 2004; community project, not an officially supported Google product); pin v0.22.5 linux x86_64 gnu tarball sha256 de78ecdbd2f1a84cca0063a7ecbc440240fc14b6ebccbb17f4646b792a8c5c1f in tools-verify; pinned preset single exit src/common/gws_status.py, status entry gws-check only, never reads credentials or calls Google in product, not bundled. 2027-01-02 SBOM winner batch 27 division - official binary proven whole in Actions POC (version/help services, drive+gmail schema introspection, auth status none, unauthenticated 401 fail-closed), connect_apps/connection_center stay sole connection/credential authority, real Workspace data needs Hughes OAuth NOT_VERIFIED, queue class 1, zero deletion honest, not repaid QG owed.
+  - name: msgspec
+    version: 0.23.0
+    license: BSD-3-Clause
+    category: serialization
+    shipped: false
+    source: https://github.com/msgspec/msgspec
+    evidence: msgspec/msgspec BSD-3-Clause read 2027-01-02 (wheel LICENSE verbatim Copyright (c) 2021, Jim Crist-Harif; Beta classifier); pin 0.23.0 hash-pinned wheel closure packaging/ci-serialization-asyncio-poc-requirements.txt; pinned preset single exit src/common/msgspec_status.py, status entry msgspec-check only, src zero msgspec import, not bundled as direct dependency. 2027-01-02 SBOM winner batch 28 division - proven whole in Actions POC (Struct, json/msgpack Encoder/Decoder, convert/to_builtins, ValidationError fail-closed, stdlib json cross-check), src/common/json_codec.py pydantic-core stays sole shipped JSON authority and pydantic stays validation authority, queue class 3 duplicate loser proven not promoted (seed class-2 wording corrected), zero deletion honest, not repaid QG owed.
+  - name: aiofiles
+    version: 25.1.0
+    license: Apache-2.0
+    category: async-io
+    shipped: false
+    source: https://github.com/Tinche/aiofiles
+    evidence: Tinche/aiofiles Apache-2.0 read 2027-01-02 (wheel LICENSE verbatim Apache License Version 2.0 January 2004, NOTICE Copyright 2016 Tin Tvrtkovic); pin 25.1.0 hash-pinned packaging/ci-serialization-asyncio-poc-requirements.txt and transitive in uv.lock; pinned preset single exit src/common/aiofiles_status.py, status entry aiofiles-check only, src zero aiofiles import. 2027-01-02 SBOM winner batch 28 division - proven whole in Actions POC (async open write/read, async line iteration, seek/tell, aiofiles.ospath, aiofiles.tempfile, sync pathlib cross-check), sync pathlib + atomic_write stay shipped file authority, queue class 2, async wiring needs QG/Hughes ruling, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

@@ -2026,3 +2026,45 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 序列化/异步IO面分工（2027-01-02，SBOM赢家批次28，不销账）
+- 许可证先行逐家核原文：msgspec BSD-3-Clause
+  （msgspec/msgspec wheel LICENSE 逐字 Copyright (c)
+  2021, Jim Crist-Harif；0.23.0 Beta classifier、
+  哈希钉版 wheel 闭包）、aiofiles Apache-2.0
+  （Tinche/aiofiles wheel LICENSE 逐字 Apache License
+  Version 2.0 January 2004、NOTICE Copyright 2016
+  Tin Tvrtkovic；25.1.0 哈希钉版、uv.lock 传递在册）。
+  种子订正：msgspec 实为四类队列 3 类（功能重复
+  落选），种子误写两家皆 2 类，本批按 deno 批次24
+  先例留 3 类证明不升格；aiofiles 为 2 类。
+- 分工裁定防第二权威：msgspec 整套官方真跑证明
+  （Struct、json Encoder/Decoder 类型往返、msgpack
+  Encoder/Decoder、convert/to_builtins、坏载荷
+  ValidationError fail-closed、stdlib json 交叉一致）
+  后钉版预置单出口 msgspec_status + 可点入口
+  msgspec-check 状态-only，src/common/json_codec.py
+  pydantic-core 留唯一随包 JSON 权威、pydantic 留
+  校验权威，src 零 msgspec import 不作第二序列化
+  权威；aiofiles 整套官方真跑证明（async open
+  读写、异步行迭代、seek/tell、aiofiles.ospath
+  exists/getsize、aiofiles.tempfile、同步 pathlib
+  交叉一致）后单出口 aiofiles_status + 入口
+  aiofiles-check，同步 pathlib + atomic_write 留
+  随包文件权威，src 零 aiofiles import，异步接线
+  待 QG/Hughes 裁定。真用户数据 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写序列化/异步文件余面
+  可删，本批只补两家整套真跑证明与单出口/入口、
+  SBOM 缺口（两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（msgspec+aiofiles
+  批次28 登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check）/守卫
+  tests/test_msgspec_aiofiles_batch28.py/四类队列
+  （msgspec 留3类/aiofiles 留2类分工登记）/
+  tools-verify 步（哈希钉版 requirements）。缓冲
+  upcoming 空，批次29 a2ui+ag-ui 种子已补
+  （scheduler SEED，核重复：批次1-28 各面已做、
+  a2ui/ag-ui 皆 2 类无登记/入口）。
+- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
+- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
+  tools-verify 终态为准。不销账，送 QG。

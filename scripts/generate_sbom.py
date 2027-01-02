@@ -891,6 +891,27 @@ OSS_FACE_COMPONENTS = (
      "not an officially supported Google product",
      "https://github.com/googleworkspace/cli",
      "connect-apps", "excluded"),
+    ("msgspec", "0.23.0", "BSD-3-Clause",
+     "pkg:pypi/msgspec@0.23.0",
+     "OSS serialization/async-io batch 28 msgspec preset "
+     "proven whole in Actions POC (Struct, json/msgpack "
+     "Encoder/Decoder, convert, ValidationError, single "
+     "exit msgspec_status, msgspec-check entry); queue "
+     "class-3 duplicate loser not promoted, json_codec "
+     "pydantic-core sole shipped JSON authority, not "
+     "bundled as a direct dependency",
+     "https://github.com/msgspec/msgspec",
+     "serialization", "excluded"),
+    ("aiofiles", "25.1.0", "Apache-2.0",
+     "pkg:pypi/aiofiles@25.1.0",
+     "OSS serialization/async-io batch 28 aiofiles preset "
+     "proven whole in Actions POC (async open/iteration, "
+     "ospath, tempfile, single exit aiofiles_status, "
+     "aiofiles-check entry); queue class-2 async-io "
+     "preset only, sync pathlib + atomic_write sole "
+     "shipped file authority, transitive in uv.lock",
+     "https://github.com/Tinche/aiofiles",
+     "async-io", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

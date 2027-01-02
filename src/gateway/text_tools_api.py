@@ -274,6 +274,14 @@ _CATALOG = [
      "预置、MIT，只查状态不生成不驱动 agent，"
      "Jarvis 任务/计划流仍是运行权威）", "spec-kit",
      "MIT"),
+    ("msgspec-check", "序列化预置状态（msgspec 钉版预置、"
+     "BSD-3-Clause，只查状态不导入不序列化，"
+     "json_codec pydantic-core 仍是唯一 JSON 权威）",
+     "msgspec", "BSD-3-Clause"),
+    ("aiofiles-check", "异步文件预置状态（aiofiles 钉版预置、"
+     "Apache-2.0，只查状态不导入不读写文件，"
+     "同步 pathlib 仍是随包文件权威）", "aiofiles",
+     "Apache-2.0"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -935,6 +943,8 @@ _EXAMPLES: Dict[str, Any] = {
     "netbird-check": ("输入 status 查 NetBird 组网客户端预置状态", "status", {}),
     "gws-check": ("输入 status 查 gws 连接应用预置状态", "status", {}),
     "spec-kit-check": ("输入 status 查 spec-kit 规格脚手架预置状态", "status", {}),
+    "msgspec-check": ("输入 status 查 msgspec 序列化预置状态", "status", {}),
+    "aiofiles-check": ("输入 status 查 aiofiles 异步文件预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3522,6 +3532,28 @@ def _run_spec_kit_check(text: str,
     return spec_kit_status()
 
 
+def _run_msgspec_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.msgspec_status import msgspec_status
+
+    if options:
+        raise _bad("msgspec-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("msgspec-check text must be: status")
+    return msgspec_status()
+
+
+def _run_aiofiles_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.aiofiles_status import aiofiles_status
+
+    if options:
+        raise _bad("aiofiles-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("aiofiles-check text must be: status")
+    return aiofiles_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5623,6 +5655,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "netbird-check": _run_netbird_check,
     "gws-check": _run_gws_check,
     "spec-kit-check": _run_spec_kit_check,
+    "msgspec-check": _run_msgspec_check,
+    "aiofiles-check": _run_aiofiles_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

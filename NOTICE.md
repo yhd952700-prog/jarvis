@@ -920,6 +920,25 @@ help, drive+gmail schema, auth none, 401 fail-closed),
 connect_apps stays sole connection/credential authority,
 not repaid QG owed.
 
+msgspec (msgspec/msgspec, BSD-3-Clause verbatim wheel
+LICENSE, Copyright (c) 2021, Jim Crist-Harif): pinned
+serialization preset 0.23.0, status entry msgspec-check
+only; not bundled as a direct dependency, src zero
+import. SBOM winner batch 28 division: proven whole in
+Actions POC (Struct, json/msgpack, convert,
+ValidationError), queue class-3 duplicate loser not
+promoted, json_codec pydantic-core stays sole shipped
+JSON authority, not repaid QG owed.
+
+aiofiles (Tinche/aiofiles, Apache-2.0 verbatim wheel
+LICENSE, NOTICE Copyright 2016 Tin Tvrtkovic): pinned
+async-io preset 25.1.0, status entry aiofiles-check
+only; transitive in uv.lock, src zero import. SBOM
+winner batch 28 division: proven whole in Actions POC
+(async open/iteration, ospath, tempfile), sync pathlib
++ atomic_write stay shipped file authority, queue
+class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

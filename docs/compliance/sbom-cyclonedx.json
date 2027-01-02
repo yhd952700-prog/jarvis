@@ -404,6 +404,34 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:pypi/aiofiles@25.1.0",
+      "name": "aiofiles",
+      "version": "25.1.0",
+      "description": "OSS serialization/async-io batch 28 aiofiles preset proven whole in Actions POC (async open/iteration, ospath, tempfile, single exit aiofiles_status, aiofiles-check entry); queue class-2 async-io preset only, sync pathlib + atomic_write sole shipped file authority, transitive in uv.lock",
+      "scope": "excluded",
+      "purl": "pkg:pypi/aiofiles@25.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Tinche/aiofiles"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:pypi/aiogram@3.34.0",
       "name": "aiogram",
       "version": "3.34.0",
@@ -16539,6 +16567,34 @@
       "purl": "pkg:pypi/msgpack@1.2.4",
       "type": "library",
       "version": "1.2.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/msgspec@0.23.0",
+      "name": "msgspec",
+      "version": "0.23.0",
+      "description": "OSS serialization/async-io batch 28 msgspec preset proven whole in Actions POC (Struct, json/msgpack Encoder/Decoder, convert, ValidationError, single exit msgspec_status, msgspec-check entry); queue class-3 duplicate loser not promoted, json_codec pydantic-core sole shipped JSON authority, not bundled as a direct dependency",
+      "scope": "excluded",
+      "purl": "pkg:pypi/msgspec@0.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/msgspec/msgspec"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L3514",

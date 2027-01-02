@@ -605,6 +605,17 @@ SEED = [
      "msgspec + aiofiles whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch28 claimed, buffer
+    # upcoming empty: next 714 class-2 faces a2ui + ag-ui
+    # (both class-2 agent-UI protocols, no registry/status
+    # entry yet, division vs workbench sole UI authority
+    # to prove; duplicate-checked: batches 1-28 faces
+    # done, msgspec class-3/aiofiles class-2 batch28 --
+    # neither reseeded).
+    ("sbom", "179/714 OSS ledger winner batch 29: agent-ui protocol faces", 2, "heavy",
+     "a2ui + ag-ui whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
