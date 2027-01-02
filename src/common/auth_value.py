@@ -834,6 +834,11 @@ def api_key_id_or_none(value: Any) -> Optional[str]:
     # ci49: dated key identifier is an id, not a credential.
     if re.fullmatch(r"key-\d{4}-\d{2}", token):
         return token
+    # Minted key id shape (lhao_ + token_urlsafe(16)): judged
+    # by shape, not secret scan -- random ids trip vendor
+    # patterns and refuse freshly minted keys (CI 53284121021).
+    if re.fullmatch(r"lhao_[A-Za-z0-9_-]{22}", token):
+        return token
     if not token or len(token) > 256 or _split_secret(token) \
             or _alias_identity(token) or _reserved_identity(
                 unicodedata.normalize("NFKC", token)):

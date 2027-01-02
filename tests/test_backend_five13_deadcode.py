@@ -250,7 +250,7 @@ def test_supervisor_transport_deliberately_separate(monkeypatch):
         assert mod._supervisor_transport is not computer._supervisor_transport
         seen = []
 
-        def _factory(spec, request, seen=seen):
+        def _factory(spec, request, seen=seen, **_kw):
             seen.append((spec, request))
             return {"via": id(seen)}
 
