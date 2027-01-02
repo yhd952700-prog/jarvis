@@ -1619,9 +1619,11 @@
   packaging/ci-data-engine-poc-requirements.txt 整装）。
   缓冲 upcoming 空，批次19 langgraph+langfuse 种子
   已补（scheduler SEED）。
-- 真跑：待 tools-verify 终态回填（NOT_VERIFIED）；本地
-  POC 先行绿（polars lazy/SQL/parquet、duckdb SQL/
-  quantile p95/parquet、同夹具 totals 交叉一致）。
-  真实用户数据集 NOT_VERIFIED（待 QG/Hughes 裁定）。
-- 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
-  CI△。不销账，送 QG。
+- 真跑：tools-verify run 53245019944 success
+  @f255b1ef5，polars+duckdb 步绿（哈希钉版整装、
+  lazy/SQL/parquet、SQL/quantile/parquet、同夹具
+  totals 交叉一致）；本地 POC 先行同绿。真实用户
+  数据集 NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
