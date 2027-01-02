@@ -1314,3 +1314,35 @@
 - 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
   CI△（本 workflow 绿，整仓终态另计）。不销账，
   QG 独立验收欠。
+
+## security-scan面（2027-01-01，SBOM赢家批次9，不销账）
+- 许可证先行裁定：gitleaks MIT、trivy Apache-2.0，均
+  CI/dev 门禁工具不随包。既有半成品核销不重复开发：
+  面10 已整套升级钉版（gitleaks 8.30.1 官方 tarball
+  sha256 + 官方 pre-commit hook、trivy 0.77.0 官方镜像
+  digest、ci/ci-cd/tools-verify/security_gate 同钉、
+  .gitleaks.toml+baseline、.trivyignore 零条目、SBOM
+  excluded 登记、NOTICE/registry 在册）。本批补缺：
+  专用 security-scan-verify 整套官方用法真跑、单出口
+  gitleaks_status/trivy_status、text-tools
+  gitleaks-check + trivy-check Hughes 入口（只查状态
+  不执行扫描/不启动 Docker/不读密钥）、批次守卫
+  tests/test_security_scan_face.py 5 passed、NOTICE/
+  registry 证据同批、批次10 eval 种子，scheduler
+  21 passed。
+- 删自研 0 行（如实）：运行期 leak_scan 与 sbom_value
+  判定层是产品契约非第二扫描器，不删。
+- 真跑：security-scan-verify run 53227348822 success
+  （SHA bb21f70e7）15/15 PASS：gitleaks tarball sha256、
+  dir 干净过/植入假钥匙 exit1 且报告脱敏、stdin 与
+  git 历史植入均检出脱敏；trivy fs 干净过、漏洞钉版
+  pillow 9.0.0 HIGH/CRITICAL exit1、secret 检出脱敏、
+  config misconfig Dockerfile exit1。红根因三轮已修：
+  植入 AWS 后缀含 8/9 超上游 A-Z2-7 字符集永不命中
+  （security_gate 自检同根潜伏同修）、trivy root 缓存
+  清理 PermissionError 掩盖结果改 runner uid +
+  --cache-dir。生产密钥轮换、registry 镜像扫描、DB
+  镜像 NOT_VERIFIED。
+- 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
+  CI△（本 workflow 绿，整仓终态另计）。不销账，
+  QG 独立验收欠。
