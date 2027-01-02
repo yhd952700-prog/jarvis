@@ -150,10 +150,10 @@
 - 回导实测：`memories.json` → `POST /v1/memory/import` 200，二次导入 `imported=0 / skipped=n`（幂等），导入后记忆仍为 1 条。
 - 验收脚本：`scripts/acceptance/readable_export_e2e.py`（29 项全 PASS，真实两账号实例、临时目录自动清理），已接入 `.github/workflows/multiuser-acceptance.yml`。2026-11-08 复跑实际输出：导出 98.6 ms / ZIP 7.6 KB / 17 个条目（含 `conversations/001-root-alpha.md`、`goals.md`、`employees.md`、`knowledge/`）。
 
-### 6.10 会话列表极限（1000 会话 × 500 轮）—— 达标，但有 2 个能力缺口
-- 数据集：50 万行 / 1000 会话 / 单会话 500 轮，DB 144.0 MB，索引 `idx_conv_principal`，灌入 13.6 s（`scripts/acceptance/session_scale_baseline.py`，临时目录清理）。
-- 实测（2026-11-08 复跑，Windows 本机、隔离实例、真实 HTTP，中位值）：首屏会话列表 **165.2 ms**（1000 会话、41040 字节、无分页）；界面挂载并发 20 个 history **763.6 ms**；打开 500 轮长会话 **37.0 ms**（109362 字节）；全部低于 2 秒门槛。
-- 能力缺口（不是慢，是没有入口）：会话列表与历史**都没有 limit/offset**，服务端无法翻页（库层 `LIMIT 100` 仅 **1.3 ms**，接入即可）；**没有会话搜索接口、界面也没有搜索框**，全表 `LIKE` 在 50 万行 **613.7 ms**，真要上线应建 FTS5。
+### 6.10 会话列表极限（1000 会话 × 500 轮）—— 已接 Actions 严格门
+- 数据集：50 万行 / 1000 会话 / 单会话 500 轮（`scripts/acceptance/session_scale_baseline.py`，隔离临时目录）。
+- 历史实测（2026-11-08，Windows 本机、真实 HTTP，中位值）：首屏会话列表 **165.2 ms**；界面挂载并发 20 个 history **763.6 ms**；打开 500 轮长会话 **37.0 ms**；全部低于 2 秒门槛。当时记的 2 个能力缺口（列表/历史无 limit/offset、无搜索接口）此后已补齐：会话/历史分页、全文搜索（tantivy 优先、FTS5 bigram 降级、单字扫描降级明说变慢）均已上线。
+- 现行门禁（database-90ba6bd17436）：GitHub Actions `session-scale-baseline` 工作流以 `--sessions 1000 --turns 500 --strict` 真跑隔离网关，任一行 p95 ≥ 2000 ms 或能力校验失败即红；证据行 `SESSION_SCALE_EVIDENCE`（行数/搜索 mode/total/各 p95）+ 报告 JSON 归档。脚本已改瞄现行契约（主人回环 local-session、注册/密码登录钉 404、`owner_principal=owner` 造数）；tantivy 冷建索引耗时单独记 `search_warmup_ms` 披露，计时轮测稳态。接线由 `tests/test_session_scale_baseline_workflow_guard.py` 钉住，网关搜索有界拉取（只拉本页窗口、不再分页拉满命中集）由 `tests/test_session_search_bounded_fetch.py` 钉住。
 
 ---
 

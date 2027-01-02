@@ -1,0 +1,131 @@
+name: session-scale-baseline
+
+# Session scale baseline Actions face (database-90ba6bd17436):
+# scripts/acceptance/session_scale_baseline.py seeds an isolated
+# gateway with 1000 sessions x 500 turns = 500k rows (owner
+# local-session contract, register/login pinned 404 in-script)
+# and gates real HTTP p95 < 2000ms for session-list pagination,
+# history pagination, full-text search (tantivy-bigram priority,
+# FTS5-bigram fallback, mode reported honestly), single-char
+# scan degradation notice, and 20x concurrent history mount.
+# --strict: any SLOW row or failed capability check exits 1.
+# Cold tantivy index build (first search) is disclosed as
+# search_warmup_ms in the report/evidence, not hidden in p95.
+# No production data, no secrets: isolated temp data dir only.
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/session-scale-baseline.yml"
+      - "scripts/acceptance/session_scale_baseline.py"
+      - "scripts/acceptance/account_tree_e2e.py"
+      - "src/gateway/chat.py"
+      - "src/ai/conversation_store.py"
+      - "src/common/fulltext_search.py"
+      - "tests/test_session_scale_baseline_workflow_guard.py"
+      - "tests/test_session_search_bounded_fetch.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  pull_request:
+    paths:
+      - ".github/workflows/session-scale-baseline.yml"
+      - "scripts/acceptance/session_scale_baseline.py"
+      - "scripts/acceptance/account_tree_e2e.py"
+      - "src/gateway/chat.py"
+      - "src/ai/conversation_store.py"
+      - "src/common/fulltext_search.py"
+      - "tests/test_session_scale_baseline_workflow_guard.py"
+      - "tests/test_session_search_bounded_fetch.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  session-scale-baseline:
+    name: session-scale-baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Gateway sidecar requires the pinned Node (same pin as
+      # backup-restore-e2e / .nvmrc); wrong Node makes gateway
+      # faces 500/503 instead of testing session scale.
+      - name: Set up Node (pinned, dual-engine sidecar)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned, same as ci.yml)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Heavy precheck (disk, runtimes, memory)
+        run: |
+          df -h .
+          free -h
+          python --version
+          node --version
+
+      # Full scale, strict: 1000 sessions / 500k rows, p95 gate
+      # inside the script is a real check (exit 1), not a printed
+      # verdict. Evidence line carries rows/mode/p95s.
+      - name: Session scale baseline (1000 sessions, 500k rows, strict)
+        timeout-minutes: 45
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/session-scale-evidence
+          TMPDIR=/tmp python scripts/acceptance/session_scale_baseline.py \
+            --sessions 1000 --turns 500 --strict \
+            --json-report /tmp/session-scale-evidence/report.json \
+            2>&1 | tee /tmp/session-scale-evidence/session-scale.log
+          grep -E "SESSION_SCALE_EVIDENCE" \
+            /tmp/session-scale-evidence/session-scale.log
+          python - <<'PY'
+          import json
+          ev = json.load(open("/tmp/session-scale-evidence/report.json"))
+          assert ev["dataset"]["rows"] == 500000, ev["dataset"]
+          assert ev["dataset"]["sessions"] == 1000, ev["dataset"]
+          assert ev["slow_count"] == 0, ev["bottlenecks"]
+          assert ev["check_fail_count"] == 0, ev["checks"]
+          print("SESSION_SCALE_REPORT_OK "
+                f"rows={ev['dataset']['rows']} "
+                f"warmup_ms={ev['search_warmup_ms']} "
+                f"warmup_mode={ev['search_warmup_mode']}")
+          PY
+
+      - name: Archive scale evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: session-scale-baseline-evidence
+          path: /tmp/session-scale-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true

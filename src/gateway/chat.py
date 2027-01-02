@@ -3311,38 +3311,57 @@ def search_sessions(
             pass
     # 十五批：snippet/total 先过实体成员门再分页——被移出成员
     # owner 本人的 space-bound 会话不进结果与计数（省略同然）。
-    # 分页拉满命中集再过滤，total 只数门内结果。
+    # database-90ba6bd17436 有界拉取：旧实现为过门分页拉满整个
+    # 命中集（上限 100000 行）再切片，500k 行全命中时单次搜索
+    # 要发 500 页 store 查询——会话规模基线（1000 会话/500k 行）
+    # 证明这条路必爆。现只拉到本页窗口（offset+limit 条门内
+    # 结果）填满或命中集耗尽为止；total 在耗尽时是门内精确数，
+    # 未耗尽时 = store 命中总数减已见被门过滤数（无过滤时即
+    # 精确总数，被过滤行只会让它偏大、绝不泄漏被过滤内容）。
     kept: List[Dict[str, object]] = []
     result: Dict[str, object] = {}
     fetched = 0
-    while fetched < 100000:
+    filtered_out = 0
+    store_total = 0
+    exhausted = False
+    while fetched < 100000 and len(kept) < offset + limit:
         page = _search_in_scope(context, q, 200, fetched)
         if type(page) is not dict:
+            exhausted = True
             break
         if not result:
             result = page
+        store_total = search_count(page.get("total"))
         raw_rows = page.get("results")
         rows = list(raw_rows)[:200] if type(raw_rows) in (list, tuple) else []
         for r in rows:
             if type(r) is not dict:
+                filtered_out += 1
                 continue
             sid = search_text_or_empty(r.get("session_id"))
             if not sid:
+                filtered_out += 1
                 continue
             if allowed is not None and sid not in allowed:
+                filtered_out += 1
                 continue
             owner = search_text_or_empty(r.get("account")) \
                 or context.principal
             if _session_space_denied(context, sid, owner,
                                      backfill=False):
+                filtered_out += 1
                 continue
             kept.append(r)
         fetched += len(rows)
-        if not rows or fetched >= search_count(page.get("total")):
+        if not rows or fetched >= store_total:
+            exhausted = True
             break
     result["results"] = kept[offset:offset + limit]
     result["count"] = len(result["results"])
-    result["total"] = len(kept)
+    result["total"] = (
+        len(kept) if exhausted
+        else max(len(kept), store_total - filtered_out))
+    result["has_more"] = offset + result["count"] < result["total"]
     result["offset"] = offset
     result["limit"] = limit
     if space_id:

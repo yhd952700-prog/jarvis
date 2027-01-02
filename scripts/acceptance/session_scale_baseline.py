@@ -6,7 +6,8 @@
 
 * 会话列表分页 —— ``GET /v1/chat/sessions?limit=50&offset=0/50``；
 * 单会话历史分页 —— ``GET /v1/chat/history?session_id=...&limit=200&offset=0/200``；
-* 历史搜索 —— ``GET /v1/sessions/search?q=...``（FTS5 bigram 索引）；
+* 历史搜索 —— ``GET /v1/sessions/search?q=...``（tantivy 优先、
+  FTS5 bigram 降级，mode 如实报）；
 * 降级路径 —— 单字中文查询必须回退逐行扫描，并明说"搜索变慢"；
 * 索引体积 —— ``dbstat`` 统计 ``conversation_fts%`` 页大小。
 
@@ -17,10 +18,20 @@
     .venv\\Scripts\\python.exe scripts/acceptance/session_scale_baseline.py `
         --sessions 1000 --turns 500 --keep
 
-判红条件（可直接进 preflight）：
+判红条件（``--strict``，Actions session-scale-baseline 工作流
+database-90ba6bd17436）：
 * 任一行 p95 >= 2000 ms；
-* 搜索 ``mode`` 不是 ``fts5-bigram`` 或 ``ready=false``；
+* 搜索 ``mode`` 不是 ``tantivy-bigram``/``fts5-bigram``、
+  ``degraded`` 或 ``ready=false``；
 * 会话分页 ``count`` 不等于请求的 limit，或 ``total`` 不等于会话数。
+
+现行契约（legacy12）：注册/密码登录已删（脚本内钉 404），主人经
+回环 ``POST /v1/auth/local-session`` 直达（principal=owner）；
+造数键 ``jarvis-owner-session-XXXX`` 且 ``owner_principal=owner``
+与真实 append 落盘同形。tantivy 索引首次搜索时在网关内冷建
+（500k 文档），脚本先发一次不计时的预热搜索并把冷建耗时记进
+报告 ``search_warmup_ms`` 如实披露，计时轮测稳态 p95——冷建
+不藏进 p95、也不假装不存在。
 """
 from __future__ import annotations
 
@@ -120,7 +131,7 @@ def _seed(db_path: str, principal: str, sessions: int, turns: int) -> Dict[str, 
     connection = connect_sqlite(
         db_path, timeout=60, busy_timeout_ms=60000,
         synchronous="NORMAL")
-    rows: List[Tuple[str, int, str, str, float]] = []
+    rows: List[Tuple[str, int, str, str, float, str]] = []
     base_ts = time.time() - sessions * turns
     for s in range(sessions):
         key = f"jarvis-{principal}-session-{s:04d}"
@@ -132,11 +143,13 @@ def _seed(db_path: str, principal: str, sessions: int, turns: int) -> Dict[str, 
                 f"并给出一个可以直接执行的下一步。本会话主题：{topic}。"
                 f"（压测占位文本，长度贴近真实消息）"
             )
-            rows.append((key, turn, role, text, base_ts + s * turns + turn))
+            rows.append((key, turn, role, text,
+                         base_ts + s * turns + turn, principal))
     started = time.perf_counter()
     connection.executemany(
-        "INSERT INTO conversation_turns (principal_id, turn, role, content, created_at) "
-        "VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO conversation_turns "
+        "(principal_id, turn, role, content, created_at, owner_principal) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
         rows,
     )
     connection.commit()
@@ -194,20 +207,27 @@ def _index_stats(db_path: str) -> Dict[str, Any]:
     return {"index_bytes": index_bytes, "db_bytes": total_bytes}
 
 
-def _register_root(inst: Instance) -> str:
-    status, _ = request(
-        "POST", inst.base + "/v1/accounts/register",
-        {"principal": "root1", "password": "rootpass123", "display_name": "主账号"},
-    )
-    if status != 200:
-        raise RuntimeError(f"注册根账号失败：{status}")
+OWNER = "owner"
+
+
+def _local_session(inst: Instance) -> str:
+    """现行唯一入口：回环 local-session 直达主人（legacy12；
+    注册/密码登录已删并钉 404，不许靠复活旧面造数）。"""
+    for path, payload in (
+        ("/v1/accounts/register",
+         {"principal": "root1", "password": "x", "display_name": "x"}),
+        ("/v1/auth/login", {"principal": OWNER, "secret": "x"}),
+    ):
+        status, _ = request("POST", inst.base + path, payload)
+        if status != 404:
+            raise RuntimeError(f"已删路由 {path} 应 404，实得 {status}")
     status, body = request(
-        "POST", inst.base + "/v1/auth/login",
-        {"principal": "root1", "secret": "rootpass123"},
+        "POST", inst.base + "/v1/auth/local-session",
+        {"client": "web"}, headers={"Origin": inst.base},
     )
     token = body.get("access_token") or ""
-    if status != 200 or not token:
-        raise RuntimeError(f"根账号登录失败：{status} {body}")
+    if status != 200 or not token or body.get("principal") != OWNER:
+        raise RuntimeError(f"local-session 失败：{status} {body}")
     return token
 
 
@@ -228,9 +248,9 @@ def run(args: argparse.Namespace) -> int:
     }
     inst = Instance("jarvis-scale-")
     try:
-        token = _register_root(inst)
+        token = _local_session(inst)
         db_path = inst.env["CONVERSATION_DB_PATH"]
-        seed = _seed(db_path, "root1", args.sessions, args.turns)
+        seed = _seed(db_path, OWNER, args.sessions, args.turns)
         report["dataset"] = seed
 
         index = _build_index(db_path)
@@ -276,12 +296,14 @@ def run(args: argparse.Namespace) -> int:
         _, older_body = older["value"]
         latest_count = len(latest_body.get("history") or [])
         older_count = len(older_body.get("history") or [])
-        expected_messages = args.turns * 2
+        # 造数每轮一行（user/assistant 交替），单会话行数 = turns；
+        # 旧口径 turns*2 与造数不一致、校验恒假（本批修正）。
+        expected_messages = args.turns
         report["checks"].append(
             {
                 "name": "历史分页 limit=200",
                 "ok": latest_count == min(200, expected_messages)
-                and older_count == max(0, expected_messages - 200)
+                and older_count == min(200, max(0, expected_messages - 200))
                 and int(latest_body.get("total") or 0) == expected_messages
                 and bool(latest_body.get("has_more")) == (expected_messages > 200),
                 "detail": f"最新页 {latest_count} 条 / 更早页 {older_count} 条 / "
@@ -289,7 +311,22 @@ def run(args: argparse.Namespace) -> int:
             }
         )
 
-        # ── 搜索：常见 2 字 / 3 字 / 英文 / 单字降级 ──────────────
+        # ── 搜索预热（不计时，如实披露冷建）──────────────────────
+        # tantivy 索引在首次搜索时于网关内冷建（500k 文档）；预热
+        # 一次把冷建耗时单独记账，计时轮只测稳态。预热本身失败
+        # 即真失败，不吞。
+        warm_started = time.perf_counter()
+        warm_status, warm_body = get(
+            "/v1/sessions/search?q="
+            + urllib.parse.quote("复盘") + "&limit=20&offset=0")
+        report["search_warmup_ms"] = round(
+            (time.perf_counter() - warm_started) * 1000, 1)
+        report["search_warmup_mode"] = warm_body.get("mode")
+        if warm_status != 200:
+            raise RuntimeError(
+                f"搜索预热失败：{warm_status} {warm_body}")
+
+        # ── 搜索：常见 2 字 / 3 字 / 主题词 / 单字降级 ───────────
         searches = {
             "常见 2 字（复盘）": "复盘",
             "3 字短语（季度复盘）": "季度复盘",
@@ -306,8 +343,9 @@ def run(args: argparse.Namespace) -> int:
         _, scan_body = search_timing["单字降级（客）"]["value"]
         report["checks"].append(
             {
-                "name": "搜索走 FTS5 索引",
-                "ok": fts_body.get("mode") == "fts5-bigram"
+                "name": "搜索走全文索引（tantivy/FTS5）",
+                "ok": fts_body.get("mode") in ("tantivy-bigram", "fts5-bigram")
+                and not fts_body.get("degraded")
                 and bool(fts_body.get("ready"))
                 and int(fts_body.get("total") or 0) > 0,
                 "detail": f"mode={fts_body.get('mode')} ready={fts_body.get('ready')} "
@@ -435,11 +473,25 @@ def run(args: argparse.Namespace) -> int:
         else:
             print("\n瓶颈：无（p95 全部低于 2 秒，能力校验全绿）")
 
-        os.makedirs(os.path.join(REPO, ".acceptance", "session_scale"), exist_ok=True)
-        out = os.path.join(REPO, ".acceptance", "session_scale", "report.json")
+        out = args.json_report or os.path.join(
+            REPO, ".acceptance", "session_scale", "report.json")
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         with open(out, "w", encoding="utf-8") as handle:
             json.dump(report, handle, ensure_ascii=False, indent=2)
         print(f"\n报告：{out}")
+        p95 = {r["name"]: r["ms_p95"] for r in report["rows"]}
+        print(
+            "SESSION_SCALE_EVIDENCE "
+            f"sessions={args.sessions} turns={args.turns} "
+            f"rows={seed['rows']} db_bytes={seed['db_bytes']} "
+            f"index_bytes={fts.get('index_bytes')} "
+            f"search_mode={fts_body.get('mode')} "
+            f"search_total={fts_body.get('total')} "
+            f"warmup_ms={report['search_warmup_ms']} "
+            f"slow_count={report['slow_count']} "
+            f"check_fail_count={report['check_fail_count']} "
+            "p95_ms=" + ",".join(
+                f"{name}:{value}" for name, value in p95.items()))
         if args.strict and (report["slow_count"] or report["check_fail_count"]):
             return 1
         return 0
@@ -456,6 +508,8 @@ def _parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--port-base", type=int, default=25080)
     parser.add_argument("--data-root", default=None)
     parser.add_argument("--keep", action="store_true", help="保留临时数据目录")
+    parser.add_argument("--json-report", default=None,
+                        help="报告 JSON 路径（默认 .acceptance/session_scale/report.json）")
     parser.add_argument("--strict", action="store_true", help="超 2 秒或能力校验失败时退出码 1")
     return parser.parse_args(argv)
 
