@@ -2413,7 +2413,11 @@
   hot-skills-fourteen 为合集条目非单仓、humanize/
   inflect/intervaltree/jaconv/jellyfish/jieba/
   jmespath/jsonpatch/langcodes 已登记声明跳过）。
-- 真跑：run 53302275160 failure（grype orjson
-  Critical，见上）；撤锁后重派终态回填。
-- 五条件：google/skills 待重派终态，home-assistant
-  真装✗真跑✗阻断，不销账，送 QG。
+- 真跑：首派 run 53302275160 failure（grype orjson
+  Critical，见上）；撤锁修复 3188e9d03 后重派
+  tools-verify run 53303174661 success @3188e9d03，
+  批次34步绿，日志 GOOGLE_SKILLS_POC pin=6b178b3d204f
+  index=243 skills=245 plugins=9 unindexed=2 +
+  HA_POC blocked orjson Critical 撤锁未装。
+- 五条件：google/skills 真跑✓入口✓配套✓CI✓，
+  home-assistant 真装✗真跑✗阻断，不销账，送 QG。
