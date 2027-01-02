@@ -1925,6 +1925,12 @@
   钉版 + 哈希钉版闭包整装）。缓冲 upcoming 空，批次26
   tauri+netbird 种子已补（scheduler SEED，核重复：
   crawl4ai/graphify 已交付勿再种、批次1-25 各面已做）。
-- 真跑：待 tools-verify 终态回填。
-- 五条件：真装/真跑待 Actions 终态；入口✓ 配套✓。
+- 真跑：tools-verify run 53268632704 success
+  @f8e83569f，opik+whisper-cpp 步绿（模型+样本
+  sha256 OK、transcript JFK 引文、OPIK_WHISPER_POC
+  opik=2.5.16 pywhispercpp=1.5.3 segments=2
+  contains=1.0 levenshtein=1.0000）；守卫 4 passed。
+  真用户音频/数据 NOT_VERIFIED。
+- 五条件：真装✓真跑✓（POC 面）入口✓配套✓
+  CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
