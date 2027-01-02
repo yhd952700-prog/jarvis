@@ -1,4 +1,4 @@
-"""Wiring guard: operator/forensic/bench scripts e2e batch 1.
+"""Wiring guard: operator/forensic/bench scripts e2e batches 1-2.
 
 database-f93d236e8785: audit item 2 in
 docs/database-not-verified-terminal-audit-20270101.md pinned ten
@@ -9,10 +9,13 @@ step, trigger path, or evidence assertion is deleted, if the
 re-aimed scripts regress to the deleted register/login contract,
 or if a still-pinned script is quietly claimed wired.
 
+Batch 2 (database-28b0e31a6d0d) re-aims audit_traceability_e2e
+to local-session owner/employee scope and
+usage_ledger_reconciliation to owner contract + stub provider
+(Ollama wire shape, deterministic provider usage; not a real
+Ollama model claim), both wired with evidence lines.
 Still pinned (per-script disposition in the audit doc):
-audit_traceability_e2e (multi-account tree deleted),
 local_attack_surface_e2e (Windows DACL/named-pipe core),
-usage_ledger_reconciliation (needs local Ollama model),
 measure_coldstart_fsync (filesystem-class bench numbers).
 """
 from __future__ import annotations
@@ -32,12 +35,14 @@ WIRED = (
     ("scripts/acceptance/audit_chain_key_e2e.py",
      "AUDIT_CHAIN_KEY_EVIDENCE"),
     ("scripts/lifespan_live_smoke.py", "LIFESPAN_SMOKE_EVIDENCE"),
+    ("scripts/acceptance/audit_traceability_e2e.py",
+     "AUDIT_TRACEABILITY_EVIDENCE"),
+    ("scripts/acceptance/usage_ledger_reconciliation.py",
+     "USAGE_LEDGER_EVIDENCE"),
 )
 
 PINNED = (
-    "audit_traceability_e2e",
     "local_attack_surface_e2e",
-    "usage_ledger_reconciliation",
     "measure_coldstart_fsync",
 )
 
@@ -46,7 +51,7 @@ def _workflow() -> str:
     return WORKFLOW.read_text(encoding="utf-8")
 
 
-def test_workflow_wires_six_scripts_with_evidence():
+def test_workflow_wires_eight_scripts_with_evidence():
     text = _workflow()
     for script, evidence in WIRED:
         # Trigger path (push + pull_request) and the run step.
@@ -79,6 +84,20 @@ def test_reaimed_scripts_use_local_session_owner_contract():
     assert "LIFESPAN_SMOKE_EVIDENCE" in lifespan
     # Headless absence must fail, never silently skip.
     assert 'check("headless_available", False' in lifespan
+    trace = (ROOT / "scripts/acceptance/audit_traceability_e2e.py"
+             ).read_text(encoding="utf-8")
+    assert "/v1/auth/local-session" in trace
+    assert "AUDIT_TRACEABILITY_EVIDENCE" in trace
+    # Deleted surfaces only as 404 negative controls, never as
+    # a bootstrap path (no register/login helper calls).
+    assert "deleted surface stays 404" in trace
+    usage = (ROOT / "scripts/acceptance/usage_ledger_reconciliation.py"
+             ).read_text(encoding="utf-8")
+    assert "/v1/auth/local-session" in usage
+    assert "USAGE_LEDGER_EVIDENCE" in usage
+    assert "prompt_eval_count" in usage
+    assert "NOT a real" in usage or "does NOT prove a real" in usage
+    assert "ollama_ready" not in usage
 
 
 def test_pinned_scripts_not_claimed_wired():
@@ -86,7 +105,7 @@ def test_pinned_scripts_not_claimed_wired():
     audit = AUDIT.read_text(encoding="utf-8")
     for name in PINNED:
         # Named as pinned in the audit doc with its disposition;
-        # never run as a workflow step in batch 1.
+        # never run as a workflow step yet.
         assert name in audit, name
         assert f"python scripts/{name}.py" not in text, name
         assert f"python scripts/acceptance/{name}.py" not in text, name

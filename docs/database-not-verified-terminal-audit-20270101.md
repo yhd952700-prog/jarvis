@@ -80,22 +80,33 @@ AUDIT_CHAIN_KEY_EVIDENCE checks=49 failed=0,
 LIFESPAN_SMOKE_EVIDENCE passed=23 total=23 (headless
 desktop1440/mobile390 zero pageerrors).
 
-Still PINNED NOT_VERIFIED, per-script disposition (batch 2/3
+Operator scripts batch 2 (database-28b0e31a6d0d, 2027-01-01):
+two more scripts re-aimed and wired into the same workflow,
+each step asserting its evidence line (guard extended same
+batch). Verification run id is recorded below once the Actions
+terminal lands; until then this batch is WIRED, not VERIFIED:
+
+- `audit_traceability_e2e` re-aimed from the deleted
+  multi-account tree to loopback local-session owner/employee
+  scope (hire/assign/delete/export traceability, boundary,
+  tamper detection, 200-op retention; register/login asserted
+  404) -- AUDIT_TRACEABILITY_EVIDENCE.
+- `usage_ledger_reconciliation` re-aimed to owner contract +
+  in-process stub provider on the Ollama wire shape with
+  deterministic provider usage (11/7 tokens, estimated=0;
+  timeout/401/429/budget/foreign-key rounds add no rows;
+  ledger-audit correlation join) -- USAGE_LEDGER_EVIDENCE.
+  This is explicitly NOT a real Ollama `qwen2.5:3b` model
+  claim; a real-model run remains a local-machine check.
+
+Still PINNED NOT_VERIFIED, per-script disposition (batch 3
 seeds in the scheduler pool):
 
-- `audit_traceability_e2e`: built on the deleted multi-account
-  tree (register/login, three accounts, sub-account subtree
-  audit scope). Unlock: redesign to owner/employee scope (or a
-  retire decision), then Actions face with evidence line.
 - `local_attack_surface_e2e`: core checks are Windows-only
   (win32security DACL readback, named-pipe identity) plus stale
   register/login. A Linux partial run skipping the DACL/pipe
   core would be fake green. Unlock: windows-runner workflow +
   owner re-aim.
-- `usage_ledger_reconciliation`: success rounds need a local
-  Ollama `qwen2.5:3b` provider plus stale multi-account
-  register/login. Unlock: Actions Ollama service or stub-
-  provider re-aim, plus owner contract.
 - `measure_coldstart_fsync`: bench numbers are filesystem-class
   dependent by its own docstring (work dir must share the real
   data filesystem, /home btrfs + user quota; CI overlay numbers
@@ -175,8 +186,9 @@ above truly run the same code. It does not upgrade item 3.
 
 Exactly three live NOT_VERIFIED debts, each with owner + unlock:
 cross-version archive face (item 1, needs a real 0.1.0 archive
-nobody has), four operator scripts still pinned (item 2 batch
-2/3; six batch-1 faces VERIFIED run `53247523557`), whole-CI terminal +
+nobody has), two operator scripts still pinned (item 2 batch 3;
+six batch-1 faces VERIFIED run `53247523557`, two batch-2 faces
+wired pending their Actions terminal), whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions).
 PG concurrency (item 4) closed by run `53246896700` above.
 Seven-debt repayment is not claimed.
