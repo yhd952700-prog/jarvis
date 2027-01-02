@@ -2254,6 +2254,7 @@ jobs:
       - name: P0 ephemeral DB - PG concurrent-write hash-set drill
         if: ${{ !cancelled() }}
         run: |
+          set -o pipefail  # cluster8: | tee must not mask drill rc
           python -u scripts/pg_concurrent_write_drill.py | tee pg-drill-evidence.txt
           grep -q '^PG_DRILL_EVIDENCE ' pg-drill-evidence.txt
 
