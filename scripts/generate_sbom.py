@@ -763,6 +763,13 @@ OSS_FACE_COMPONENTS = (
      "not in default bundle",
      "https://github.com/secure-systems-lab/securesystemslib",
      "security", "optional"),
+    ("context7-mcp", "4.9.22", "MIT",
+     "pkg:npm/%40upstash/context7-mcp@4.9.22",
+     "OSS batch 11 library-docs MCP preset exact pin "
+     "(context7-check probe, tools-verify POC); hosted docs "
+     "lookup owner-enabled only, not bundled",
+     "https://github.com/upstash/context7",
+     "mcp-preset", "excluded"),
 )
 
 

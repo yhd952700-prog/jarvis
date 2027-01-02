@@ -20,6 +20,9 @@ on:
       - "scripts/promptfoo_eval_poc.py"
       - "eval/promptfoo/promptfooconfig.yaml"
       - "src/common/promptfoo_status.py"
+      - "scripts/code_intel_poc.py"
+      - "src/common/context7_status.py"
+      - "tests/test_code_intel_batch11.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -140,6 +143,9 @@ jobs:
 
       - name: promptfoo whole-package deterministic eval POC (face 5)
         run: python scripts/promptfoo_eval_poc.py
+
+      - name: codegraph + context7 whole-package POC (batch 11)
+        run: python scripts/code_intel_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

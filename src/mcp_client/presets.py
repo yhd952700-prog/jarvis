@@ -259,7 +259,9 @@ PRESETS: List[Dict[str, Any]] = [
         "启用后联网查文档。",
         "transport": "stdio",
         "command": "npx",
-        "args": ["-y", "@upstash/context7-mcp"],
+        # Pinned to src.common.context7_status.PRESET_ARGS
+        # (batch 11: unpinned preset was the gap).
+        "args": ["-y", "@upstash/context7-mcp@4.9.22"],
         "env": None,
         "requires_credential": False,
         "credential_env": "",

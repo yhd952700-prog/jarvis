@@ -7,7 +7,7 @@ def test_context7_preset_from_cc_switch():
     assert len(by_id) == len(PRESETS) == 16
     c = by_id["context7"]
     assert c["command"] == "npx"
-    assert c["args"] == ["-y", "@upstash/context7-mcp"]
+    assert c["args"] == ["-y", "@upstash/context7-mcp@4.9.22"]  # batch11 pinned
     assert c["requires_credential"] is False
     assert c["env"] is None
 

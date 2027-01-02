@@ -331,6 +331,29 @@
   4m27s 全步 success）。生产/真模型
   评测 NOT_VERIFIED（无真模型、模型评分须 Hughes 选 grader
   +批准）。面不销账，送 QG。
+- 批次11 代码智能（2027-01-01 sbom-dcd20609db30）：
+  context7 赢家闭环——@upstash/context7-mcp 4.9.22 MIT
+  （LICENSE 逐字读官方 tarball，Copyright (c) 2021 Upstash,
+  Inc.，unpacked 465862 字节）唯一库文档检索面；原预置未钉版
+  是真缺口，本批钉版与单一出口 context7_status 同一 pin，
+  context7-check 入口 probe 本机真启官方 MCP（initialize +
+  tools/list 见 resolve-library-id/query-docs，无密钥、不发
+  文档查询），CI POC 走同一 probe。托管索引闭源、文档查询
+  联网须主人启用预置，托管查文档 NOT_VERIFIED，返回文档
+  作不可信数据。codegraph 选一落选——@colbymchenry/
+  codegraph 1.6.7 MIT（package.json 声明，npm 包内无
+  LICENSE 文件，unpacked 1867271 字节，平台二进制
+  optionalDependencies）整套官方真跑夹具通过（init 索引
+  1 文件 3 节点 3 边、callers helper→main_entry、遥测
+  CODEGRAPH_TELEMETRY=0 硬关），但 graphify 已是唯一
+  Space 隔离代码图谱权威（发行锁随包、网关 API 在位），
+  codegraph 遥测默认开+daemon/watcher+自动接线面不作
+  第二权威，四类队列 1类→3类（62/111，总数 298 不变），
+  无预置/入口可删零删除诚实。五条件（context7）：真装✓
+  （CI npx 官方包）真跑✓（tools-verify 终态见本批 run）
+  入口✓（probe 真启官方 MCP）配套✓（NOTICE/registry/
+  守卫/队列同批，SBOM 见本批 regen）CI 待本 SHA 终态。
+  面不销账，送 QG。
 
 ### 面 6：图表 → Apache ECharts 6.1.0（Apache-2.0）2026-12-31
 - 换哪面：chart_echarts_spec 只出规格 JSON 的假面（自研手拼

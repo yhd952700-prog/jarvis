@@ -247,6 +247,10 @@ _CATALOG = [
      "钉版遥测硬关；输入 run 真跑固定确定性套件 echo 无模型"
      "不花钱，输入 status 查状态；模型评分须批准）",
      "promptfoo", "MIT"),
+    ("context7-check", "库文档检索（Context7 官方 MCP 钉版、"
+     "MIT；输入 probe 本机真启官方服务器查工具表不带密钥"
+     "不查文档，输入 status 查状态；联网查文档须启用预置）",
+     "@upstash/context7-mcp", "MIT"),
     ("scrapling-check", "网页抓取状态（Scrapling 钉版预置、"
      "自适应元素重定位，只查状态不抓取不联网，运行抓取须批准）",
      "scrapling", "BSD-3-Clause"),
@@ -869,6 +873,9 @@ _EXAMPLES: Dict[str, Any] = {
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
+    "context7-check": ("输入 probe 本机真启 Context7 官方 MCP "
+                        "查工具表（无密钥不查文档）；输入 status 查状态",
+                        "probe", {}),
     "scrapling-check": ("输入 status 查 Scrapling 抓取预置状态", "status", {}),
     "qdrant-check": ("输入 status 查 Qdrant 向量检索状态", "status", {}),
     "paddleocr-check": ("输入 status 查 PaddleOCR OCR 预置状态", "status", {}),
@@ -3365,6 +3372,23 @@ def _run_promptfoo_check(text: str,
     raise _bad("promptfoo-check text must be: status or run")
 
 
+def _run_context7_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.context7_status import (
+        context7_status, probe_context7_mcp)
+
+    if options:
+        raise _bad("context7-check takes no options")
+    verb = text.strip().lower()
+    if verb == "status":
+        return context7_status()
+    if verb == "probe":
+        # Local stdio handshake only: no API key, no docs query,
+        # no caller library/query is accepted.
+        return probe_context7_mcp()
+    raise _bad("context7-check text must be: status or probe")
+
+
 def _run_scrapling_check(text: str,
                          options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.scrapling_status import scrapling_status
@@ -5340,6 +5364,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "whisper-cpp-check": _run_whisper_cpp_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
+    "context7-check": _run_context7_check,
     "scrapling-check": _run_scrapling_check,
     "qdrant-check": _run_qdrant_check,
     "paddleocr-check": _run_paddleocr_check,

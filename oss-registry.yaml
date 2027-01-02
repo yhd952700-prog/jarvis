@@ -6222,12 +6222,19 @@ non_python_components:
     source: https://github.com/farion1231/cc-switch
     evidence: 165288 stars, LICENSE MIT Copyright (c) 2025 Jason Young read; desktop Tauri app Linux AppImage 104458744 bytes no library, provider preset endpoints untested so not imported per vendor preset rule; only mcpPresets.ts context7 entry adapted into src/mcp_client/presets.py, other four presets already present.
   - name: context7-mcp
-    version: 4.9.21
+    version: 4.9.22
     license: MIT
     category: mcp-preset
     shipped: false
     source: https://github.com/upstash/context7
-    evidence: npm @upstash/context7-mcp 4.9.21 MIT unpacked 464695 bytes; optional MCP preset context7 in src/mcp_client/presets.py invoked via npx when owner adds/enables, not bundled.
+    evidence: npm @upstash/context7-mcp 4.9.22 MIT LICENSE Copyright (c) 2021 Upstash Inc. read verbatim from tarball, unpacked 465862 bytes; batch11 preset pinned to single exit src/common/context7_status.py, context7-check probe starts official MCP locally initialize+tools/list (resolve-library-id/query-docs) no API key no docs query, hosted docs lookup outbound owner-enabled only NOT_VERIFIED, not bundled.
+  - name: codegraph
+    version: 1.6.7
+    license: MIT
+    category: code-graph
+    shipped: false
+    source: https://github.com/colbymchenry/codegraph
+    evidence: npm @colbymchenry/codegraph 1.6.7 MIT per package.json, tarball ships no LICENSE file, unpacked 1867271 bytes, platform binaries as optionalDependencies; batch11 whole official package ran on fixture (init indexed 1 file 3 nodes 3 edges, callers helper -> main_entry, telemetry hard-off CODEGRAPH_TELEMETRY=0), lost code-graph choose-one to graphify sole Space-isolated authority, class1->3, no entry/preset, not installed as second authority, not bundled.
   - name: freefall
     version: preset
     license: MIT
