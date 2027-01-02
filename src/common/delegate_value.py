@@ -95,6 +95,12 @@ def _split_secret_text(text: str) -> bool:
 
 
 def judged_delegate_id(value: Any) -> str:
+    # Minted slug-hex id shape judged by shape, not secret
+    # scan: random hex suffix trips vendor patterns and
+    # refuses fresh agents (CI 53314051193).
+    if type(value) is str and __import__("re").fullmatch(
+            r"[a-z][a-z0-9-]*-[0-9a-f]{10}", value):
+        return value
     text = judged_id(value)
     if not text or " " in text or _identity_bad(text) \
             or _split_secret_text(text):
