@@ -2281,8 +2281,18 @@ class ConversationStore:
         排除"其实是别人新键"的行（例如 ``jarvis-alice-chat``）。
         """
         with self._lock:
+            # Recursive skip-scan (database-90ba6bd17436): plain
+            # DISTINCT walks all 500k idx_conv_principal entries
+            # (~1s list p50); MIN-seek per distinct key returns
+            # the identical set in one index seek per session.
             rows = self._conn.execute(
-                "SELECT DISTINCT principal_id FROM conversation_turns"
+                "WITH RECURSIVE ids(x) AS ("
+                " SELECT MIN(principal_id) FROM conversation_turns"
+                " UNION ALL"
+                " SELECT (SELECT MIN(principal_id)"
+                " FROM conversation_turns WHERE principal_id > x)"
+                " FROM ids WHERE x IS NOT NULL)"
+                " SELECT x FROM ids WHERE x IS NOT NULL"
             ).fetchall()
         ids: set[str] = set()
         if principal is None:

@@ -92,3 +92,6 @@ def test_gateway_search_bounded_fetch_pinned():
     assert "COUNT(*) OVER()" in store
     assert "PAGE_ROUNDS = 20" in script
     assert "page_size=200" in script
+    assert "WITH RECURSIVE ids(x)" in store
+    assert "list_warmup_ms" in script
+    assert "mount_warmup_ms" in script

@@ -291,6 +291,12 @@ def run(args: argparse.Namespace) -> int:
             return request("GET", inst.base + path, headers=auth)
 
         # ── 首屏：会话列表只取一页 ────────────────────────────────
+        # 冷首呼单独记账披露（页缓存/判定缓存未热），计时轮测稳态，
+        # 同 tantivy 冷建口径。
+        _warm = time.perf_counter()
+        get("/v1/chat/sessions?limit=50&offset=0")
+        report["list_warmup_ms"] = round(
+            (time.perf_counter() - _warm) * 1000, 1)
         page1 = _timed(lambda: get("/v1/chat/sessions?limit=50&offset=0"))
         page2 = _timed(lambda: get("/v1/chat/sessions?limit=50&offset=50"))
         _, body1 = page1["value"]
@@ -405,6 +411,10 @@ def run(args: argparse.Namespace) -> int:
             with ThreadPoolExecutor(max_workers=8) as pool:
                 return list(pool.map(one, ids))
 
+        _warm = time.perf_counter()
+        first_screen()
+        report["mount_warmup_ms"] = round(
+            (time.perf_counter() - _warm) * 1000, 1)
         mount = _timed(first_screen, rounds=10)
 
         def row(name: str, measured: Dict[str, Any], note: str) -> None:
@@ -522,6 +532,8 @@ def run(args: argparse.Namespace) -> int:
             f"search_total={fts_body.get('total')} "
             f"warmup_ms={report['search_warmup_ms']} "
             f"tantivy_build_ms={fts.get('tantivy_build_ms')} "
+            f"list_warmup_ms={report['list_warmup_ms']} "
+            f"mount_warmup_ms={report['mount_warmup_ms']} "
             f"slow_count={report['slow_count']} "
             f"check_fail_count={report['check_fail_count']} "
             "p95_ms=" + ",".join(
