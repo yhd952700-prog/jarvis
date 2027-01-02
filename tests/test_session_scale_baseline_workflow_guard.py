@@ -26,6 +26,7 @@ TRIGGER_PATHS = (
     "src/gateway/chat.py",
     "src/ai/conversation_store.py",
     "src/common/fulltext_search.py",
+    "src/common/search_tokens.py",
     "tests/test_session_scale_baseline_workflow_guard.py",
     "src/common/failure_value.py",
     "src/common/chat_value.py",

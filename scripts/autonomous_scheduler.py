@@ -603,6 +603,29 @@ SEED = [
      "honest, seven-debt not claimed",
      "Audit doc + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database done63 queue empty
+    # (audit refresh 3cf2dea46 QG pass, run 53320641205):
+    # residual tantivy_build_ms=30344.1 is still the largest
+    # disclosed cold cost; titles participant judgement is
+    # the smaller disclosed residual (titles 155.4ms/50 local
+    # decomposition, database-0fdfe311e9cc), so the tantivy
+    # residual is taken first, third pass.
+    ("database", "Session tantivy cold-build margin third pass",
+     1, "heavy",
+     "Residual cold tantivy rebuild 30344.1ms at 500k rows "
+     "run 53320641205 disclosed; root-cause decomposition "
+     "and bounded optimisation, semantics and 2000ms gate "
+     "unchanged, no cost moving, no rerun-as-fix",
+     "Actions session-scale success + tantivy_build_ms "
+     "evidence with margin, guard same batch, QG pass",
+     "replenish"),
+    ("database", "Database terminal audit refresh after tantivy third pass",
+     2, "light",
+     "Refresh NOT_VERIFIED terminal audit after tantivy "
+     "cold-build third pass; cross-version 0/4 pinned + "
+     "whole-CI owed honest, seven-debt not claimed",
+     "Audit doc + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

@@ -210,3 +210,59 @@ def test_unsafe_char_memo_equivalence():
     assert iv._has_control("季度\u200d复盘") is False
     assert iv._has_control("a\ufe0f") is True
     assert iv._has_control("\u4e2d\ufe0f") is False
+
+
+def test_segment_cached_verdict_path_equivalence(monkeypatch):
+    # Third pass (database-6b7a49c9c0c1): residual
+    # tantivy_build_ms=30344.1 run 53320641205; segment_text
+    # dominates the remaining rebuild. The cached-verdict
+    # path must replay only previously judged verdicts with
+    # identical tokens, and any unseen shape must still go
+    # through the TS judgement authority (_judge).
+    from src.common import search_tokens as st
+
+    samples = (
+        "第 0001 号会话 第 002 轮：请帮我把季度复盘的要点整理成三条，"
+        "并给出一个可以直接执行的下一步。本会话主题：季度复盘。"
+        "（压测占位文本，长度贴近真实消息）",
+        "hello world node.js c++ 3.14",
+        "café naïve über",
+        "日本語テストと한국어",
+        "a_b-c+d#e.f",
+        "季度复盘",
+        "x",
+    )
+    # First sight judges (authority), second sight replays.
+    for text in samples:
+        assert st.segment_text(text)
+    judged = []
+    real_judge = st._judge
+
+    def counting_judge(method, params, errors):
+        judged.append(method)
+        return real_judge(method, params, errors)
+
+    monkeypatch.setattr(st, "_judge", counting_judge)
+    for text in samples:
+        cached = st._segment_tokens_cached(text)
+        assert cached is not None, text
+        assert " ".join(cached) == st.segment_text(text), text
+    assert judged == [], judged
+    # Unseen shape (new length pattern) misses the cache and
+    # the authority is consulted again -- never invented.
+    unseen = "全新形状的句子没有见过这个长度组合啊啊啊"
+    assert st._segment_tokens_cached(unseen) is None
+    assert st.segment_text(unseen)
+    assert judged, "unseen shape must reach the TS judgement"
+    # Non-exact-str / empty inputs keep the authority path.
+    assert st._segment_tokens_cached("") is None
+    assert st._segment_tokens_cached(None) is None
+    assert st._segment_tokens_cached(123) is None
+    assert st.segment_text(None) == ""
+    # Gate number in the acceptance script unchanged.
+    from pathlib import Path
+    script = (Path(__file__).resolve().parents[1]
+              / "scripts/acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    assert "SLOW_THRESHOLD_MS = 2000.0" in script

@@ -160,7 +160,11 @@ def token_runs(text: Optional[str]) -> List[TokenRun]:
         params["codes"] = codes
     cache_key = None
     if kind == "ok" and not errors:
-        cache_key = tuple(codes)
+        # Class codes are <= 47 (script<=5, category<=3,
+        # joiner<=1), so the exact shape key is bytes: hashing
+        # a 70-int tuple per document was measurable in the
+        # 500k-doc cold rebuild (database-6b7a49c9c0c1).
+        cache_key = bytes(codes)
         hit = _RUNS_CACHE.get(cache_key)
         if hit is not None:
             return [
@@ -229,8 +233,58 @@ def expand_run(run: TokenRun) -> List[str]:
     return [lowered[i: i + 2] for i in range(verdict["count"])]
 
 
+def _segment_tokens_cached(text: Any) -> Optional[List[str]]:
+    """Cached-verdict segment path (database-6b7a49c9c0c1).
+
+    Residual tantivy_build_ms=30344.1 at 500k rows (run
+    53320641205) is now dominated by segment_text: local
+    decomposition of 20k scale-shaped docs rebuild 4636ms =
+    validated 657 + segment 856 warm-cache (3040 cold, IPC
+    first-sight shapes) + writer/commit remainder, with
+    stored_content 177 beside it. Every document still paid
+    token_runs/expand_run Python call machinery (~12 runs
+    per doc, _class_code call per char) even when every
+    verdict was already memoised. This path replays only
+    previously judged verdicts -- class codes, run spans,
+    expand actions, all exact-key memo hits; any miss
+    (unseen char, unseen shape, unseen expand length,
+    non-exact-str input) returns None and the caller takes
+    the full authority path, so first sight of any shape
+    still goes through the TS judgement and no verdict is
+    ever invented locally. Local 20k segment 864->523ms.
+    """
+    if type(text) is not str or not text:
+        return None
+    normalized = unicodedata.normalize("NFC", text)
+    codes = list(map(_CLASS_CACHE.get, normalized))
+    if None in codes:
+        return None
+    spans = _RUNS_CACHE.get(bytes(codes))
+    if spans is None:
+        return None
+    tokens: List[str] = []
+    for start, end, bigram in spans:
+        lowered = normalized[start:end].lower()
+        verdict = _EXPAND_CACHE.get(
+            (bool(bigram), len(lowered) if bigram else None))
+        if verdict is None:
+            return None
+        action = verdict.get("action")
+        if action == "single":
+            tokens.append(lowered)
+        elif action == "bigrams":
+            tokens.extend(
+                lowered[i:i + 2] for i in range(verdict["count"]))
+        else:
+            return None
+    return tokens
+
+
 def segment_tokens(text: Optional[str]) -> List[str]:
     """正文切成检索 token 列表：无空格脚本 bigram + 其余原词。"""
+    cached = _segment_tokens_cached(text)
+    if cached is not None:
+        return cached
     tokens: List[str] = []
     for run in token_runs(text):
         tokens.extend(expand_run(run))
