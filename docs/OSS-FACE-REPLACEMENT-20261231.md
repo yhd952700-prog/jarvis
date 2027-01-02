@@ -2776,7 +2776,10 @@
   app=counter click=inc count=1 + WATCHDOG_POC
   version=7.1.1 observer=polling created=a.txt
   modified=a.txt + BATCH40_POC_OK）；tools-verify
-  终态待推恢复分支后回填。真 TUI/真文件监视接线
-  NOT_VERIFIED。
+  run 53317170016 success @1c4c33c90（批次40步绿，
+  日志 TEXTUAL_POC/WATCHDOG_POC/BATCH40_POC_OK）+
+  SBOM regen/--check 绿（1284→1286 组件）。真 TUI/
+  真文件监视接线 NOT_VERIFIED。
 - 五条件：真装✓（wheel 哈希钉版）真跑✓（POC 面）
-  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
+  另计）。不销账，送 QG。
