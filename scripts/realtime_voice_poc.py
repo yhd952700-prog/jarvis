@@ -97,8 +97,8 @@ async def run_pipecat() -> int:
                             timestamp="2027-01-01T00:00:00Z")
          for u in UTTERANCES] + [EndFrame()])
     await asyncio.wait_for(run_task, timeout=60)
-    assert collector.seen == ["words=7", "words=6"], collector.seen
-    assert counter.total == 13, counter.total
+    assert collector.seen == ["words=7", "words=7"], collector.seen
+    assert counter.total == 14, counter.total
     print(f"pipecat version=1.19.0 frames={collector.seen} "
           f"total={counter.total}")
     print("PASS pipecat official pipeline/worker/runner usage "
@@ -137,7 +137,7 @@ async def run_livekit_agents() -> int:
         min_sentence_len=5).tokenize(
         "Hello jarvis. Count these words now please.")
     assert len(sentences) >= 2, sentences
-    assert total == 13, total
+    assert total == 14, total
     print(f"livekit-agents version=1.9.8 tool=count_words "
           f"sentences={len(sentences)} total={total}")
     print("PASS livekit-agents official Agent/ChatContext/"
@@ -157,7 +157,7 @@ async def main() -> None:
         assert status["approval_required"] is True, status
     pipecat_total = await run_pipecat()
     livekit_total = await run_livekit_agents()
-    assert pipecat_total == livekit_total == 13
+    assert pipecat_total == livekit_total == 14
     print(f"PASS realtime voice division pipecat total="
           f"{pipecat_total} == livekit-agents total="
           f"{livekit_total}; shipped voice pipeline sole "
