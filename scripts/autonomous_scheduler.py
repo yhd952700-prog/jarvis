@@ -456,6 +456,23 @@ SEED = [
      "margin passes; cross-version pinned + whole-CI owed honest",
      "Audit doc + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 deep-pagination QG pass (run
+    # 53294935773 deep p95 239.5ms, single-char 289.4ms):
+    # mount concurrency p95 1732.4ms that run is again the
+    # thinnest margin vs the 2000ms gate.
+    ("database", "Session mount concurrency p95 margin third pass",
+     1, "heavy",
+     "Mount p95 1732.4ms run 53294935773 thin vs 2000 gate; "
+     "root-cause per-read work, no gate lowering, no rerun-as-fix",
+     "Actions success + mount p95 evidence with margin, guard "
+     "same batch, QG pass",
+     "replenish"),
+    ("database", "Database terminal audit refresh after deep pass",
+     2, "light",
+     "Refresh NOT_VERIFIED terminal audit after deep-pagination "
+     "margin pass; cross-version pinned + whole-CI owed honest",
+     "Audit doc + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
