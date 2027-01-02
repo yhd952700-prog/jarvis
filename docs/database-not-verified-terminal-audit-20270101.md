@@ -1,5 +1,24 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-371b78258d88) at
+recovery-branch HEAD `b9888621f` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the previous refresh: chat step (database-8f41da3e0bf1)
+closed VERIFIED QG-passed, session-scale run `53311418224`
+success @`ff957419e` re-verified via gh at this refresh
+(item 2b: double-low chat_step 352.0ms, list_warmup 492.9ms,
+was 2160.3ms run `53309114087`, list_continuation=bg,
+slow_count=0, check_fail_count=0, steady list p95 73.0ms,
+mount concurrency p95 971.0ms); no disclosed cold step now
+sits above the steady margins. Cross-version stays PINNED
+NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`, remote tags
+0, GitHub Releases 0, workflow NOT-covered pin present);
+whole-CI terminal still OWED-BY-CI-WATCH (item 3, latest
+ci.yml queued `53312100249`, prior `53301436266` cancelled,
+latest non-cancelled terminal failure `53218272052`). No new
+NOT_VERIFIED debt was opened by the chat step work.
+Seven-debt repayment is not claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-8f41da3e0bf1
 chat step QG rework, awaiting QG): chunked background list
 prejudge continuation at `ff957419e` (four files named-add:
@@ -206,6 +225,13 @@ its disposition marker disappears from this file.
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-c096d6bc7b3a): still 0/4 —
+  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
+  empty), GitHub Releases 0 (`gh release list` empty),
+  backup-restore-e2e workflow still carries the NOT-covered
+  NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
+  present but unwired. Disposition renewed again: PINNED
+  NOT_VERIFIED, unlock conditions unchanged, no archive invented.
+- Re-verified 2027-01-02 (database-371b78258d88): still 0/4 —
   no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
   empty), GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
@@ -483,6 +509,23 @@ Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
   margin investigation), not claimed further here. Runner
   variance is narrowed, never declared impossible; no
   capacity guarantee. Seven-debt repayment is not claimed.
+- Chat step (database-8f41da3e0bf1): bounded list warmup
+  probe first cut chat_step 1847.3ms to 314.5ms (run
+  `53309114087` success) but honestly moved first-list
+  judgement of the remaining persisted keys into
+  list_warmup 2160.3ms; chunked background list prejudge
+  continuation (single-flight daemon, 25-key chunks,
+  capped 8000, full list semantics unchanged) then closed
+  both: run `53311418224` success @`ff957419e`
+  (re-verified via gh at refresh database-371b78258d88),
+  double-low chat_step 352.0ms and list_warmup 492.9ms,
+  list_continuation=bg, steady list p95 73.0ms, mount
+  concurrency p95 971.0ms, slow_count=0,
+  check_fail_count=0, rows=500000. Closed VERIFIED
+  QG-passed; terminal backfill `a9a05191b`. No disclosed
+  cold step now sits above the steady margins; runner
+  variance is narrowed, never declared impossible; no
+  capacity guarantee. Seven-debt repayment is not claimed.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
@@ -520,7 +563,13 @@ next five also failure, zero success). Refreshed again 2027-01-02
 @`81aac851c` now in_progress (was queued), the runs before it
 cancelled by successor pushes, latest completed non-cancelled
 terminal still failure `53218272052` @`59d14c24f` (80-run
-lookback, next two also failure, zero success). No completed
+lookback, next two also failure, zero success). Refreshed again
+2027-01-02 (database-371b78258d88): latest ci.yml run
+`53312100249` @`25a362eaa` queued, the runs before it (incl.
+`53301436266`, now cancelled) cancelled by successor pushes,
+latest completed non-cancelled terminal still failure
+`53218272052` @`59d14c24f` (65-run lookback, next five also
+failure, zero success). No completed
 ci.yml success exists for any recent HEAD, so the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
 green by the database route. Owner is the ci route / ci-watch
@@ -582,22 +631,25 @@ above truly run the same code. It does not upgrade item 3.
 ## Remaining after this audit
 
 Exactly two live NOT_VERIFIED debts, each with owner + unlock
-(re-confirmed at 2027-01-02 refresh database-c096d6bc7b3a):
+(re-confirmed at 2027-01-02 refresh database-371b78258d88):
 cross-version archive face (item 1, 0/4, needs a real 0.1.0
 archive nobody has) and whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions,
-latest ci.yml in_progress `53301436266`, latest non-cancelled
+latest ci.yml queued `53312100249`, latest non-cancelled
 terminal failure `53218272052`). Session mount/list/search p95
 faces item 2b VERIFIED incl. runs `53281649418`, `53287164377`,
 `53290491133`, `53294935773` (deep p95 239.5ms),
 `53298313188` (mount third p95 1266.7ms, slow_count=0),
 `53301511118` (cold list_warmup 826.4ms, slow_count=0),
 `53303764871` (mount_warmup 1277.2ms, chat_step 1847.3ms,
-steady mount p95 1118.3ms, slow_count=0);
+steady mount p95 1118.3ms, slow_count=0),
+`53311418224` (chat_step 352.0ms, list_warmup 492.9ms
+double-low, slow_count=0);
 database-3ad5ed52bcf7 pending work is now closed VERIFIED
 (session mount warmup cold margin, QG-passed);
-database-8f41da3e0bf1 pending work (session chat step cold
-margin investigation, chat_step 1847.3ms disclosed).
+database-8f41da3e0bf1 pending work is now closed VERIFIED
+(session chat step cold margin, QG-passed, double-low
+run `53311418224`).
 Operator scripts:
 six batch-1 faces VERIFIED run `53247523557`, two batch-2
 faces VERIFIED run `53253584929`, batch-3
