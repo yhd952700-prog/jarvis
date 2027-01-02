@@ -158,6 +158,10 @@ on:
       - "src/common/xmltodict_status.py"
       - "src/common/stitch_skills_status.py"
       - "tests/test_xmltodict_stitch_skills_batch41.py"
+      - "scripts/security_audit_uptime_kuma_poc.py"
+      - "src/common/security_audit_skill_status.py"
+      - "src/common/uptime_kuma_status.py"
+      - "tests/test_security_audit_uptime_kuma_batch42.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -487,3 +491,6 @@ jobs:
 
       - name: xmltodict + stitch-skills whole-official POC (batch 41)
         run: python scripts/xmltodict_stitch_skills_poc.py
+
+      - name: security-audit-skill + uptime-kuma whole-official POC (batch 42)
+        run: python scripts/security_audit_uptime_kuma_poc.py

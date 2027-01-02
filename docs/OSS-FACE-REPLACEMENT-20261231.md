@@ -2843,3 +2843,58 @@
 - 五条件：真装✓（wheel 哈希/钉版 commit）真跑✓
   （POC 面）入口✓ 配套✓ CI✓（本 workflow 绿，整仓
   终态另计）。不销账，送 QG。
+
+## 安全审计/可用性监控面分工（2027-01-02，SBOM赢家批次42，不销账）
+- 许可证先行逐家核原文：security-audit-skill MIT
+  （cloudflare/security-audit-skill 钉版 commit
+  ff8913ca900023b4，LICENSE 逐字 MIT License +
+  Copyright (c) 2025-2026 Cloudflare, Inc. +
+  Permission is hereby granted, free of charge）、
+  uptime-kuma MIT（louislam/uptime-kuma 2.5.14 钉版
+  commit 5cd15a390ba4d13e，LICENSE 逐字 MIT License
+  + Copyright (c) 2021 Louis Lam + Permission is
+  hereby granted, free of charge）。两家皆四类队列
+  2 类，种子查重复：批次1-41 各面已做、两家无
+  登记/入口（security-audit 同钉版 doc-only 抽取已
+  在技能目录，非整套 POC/登记，不重复抽取），
+  superset 重型延后、hot-skills-fourteen 合集条目
+  非单仓、thinkflowlab 身份未核实，本批跳过。
+- 分工裁定防第二权威：security-audit-skill 整套
+  官方真跑证明（钉版 fetch 637 文件、85 技能文件、
+  SKILL.md frontmatter、官方 validator 测试 144
+  pass）后钉版预置单出口
+  security_audit_skill_status + 可点入口
+  security-audit-skill-check 状态-only，技能目录留
+  唯一随包技能权威、security_evidence_value 留
+  唯一证据形状权威、审批门留唯一对外/执行权威，
+  不跑审计/不调模型/不活体利用，src 零 import；
+  uptime-kuma 整套官方真跑证明（钉版 fetch 805
+  文件、109 通知 provider、官方 monitor-conditions
+  测试 21 pass）后单出口 uptime_kuma_status +
+  入口 uptime-kuma-check，monitor_value/
+  health_value 留唯一随包监控/健康判定权威、
+  审批门留唯一对外权威，不启服务器/不建监控/
+  不发通知。真安全审计/真可用性监控接线
+  NOT_VERIFIED。
+- 删自研 0 行（如实）：技能目录/证据形状/监控
+  健康判定面已是唯一权威，无手写余面可删，本批
+  只补两家整套真跑证明与单出口/入口、SBOM 缺口
+  （两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry
+  （security-audit-skill+uptime-kuma 批次42
+  登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check）/守卫
+  tests/test_security_audit_uptime_kuma_batch42.py/
+  四类队列（security-audit-skill/uptime-kuma 留2类
+  分工登记）/tools-verify 步（钉版 commit×2）。
+  缓冲 upcoming 空，批次43 utm+webcolors 种子已补
+  （scheduler SEED，核重复：批次1-42 各面已做、
+  两家皆 2 类已登记声明无整套 POC/入口，superset
+  重型延后、thinkflowlab 身份未核实，本批跳过）。
+- 真跑：本地官方测试绿（security-audit validator
+  144 pass + uptime-kuma monitor-conditions 21
+  pass，稀疏检出实测）；tools-verify 终态待推恢复
+  分支后回填。真安全审计/真可用性监控接线
+  NOT_VERIFIED。
+- 五条件：真装✓（钉版 commit）真跑✓（POC 面）
+  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。

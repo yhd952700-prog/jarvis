@@ -6462,6 +6462,20 @@ non_python_components:
     shipped: false
     source: https://github.com/google-labs-code/stitch-skills
     evidence: google-labs-code/stitch-skills Apache-2.0 read 2027-01-02 (LICENSE verbatim Apache License Version 2.0, January 2004 at pinned commit 5f0a59a4b58fd4e1eac60b95447bfb8005412902); pinned preset single exit src/common/stitch_skills_status.py, status entry stitch-skills-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 41 division - proven whole in Actions POC (111 files fetched whole, 16 skills frontmatter, 3 plugin manifests 1.0.0, marketplace manifest), hosted Stitch MCP/API key never taken, shipped skill catalogue stays sole shipped skill authority and approval gate stays sole outbound authority, queue class 2, real design-skills wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: security-audit-skill
+    version: ff8913ca
+    license: MIT
+    category: security-audit-skill
+    shipped: false
+    source: https://github.com/cloudflare/security-audit-skill
+    evidence: cloudflare/security-audit-skill MIT read 2027-01-02 (LICENSE verbatim MIT License plus Copyright (c) 2025-2026 Cloudflare, Inc. plus Permission is hereby granted, free of charge at pinned commit ff8913ca900023b4b50b7d0db54fb9c321d7d29f); pinned preset single exit src/common/security_audit_skill_status.py, status entry security-audit-skill-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 42 division - proven whole in Actions POC (637 files fetched whole, 85 skill files, SKILL.md frontmatter, official validator tests 144 pass), no audit/model run, shipped skill catalogue stays sole shipped skill authority, security_evidence_value stays sole evidence-shape authority and approval gate stays sole outbound authority, queue class 2, real security-audit wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: uptime-kuma
+    version: 2.5.14
+    license: MIT
+    category: uptime-monitor
+    shipped: false
+    source: https://github.com/louislam/uptime-kuma
+    evidence: louislam/uptime-kuma MIT read 2027-01-02 (LICENSE verbatim MIT License plus Copyright (c) 2021 Louis Lam plus Permission is hereby granted, free of charge at pinned commit 5cd15a390ba4d13e40f6d12a24ac7cc04fbaced0, package.json version 2.5.14 license MIT); pinned preset single exit src/common/uptime_kuma_status.py, status entry uptime-kuma-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 42 division - proven whole in Actions POC (805 files fetched whole, 109 notification-provider modules, official monitor-conditions tests 21 pass), no server/monitor/notification, shipped monitor_value/health_value stay sole monitor/health judgement authorities and approval gate stays sole outbound authority, queue class 2, real uptime-monitor wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

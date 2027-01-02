@@ -389,6 +389,16 @@ _CATALOG = [
      "Jarvis 技能目录仍是唯一随包技能权威、审批门仍是唯一对外权威）",
      "stitch-skills",
      "Apache-2.0"),
+    ("security-audit-skill-check", "安全审计技能预置状态（security-audit-skill 钉版预置、"
+     "MIT，只查状态不运行不跑审计不调模型，"
+     "Jarvis 技能目录仍是唯一随包技能权威、审批门仍是唯一对外权威）",
+     "security-audit-skill",
+     "MIT"),
+    ("uptime-kuma-check", "可用性监控预置状态（uptime-kuma 钉版预置、"
+     "MIT，只查状态不运行不启服务器不发通知，"
+     "monitor_value/health_value 仍是唯一随包监控/健康判定权威）",
+     "uptime-kuma",
+     "MIT"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -1078,6 +1088,8 @@ _EXAMPLES: Dict[str, Any] = {
     "watchdog-check": ("输入 status 查 watchdog 文件监视预置状态", "status", {}),
     "xmltodict-check": ("输入 status 查 xmltodict XML字典预置状态", "status", {}),
     "stitch-skills-check": ("输入 status 查 stitch-skills 设计技能预置状态", "status", {}),
+    "security-audit-skill-check": ("输入 status 查 security-audit-skill 安全审计技能预置状态", "status", {}),
+    "uptime-kuma-check": ("输入 status 查 uptime-kuma 可用性监控预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3976,6 +3988,29 @@ def _run_stitch_skills_check(text: str,
     return stitch_skills_status()
 
 
+def _run_security_audit_skill_check(text: str,
+                                    options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.security_audit_skill_status import (
+        security_audit_skill_status)
+
+    if options:
+        raise _bad("security-audit-skill-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("security-audit-skill-check text must be: status")
+    return security_audit_skill_status()
+
+
+def _run_uptime_kuma_check(text: str,
+                           options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.uptime_kuma_status import uptime_kuma_status
+
+    if options:
+        raise _bad("uptime-kuma-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("uptime-kuma-check text must be: status")
+    return uptime_kuma_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -6105,6 +6140,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "watchdog-check": _run_watchdog_check,
     "xmltodict-check": _run_xmltodict_check,
     "stitch-skills-check": _run_stitch_skills_check,
+    "security-audit-skill-check": _run_security_audit_skill_check,
+    "uptime-kuma-check": _run_uptime_kuma_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

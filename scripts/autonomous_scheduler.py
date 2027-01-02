@@ -1009,6 +1009,19 @@ SEED = [
      "security-audit-skill + uptime-kuma whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch42 claimed, buffer
+    # upcoming empty: next 714 class-2 faces utm +
+    # webcolors (both class-2 declared in registry, no
+    # whole POC/status entry yet, division vs shipped
+    # utm_convert/geo and render authorities to prove;
+    # duplicate-checked: batches 1-42 faces done,
+    # security-audit-skill/uptime-kuma class-2 batch42
+    # -- neither reseeded; superset deferred heavy,
+    # thinkflowlab identity unverified, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 43: geo/color faces", 2, "heavy",
+     "utm + webcolors whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

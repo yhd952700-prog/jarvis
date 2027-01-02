@@ -95,6 +95,8 @@ EXPECTED = {
     "watchdog": ("7.1.1", "excluded"),
     "xmltodict": ("1.1.1", "excluded"),
     "stitch-skills": ("1.0.0", "excluded"),
+    "security-audit-skill": ("ff8913ca", "excluded"),
+    "uptime-kuma": ("2.5.14", "excluded"),
 }
 
 

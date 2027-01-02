@@ -1228,6 +1228,32 @@ OSS_FACE_COMPONENTS = (
      "authority, not bundled",
      "https://github.com/google-labs-code/stitch-skills",
      "design-skills", "excluded"),
+    ("security-audit-skill", "ff8913ca", "MIT",
+     "pkg:github/cloudflare/security-audit-skill@"
+     "ff8913ca900023b4b50b7d0db54fb9c321d7d29f",
+     "OSS audit/monitor batch 42 security-audit-skill "
+     "preset proven whole in Actions POC (pinned "
+     "commit, 637 files 85 skill files official "
+     "validator tests 144 pass, single exit "
+     "security_audit_skill_status, "
+     "security-audit-skill-check entry); queue class-2 "
+     "preset only, skill catalogue sole shipped skill "
+     "authority, not bundled",
+     "https://github.com/cloudflare/security-audit-skill",
+     "security-audit-skill", "excluded"),
+    ("uptime-kuma", "2.5.14", "MIT",
+     "pkg:github/louislam/uptime-kuma@"
+     "5cd15a390ba4d13e40f6d12a24ac7cc04fbaced0",
+     "OSS audit/monitor batch 42 uptime-kuma preset "
+     "proven whole in Actions POC (pinned commit, "
+     "805 files 109 notification providers official "
+     "monitor-conditions tests 21 pass, single exit "
+     "uptime_kuma_status, uptime-kuma-check entry); "
+     "queue class-2 preset only, monitor_value/"
+     "health_value sole shipped monitor/health "
+     "judgement authorities, not bundled",
+     "https://github.com/louislam/uptime-kuma",
+     "uptime-monitor", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

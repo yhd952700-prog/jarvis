@@ -1262,6 +1262,35 @@ catalogue stays sole shipped skill authority and
 approval gate stays sole outbound authority, queue
 class 2, not repaid QG owed.
 
+security-audit-skill (cloudflare/security-audit-skill,
+MIT verbatim LICENSE MIT License Copyright (c)
+2025-2026 Cloudflare, Inc. plus Permission is hereby
+granted, free of charge at pinned commit ff8913ca):
+pinned security-audit preset, status entry
+security-audit-skill-check only; not bundled, src zero
+import. SBOM winner batch 42 division: proven whole
+in Actions POC (637 files, 85 skill files, SKILL.md
+frontmatter, official validator tests 144 pass), no
+audit/model run, shipped skill catalogue stays sole
+shipped skill authority, security_evidence_value stays
+sole evidence-shape authority and approval gate stays
+sole outbound authority, queue class 2, not repaid
+QG owed.
+
+uptime-kuma (louislam/uptime-kuma, MIT verbatim
+LICENSE MIT License Copyright (c) 2021 Louis Lam plus
+Permission is hereby granted, free of charge at
+pinned commit 5cd15a39): pinned uptime-monitor preset
+2.5.14, status entry uptime-kuma-check only; not
+bundled, src zero import. SBOM winner batch 42
+division: proven whole in Actions POC (805 files, 109
+notification-provider modules, official
+monitor-conditions tests 21 pass), no
+server/monitor/notification, shipped
+monitor_value/health_value stay sole monitor/health
+judgement authorities and approval gate stays sole
+outbound authority, queue class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not
