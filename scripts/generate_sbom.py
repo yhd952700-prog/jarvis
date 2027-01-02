@@ -67,6 +67,20 @@ and verifies the result component-by-component:
   ``optional`` = optional extra; none = frontend dependency);
   ``verify`` cross-checks version + license against each entry's
   ``oss-registry.yaml`` category so the table cannot drift.
+* ci-npm components — CI-only locked npm install manifests
+  (``packaging/ci-npm-*/package.json`` + ``package-lock.json``,
+  zizmor adhoc-packages remediation): the generator reads every
+  manifest, demands exact pins whose lock entry carries the same
+  version, a license and an integrity hash, and stamps the
+  already-registered SBOM component (matched by purl, scope
+  ``excluded``) with ``liuhao:ci-npm-manifest`` /
+  ``liuhao:ci-npm-locked-packages`` provenance. A ci-npm direct
+  dependency with no registered component, or a pin/lock/SBOM
+  version drift, fails generation and ``verify`` — a manifest
+  change can no longer land without its SBOM companion regen
+  (merge-gate CI 53307939206). Transitive lock packages stay out
+  of the name-keyed SBOM partition, same calibre as the uv.lock
+  extras above; their licenses/integrity live in the lockfiles.
 * cross-check — ``uv.lock``: version diffs on shared packages are
   reported as drift. Packages only in the lock are expected (extras /
   dev / transitive surface the runtime SBOM deliberately excludes) and
@@ -1195,6 +1209,117 @@ def oss_face_components() -> list:
     return components
 
 
+#: CI-only locked npm manifests (zizmor adhoc-packages remediation,
+#: 20d5e9cf): workflows install these CLIs with ``npm ci`` from a
+#: committed manifest+lock instead of an ad-hoc ``npm install -g``.
+#: The merge gate demands NOTICE + SBOM + LICENSE-INVENTORY in the
+#: same diff as any package.json change; before this coverage the
+#: generator never read the manifests, so a regen was a zero diff
+#: and the companions could not be produced (CI 53307939206).
+CI_NPM_GLOB = "packaging/ci-npm-*"
+CI_NPM_PROPERTIES = ("liuhao:ci-npm-manifest",
+                     "liuhao:ci-npm-locked-packages")
+
+
+def _npm_purl(name: str, version: str) -> str:
+    """CycloneDX purl for an npm package, OSS_FACE table encoding."""
+    if name.startswith("@"):
+        scope, _, rest = name[1:].partition("/")
+        return f"pkg:npm/%40{scope}/{rest}@{version}"
+    return f"pkg:npm/{name}@{version}"
+
+
+def ci_npm_direct_deps(root: Path = REPO_ROOT) -> list:
+    """Direct deps of every ``packaging/ci-npm-*`` manifest.
+
+    Each entry: manifest/lock repo-relative paths, npm name, exact
+    pinned version, lock license, purl, and the lock's total
+    package count (direct + transitive). Loud ``ValueError`` on a
+    missing lock, a non-exact pin, a pin/lock version mismatch, or
+    a lock entry without license/integrity — never a silent skip.
+    """
+    deps = []
+    for manifest_dir in sorted(root.glob(CI_NPM_GLOB)):
+        if not manifest_dir.is_dir():
+            continue
+        manifest_path = manifest_dir / "package.json"
+        lock_path = manifest_dir / "package-lock.json"
+        rel = manifest_dir.relative_to(root).as_posix()
+        if not manifest_path.exists() or not lock_path.exists():
+            raise ValueError(
+                f"{rel}: ci-npm manifest needs package.json + "
+                "package-lock.json")
+        manifest = json.loads(manifest_path.read_text(
+            encoding="utf-8"))
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        packages = lock.get("packages")
+        if not isinstance(packages, dict) or "" not in packages:
+            raise ValueError(f"{rel}: package-lock has no packages")
+        declared = manifest.get("dependencies") or {}
+        if not declared:
+            raise ValueError(f"{rel}: package.json declares no deps")
+        if (packages[""].get("dependencies") or {}) != declared:
+            raise ValueError(
+                f"{rel}: package.json deps drift from lock root")
+        for name, pin in sorted(declared.items()):
+            if not re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", str(pin)):
+                raise ValueError(
+                    f"{rel}: {name} pin {pin!r} is not exact")
+            entry = packages.get(f"node_modules/{name}") or {}
+            if entry.get("version") != pin:
+                raise ValueError(
+                    f"{rel}: {name} lock version "
+                    f"{entry.get('version')!r} != pin {pin!r}")
+            if not entry.get("license") or not str(
+                    entry.get("integrity") or "").startswith("sha512-"):
+                raise ValueError(
+                    f"{rel}: {name} lock entry lacks license/integrity")
+            deps.append({
+                "manifest": f"{rel}/package.json",
+                "lock": f"{rel}/package-lock.json",
+                "name": name,
+                "version": pin,
+                "license": entry["license"],
+                "purl": _npm_purl(name, pin),
+                "locked_packages": len(packages) - 1,
+            })
+    return deps
+
+
+def append_ci_npm_provenance(path: Path,
+                             root: Path = REPO_ROOT) -> None:
+    """Stamp ci-npm lock provenance onto registered components.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_oss_face_components`, except the components
+    already exist (OSS face registration, scope ``excluded``):
+    this step only replaces the ``liuhao:ci-npm-*`` properties.
+    A direct dep with no component at its purl is unregistered
+    and fails loudly instead of being silently dropped.
+    """
+    deps = ci_npm_direct_deps(root)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    by_purl = {str(c.get("purl") or ""): c
+               for c in data.get("components") or []}
+    for dep in deps:
+        component = by_purl.get(dep["purl"])
+        if component is None:
+            raise ValueError(
+                f"ci-npm direct dep {dep['name']}@{dep['version']} "
+                f"({dep['manifest']}) has no SBOM component at "
+                f"{dep['purl']}; register it (OSS_FACE_COMPONENTS + "
+                "oss-registry.yaml + NOTICE.md) in the same diff")
+        properties = [p for p in component.get("properties") or []
+                      if p.get("name") not in CI_NPM_PROPERTIES]
+        properties.append({"name": "liuhao:ci-npm-manifest",
+                           "value": dep["lock"]})
+        properties.append({
+            "name": "liuhao:ci-npm-locked-packages",
+            "value": str(dep["locked_packages"])})
+        component["properties"] = properties
+    _write_sbom(path, data)
+
+
 def oss_registry_category(category: str) -> dict:
     """``{name: (version, license)}`` for oss-registry entries in a category.
 
@@ -1652,6 +1777,7 @@ def generate(output: Path) -> None:
     append_dev_gate_components(output)
     append_trimmed_components(output)
     append_oss_face_components(output)
+    append_ci_npm_provenance(output)
     pin_requirements_licenses(output)
 
 
@@ -1835,6 +1961,41 @@ def verify(sbom_path: Path) -> int:
             "OSS face components drift from oss-registry.yaml "
             "(name, category, table version, table license, "
             f"registry (version, license)): {face_registry_drift}")
+    # ci-npm manifests: every direct dep must be a registered
+    # component at its purl with matching version + lock license
+    # and current lock provenance; a manifest-only change (the
+    # 20d5e9cf merge-gate red) fails here until companions regen.
+    try:
+        ci_npm = ci_npm_direct_deps()
+    except (OSError, ValueError) as exc:
+        ci_npm = []
+        errors.append(f"ci-npm manifests unjudgeable: {exc}")
+    raw_by_purl = {str(c.get("purl") or ""): c
+                   for c in raw.get("components") or []}
+    for dep in ci_npm:
+        component = raw_by_purl.get(dep["purl"])
+        if component is None:
+            errors.append(
+                f"ci-npm direct dep {dep['name']}@{dep['version']} "
+                f"({dep['manifest']}) missing from SBOM")
+            continue
+        if " OR " in dep["license"] or " AND " in dep["license"]:
+            expected_licenses = [{"expression": dep["license"]}]
+        else:
+            expected_licenses = [{"license": {"id": dep["license"]}}]
+        properties = {p.get("name"): p.get("value")
+                      for p in component.get("properties") or []}
+        if component.get("version") != dep["version"] \
+                or component.get("scope") != "excluded" \
+                or component.get("licenses") != expected_licenses \
+                or properties.get("liuhao:ci-npm-manifest") \
+                != dep["lock"] \
+                or properties.get("liuhao:ci-npm-locked-packages") \
+                != str(dep["locked_packages"]):
+            errors.append(
+                f"ci-npm component drift for {dep['name']}: SBOM "
+                "version/scope/licenses/provenance != manifest+lock "
+                f"({dep['lock']}); regen companions")
     missing = sorted(set(req) - set(sbom))
     extra = sorted(set(sbom) - set(req) - set(native) - set(ported)
                    - set(dual) - set(frontend) - set(dev_gate)
@@ -1910,14 +2071,16 @@ def verify(sbom_path: Path) -> int:
           f"frontend components: {len(frontend)}; "
           f"dev-gate components: {len(dev_gate)}; "
           f"trimmed components: {len(trimmed)}; "
-          f"OSS face components: {len(face)}")
+          f"OSS face components: {len(face)}; "
+          f"ci-npm direct deps: {len(ci_npm)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
     print("SBOM matches requirements.txt + native + ported upstream + "
           "dual-engine + frontend + dev-gate + trimmed + OSS face "
-          "components exactly (names + versions, no duplicates).")
+          "components exactly (names + versions, no duplicates); "
+          "ci-npm manifest direct deps carry lock provenance.")
     # Cross-check vs uv.lock: shared-package version drift reported;
     if UV_LOCK.exists():
         lock = parse_uv_lock(UV_LOCK)

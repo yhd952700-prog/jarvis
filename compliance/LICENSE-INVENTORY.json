@@ -1,4 +1,30 @@
 {
+  "ci_npm_manifests": [
+    {
+      "license": "MIT",
+      "lock": "packaging/ci-npm-feishu-cli/package-lock.json",
+      "locked_packages": 7,
+      "manifest": "packaging/ci-npm-feishu-cli/package.json",
+      "name": "@larksuite/cli",
+      "version": "1.0.102"
+    },
+    {
+      "license": "MIT",
+      "lock": "packaging/ci-npm-pi/package-lock.json",
+      "locked_packages": 121,
+      "manifest": "packaging/ci-npm-pi/package.json",
+      "name": "@earendil-works/pi-coding-agent",
+      "version": "1.11.0"
+    },
+    {
+      "license": "Apache-2.0 OR MIT",
+      "lock": "packaging/ci-npm-tauri-cli/package-lock.json",
+      "locked_packages": 12,
+      "manifest": "packaging/ci-npm-tauri-cli/package.json",
+      "name": "@tauri-apps/cli",
+      "version": "2.13.1"
+    }
+  ],
   "count": 459,
   "items": [
     {
@@ -3220,4 +3246,3 @@
   "source": "requirements.txt (uv pip compile lock)",
   "unregistered": []
 }
-

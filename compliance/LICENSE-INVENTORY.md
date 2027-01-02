@@ -466,3 +466,13 @@
 | yarl | 1.25.1 | Apache-2.0 | low |
 | zstandard | 0.26.0 | BSD-3-Clause | low |
 | zxing-cpp | 3.2.2 | Apache-2.0 | low |
+
+## CI-only npm 锁定清单（packaging/ci-npm-*）
+
+> 直达依赖已在 SBOM 以 scope=excluded 登记，不计入上表 count；锁内传递包的许可证/integrity 以各 package-lock.json 为准。
+
+| 清单 | 直达依赖 | 版本 | 许可证 | 锁内包数 |
+|---|---|---|---|---|
+| packaging/ci-npm-feishu-cli/package.json | @larksuite/cli | 1.0.102 | MIT | 7 |
+| packaging/ci-npm-pi/package.json | @earendil-works/pi-coding-agent | 1.11.0 | MIT | 121 |
+| packaging/ci-npm-tauri-cli/package.json | @tauri-apps/cli | 2.13.1 | Apache-2.0 OR MIT | 12 |
