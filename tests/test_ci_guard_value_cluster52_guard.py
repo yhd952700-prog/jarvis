@@ -84,7 +84,7 @@ def test_faces_reference_authorities():
                 files.add(path.name)
     assert refs == {
         "CONTROL_FORMAT_SURROGATE_PRIVATE_UNASSIGNED_CATEGORIES": 4,
-        "SHADOW_IL_VARIANTS": 11,
+        "SHADOW_IL_VARIANTS": 12,
         "TRAILING_DOT_OR_SPACE": 10,
         "DASH_UNDERSCORE_MARKS": 8,
         "NEWLINE_TAB_CHARS": 7,
