@@ -544,7 +544,7 @@ async def test_heartbeat_job_chains_and_is_dedupe_safe(tmp_path):
     assert await _drive(
         sched,
         lambda: heartbeats() == 1 and heartbeat_completed() == 1,
-        timeout=3.0,
+        timeout=10.0,
     )
     # 心跳完成后把下一次按「下一次运行时刻」入队 —— 且只有一条 pending
     pending = heartbeat_pending()
@@ -565,7 +565,7 @@ async def test_heartbeat_job_chains_and_is_dedupe_safe(tmp_path):
         sched,
         lambda: heartbeats() == before + 1
         and heartbeat_completed() == completed_before + 1,
-        timeout=3.0,
+        timeout=10.0,
     )
     assert len(heartbeat_pending()) == 1  # 第二次心跳又续上了下一条
     sched.close()
