@@ -28,7 +28,9 @@ tantivy_build_ms 144619.1 was 251122, residual still largest
 disclosed cold cost); database-8c50302a43cb refreshed it after the tantivy
 second-pass QG pass (run 53318820989, tantivy_build_ms
 35496.1 was 144619.1, list_warmup 1929.1ms bg pending
-disclosed); this guard pins all refreshes'
+disclosed); database-056fadbf829e refreshed it after the list
+warmup QG pass (run 53320641205, list_warmup_ms 481.1 was
+1929.1, bg pending, chat_step None); this guard pins all refreshes'
 markers and forbids the old false tag-count wording.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
@@ -143,6 +145,15 @@ REQUIRED = (
     ("53318820989", "slow_count=0"),
     ("53319502021", "queued"),
     ("database-8290c5d42630 tantivy cold-build second pass now",
+     "closed VERIFIED"),
+    # 2027-01-02 terminal refresh (database-056fadbf829e)
+    ("database-056fadbf829e", "Terminal audit refresh"),
+    ("53320641205", "481.1"),
+    ("53320641205", "1929.1"),
+    ("53320641205", "713.0"),
+    ("53320641205", "slow_count=0"),
+    ("53319502021", "queued"),
+    ("database-0fdfe311e9cc list warmup cold margin now",
      "closed VERIFIED"),
 )
 
@@ -308,5 +319,16 @@ def test_list_warmup_backfill_pinned():
     assert "1929.1" in text and "1109.3" in text
     assert "bg_status=pending" in text
     assert "Seven-debt repayment is not claimed" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+    # database-056fadbf829e: list warmup verified face must not
+    # upgrade the two live debts; residual titles judgement
+    # stays disclosed, whole-CI stays queued/owed, cross 0/4.
+    assert "database-056fadbf829e" in text
+    assert "database-0fdfe311e9cc list warmup cold margin now" in text
+    assert "closed VERIFIED" in text and "713.0" in text
+    assert "chat_step_ms=None" in text
+    assert "53319502021" in text and "53218272052" in text
+    assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text

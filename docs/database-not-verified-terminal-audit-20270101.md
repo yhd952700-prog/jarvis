@@ -1,5 +1,31 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-056fadbf829e) at
+recovery-branch HEAD `0a56ecaf7` (= github
+`recovery/ci-root-cause-20261231` tip, verified via gh branch
+API). Since the previous refresh: list warmup cold margin
+(database-0fdfe311e9cc) closed VERIFIED QG-passed, code
+`a6cbde816`, terminal backfill `0a56ecaf7`, session-scale run
+`53320641205` success @`a6cbde816` re-verified via gh at this
+refresh (SESSION_SCALE_EVIDENCE line read from the run log:
+list_warmup_ms 481.1, was 1929.1 run `53318820989`, -75%,
+same bg_status=pending condition, chat_step_ms=None so the
+cost was not moved into chat_step, mount_warmup 1109.3ms,
+tantivy_build_ms 30344.1, search_mode tantivy-bigram,
+search_total 500000, slow_count=0, check_fail_count=0,
+steady p95 max 713.0ms vs the unchanged 2000ms gate).
+Honest residual: titles participant judgement remains
+disclosed; no gate was lowered and no cost hidden.
+Cross-version stays PINNED NOT_VERIFIED 0/4 (item 1,
+re-verified: no `dist/`, 3 legacy tags, none is a 0.1.0
+archive, GitHub Releases 0); whole-CI terminal still
+OWED-BY-CI-WATCH (item 3, latest ci.yml queued `53319502021`
+@`db09f1dfb`, prior runs cancelled, latest non-cancelled
+terminal failure `53218272052`). No new NOT_VERIFIED debt
+was opened by the list warmup work. Exactly two live
+NOT_VERIFIED debts remain. Seven-debt repayment is not
+claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-8c50302a43cb) at
 recovery-branch HEAD `5bb1dbb4d` (= github
 `recovery/ci-root-cause-20261231` tip, verified by ls-remote).
@@ -365,6 +391,13 @@ GitHub Releases 0 (`gh release list` empty),
   present but unwired. Disposition renewed again: PINNED
   NOT_VERIFIED, unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-0a3dbce81c6f): still 0/4 —
+  no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
+GitHub Releases 0 (`gh release list` empty),
+  backup-restore-e2e workflow still carries the NOT-covered
+  NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
+  present but unwired. Disposition renewed again: PINNED
+  NOT_VERIFIED, unlock conditions unchanged, no archive invented.
+- Re-verified 2027-01-02 (database-056fadbf829e): still 0/4 —
   no `dist/` in tree, 3 legacy tags, none is a 0.1.0 archive,
 GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
@@ -761,7 +794,12 @@ failure, zero success). Refreshed again 2027-01-02
 `53314051193`, now cancelled) cancelled by successor pushes,
 latest completed non-cancelled terminal still failure
 `53218272052` @`59d14c24f` (70-run lookback, next five also
-failure, zero success). No completed
+failure, zero success). Refreshed again 2027-01-02
+(database-056fadbf829e): latest ci.yml run `53319502021`
+@`db09f1dfb` still queued, the runs before it (incl.
+`53317482584`, now cancelled) cancelled by successor pushes,
+latest completed non-cancelled terminal still failure
+`53218272052` @`59d14c24f`. No completed
 ci.yml success exists for any recent HEAD, so the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
 green by the database route. Owner is the ci route / ci-watch
@@ -891,3 +929,7 @@ Residual titles participant judgement disclosed;
 cross-version 0/4 PINNED and whole-CI owed unchanged
 (latest ci.yml queued `53319502021`).
 Seven-debt repayment is not claimed.
+database-0fdfe311e9cc list warmup cold margin now
+closed VERIFIED (QG-passed, run `53320641205`,
+list_warmup_ms 481.1 was 1929.1, bg_status=pending,
+chat_step_ms=None, slow_count=0).
