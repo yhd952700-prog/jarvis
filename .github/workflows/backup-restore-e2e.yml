@@ -59,6 +59,10 @@ on:
       - "src/gateway/account_backup.py"
       - "src/kernels/audit/durability.py"
       - "src/common/file_hash.py"
+      - "src/common/profile_value.py"
+      - "src/ai/employee.py"
+      - "src/ai/employee_store.py"
+      - "src/gateway/ai_management.py"
       - "tests/test_backup_restore_e2e_workflow_guard.py"
       # cluster55: uv sync 装的工具集由 manifest/lock 决定，
       # 依赖升级必须触发本 workflow 复验。
@@ -79,6 +83,10 @@ on:
       - "src/gateway/account_backup.py"
       - "src/kernels/audit/durability.py"
       - "src/common/file_hash.py"
+      - "src/common/profile_value.py"
+      - "src/ai/employee.py"
+      - "src/ai/employee_store.py"
+      - "src/gateway/ai_management.py"
       - "tests/test_backup_restore_e2e_workflow_guard.py"
       - "pyproject.toml"
       - "uv.lock"

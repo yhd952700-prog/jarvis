@@ -73,7 +73,13 @@ def test_workflow_runs_current_contract_faces_with_hash_evidence():
     assert workflow.count('"src/common/file_hash.py"') == 2
     for surface in ("src/backup/backup_manager.py",
                     "src/gateway/account_backup.py",
-                    "src/kernels/audit/durability.py"):
+                    "src/kernels/audit/durability.py",
+                    # Scale-bench employee faces: identity
+                    # judgement + roster list/import paths.
+                    "src/common/profile_value.py",
+                    "src/ai/employee.py",
+                    "src/ai/employee_store.py",
+                    "src/gateway/ai_management.py"):
         assert workflow.count(f'"{surface}"') == 2, surface
     assert "workflow_dispatch:" in workflow
     # Go hash engine built and asserted (fail-closed path), pinned
