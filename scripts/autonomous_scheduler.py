@@ -362,6 +362,22 @@ SEED = [
      "Actions/recorded-run evidence or pinned disposition, "
      "audit doc + guard same batch, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database batch3 QG pass
+    # (windows run 53270172302 success 85/85), buffer empty:
+    # named remaining H debts.
+    ("database", "Session mount concurrency p95 margin hardening", 1, "heavy",
+     "Mount concurrency p95 margin vs 2000ms gate is thin "
+     "(1387/1883 pass, 2669 fluctuation); root-cause and "
+     "harden mount path, no gate lowering, no rerun-as-fix",
+     "Actions success + p95 evidence with margin, guard same "
+     "batch, QG pass",
+     "replenish"),
+    ("database", "Cross-version backup unlock recheck", 2, "light",
+     "Recheck 0.1.0 archive/tags/releases for cross-version "
+     "restore unlock; wire only if all four conditions met, "
+     "else keep pinned disposition with evidence",
+     "Evidence or pinned disposition + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
