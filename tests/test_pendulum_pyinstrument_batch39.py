@@ -34,6 +34,7 @@ def test_pendulum_single_exit_entry_and_preset():
     assert "pendulum_pyinstrument_poc" in wf
     assert "name: pendulum" in _read("oss-registry.yaml")
     poc = _read("scripts/pendulum_pyinstrument_poc.py")
+    assert "wheel.read_bytes" not in poc  # streamed hash, never whole-wheel
     assert "73d4e6cdc93ac649" in poc
     assert "PENDULUM_POC" in poc
 

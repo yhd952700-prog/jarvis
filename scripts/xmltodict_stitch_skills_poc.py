@@ -92,7 +92,11 @@ def xmltodict_half(tmp: Path) -> None:
     assert urls[0]["digests"]["sha256"] == sha256
     wheel = tmp / filename
     urllib.request.urlretrieve(urls[0]["url"], wheel)
-    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with open(wheel, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    digest = h.hexdigest()
     assert digest == sha256, digest
     with zipfile.ZipFile(wheel) as zf:
         licence_names = [n for n in zf.namelist()

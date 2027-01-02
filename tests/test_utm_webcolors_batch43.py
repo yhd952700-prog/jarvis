@@ -42,6 +42,7 @@ def test_utm_single_exit_entry_and_shipped():
     assert "utm_webcolors_poc" in wf
     assert "- name: utm" in _read("oss-registry.yaml")
     poc = _read("scripts/utm_webcolors_poc.py")
+    assert "wheel.read_bytes" not in poc  # streamed hash, never whole-wheel
     assert "767592281e457dfa" in poc
     assert "UTM_POC" in poc
 

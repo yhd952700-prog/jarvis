@@ -36,6 +36,7 @@ def test_xmltodict_single_exit_entry_and_preset():
     assert "xmltodict_stitch_skills_poc" in wf
     assert "name: xmltodict" in _read("oss-registry.yaml")
     poc = _read("scripts/xmltodict_stitch_skills_poc.py")
+    assert "wheel.read_bytes" not in poc  # streamed hash, never whole-wheel
     assert "6bf5d7f787c3faa3" in poc
     assert "XMLTODICT_POC" in poc
 

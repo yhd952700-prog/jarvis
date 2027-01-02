@@ -212,16 +212,21 @@ def test_open_formats_parseable(tmp_path):
     ids=["memory", "knowledge", "file", "bot-freetext", "task", "usage", "audit"],
 )
 def test_planted_credential_aborts_export_fail_closed(tmp_path, override):
+    # Dedicated dest (same shape as the atomic test below): conftest
+    # points JARVIS_DATA_DIR at tmp_path/data and unrelated code may
+    # create it during the run, so the strong empty-dest assertion
+    # targets the export dest itself, with no exclusions.
+    dest = tmp_path / "exports"
+    dest.mkdir()
     with pytest.raises(CredentialSentinelError) as excinfo:
-        run_export(_context(), tmp_path, sources=_sources(**override), stamp="bad")
+        run_export(_context(), dest, sources=_sources(**override), stamp="bad")
     # 人话原因含类别与形态，绝不回显假 Key 原文
     message = str(excinfo.value)
     assert "导出已中止" in message
     assert FAKE_OPENAI_KEY not in message
     assert FAKE_JWT not in message
     # fail-closed：目标目录下不留任何导出产物（目录/ZIP/暂存全无）
-    assert [p.name for p in tmp_path.iterdir()
-            if p.name != "data"] == []
+    assert list(dest.iterdir()) == []
 
 
 def test_scan_bytes_detects_each_pattern_kind():

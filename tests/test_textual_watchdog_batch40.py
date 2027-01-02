@@ -34,6 +34,7 @@ def test_textual_single_exit_entry_and_preset():
     assert "textual_watchdog_poc" in wf
     assert "name: textual" in _read("oss-registry.yaml")
     poc = _read("scripts/textual_watchdog_poc.py")
+    assert "wheel.read_bytes" not in poc  # streamed hash, never whole-wheel
     assert "267375fd402dc8d9" in poc
     assert "TEXTUAL_POC" in poc
 
