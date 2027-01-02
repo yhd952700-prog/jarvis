@@ -784,6 +784,25 @@ OSS_FACE_COMPONENTS = (
      "DBOS sole durable checkpoint face, no server cluster",
      "https://github.com/temporalio/sdk-python",
      "workflow", "excluded"),
+    ("pipecat-ai", "1.19.0", "BSD-2-Clause",
+     "pkg:pypi/pipecat-ai@1.19.0",
+     "OSS realtime voice batch 21 whole official pipeline/"
+     "worker/runner POC pinned preset (tools-verify Actions, "
+     "single exit pipecat_status, pipecat-check entry); not a "
+     "direct runtime dependency, not bundled, shipped voice "
+     "pipeline sole realtime authority",
+     "https://github.com/pipecat-ai/pipecat",
+     "voice", "excluded"),
+    ("livekit-agents", "1.9.8", "Apache-2.0",
+     "pkg:pypi/livekit-agents@1.9.8",
+     "OSS realtime voice batch 21 whole official Agent/"
+     "ChatContext/function_tool POC pinned preset "
+     "(tools-verify Actions, single exit "
+     "livekit_agents_status, livekit-agents-check entry); "
+     "not a direct runtime dependency, not bundled, "
+     "livekit-api shipped room/token SDK",
+     "https://github.com/livekit/agents",
+     "voice", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

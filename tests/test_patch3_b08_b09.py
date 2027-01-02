@@ -133,6 +133,6 @@ def test_b08_pipecat_not_installed_single_voice_authority():
     registry = (ROOT / "oss-registry.yaml").read_text("utf-8")
     idx = registry.index("name: pipecat-ai")
     entry = registry[idx:idx + 1200]
-    assert 'used: "no"' in entry
+    assert 'used: "guarded"' in entry  # batch21 pinned preset
     assert "BSD-2-Clause" in entry
     assert "触发" in entry

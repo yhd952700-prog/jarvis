@@ -56,6 +56,8 @@ EXPECTED = {
     "polars": ("2.2.0", "optional"),
     "context7-mcp": ("4.9.22", "excluded"),
     "temporalio": ("1.38.0", "excluded"),
+    "pipecat-ai": ("1.19.0", "excluded"),
+    "livekit-agents": ("1.9.8", "excluded"),
 }
 
 

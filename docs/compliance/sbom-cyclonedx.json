@@ -60546,6 +60546,62 @@
       ]
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pipecat-ai@1.19.0",
+      "name": "pipecat-ai",
+      "version": "1.19.0",
+      "description": "OSS realtime voice batch 21 whole official pipeline/worker/runner POC pinned preset (tools-verify Actions, single exit pipecat_status, pipecat-check entry); not a direct runtime dependency, not bundled, shipped voice pipeline sole realtime authority",
+      "scope": "excluded",
+      "purl": "pkg:pypi/pipecat-ai@1.19.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/pipecat-ai/pipecat"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/livekit-agents@1.9.8",
+      "name": "livekit-agents",
+      "version": "1.9.8",
+      "description": "OSS realtime voice batch 21 whole official Agent/ChatContext/function_tool POC pinned preset (tools-verify Actions, single exit livekit_agents_status, livekit-agents-check entry); not a direct runtime dependency, not bundled, livekit-api shipped room/token SDK",
+      "scope": "excluded",
+      "purl": "pkg:pypi/livekit-agents@1.9.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/livekit/agents"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L6472",
       "description": "requirements line 6472: tenacity==9.1.4",
       "externalReferences": [

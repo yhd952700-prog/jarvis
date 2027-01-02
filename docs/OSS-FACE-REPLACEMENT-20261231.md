@@ -1707,3 +1707,43 @@
 - 五条件：真装△（Actions 哈希钉版待验）真跑△（POC
   面待 Actions 终态）入口✓ 配套✓ CI△（待 Actions
   终态，整仓终态另计）。不销账，送 QG。
+
+## 实时语音面分工（2027-01-01，SBOM赢家批次21，不销账）
+- 许可证先行逐家核原文：pipecat-ai 1.19.0 BSD-2-Clause
+  （wheel LICENSE 逐字，Copyright (c) 2024-2026, Daily；
+  非直接运行依赖、钉版预置）、livekit-agents 1.9.8
+  Apache-2.0（wheel License-Expression、源码头 Copyright
+  2023 LiveKit, Inc.；非直接运行依赖、钉版预置）。
+- 分工裁定防第二权威：现 src/voice session 管线（含全双工
+  打断）留唯一实时权威，sherpa-onnx 留唤醒/VAD/声纹引擎、
+  faster-whisper 留唯一随包 STT、FunASR 留后路预置、
+  livekit-api 2.1.0 留随包房间/令牌 SDK；pipecat=管线框架
+  整套官方真跑证明（Pipeline/PipelineWorker/WorkerRunner/
+  FrameProcessor 转写帧计数），livekit-agents=房间智能体
+  框架整套官方真跑证明（Agent/ChatContext/function_tool/
+  分句，同夹具 total 交叉一致），两家均只补单出口
+  pipecat_status/livekit_agents_status + 可点入口
+  pipecat-check/livekit-agents-check 状态-only，src 零
+  pipecat/livekit.agents import。闭包与锁冲突实证：
+  openai>=3.19 vs 锁 2.54.0、json-repair==0.63.5 vs 锁
+  0.64.10，故不进运行依赖。切换/真房间待 QG/Hughes 裁定
+  与真机麦克风/扬声器验收 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写实时管线/房间智能体余面可删，
+  本批只补两家入口缺口与整套真跑交叉证明；B08 守卫同步
+  更新为 guarded 预置口径（仍钉 pyproject/requirements/
+  src/voice 零 pipecat）。
+- 配套同批：NOTICE/oss-registry（两家批次21 分工登记，
+  livekit-agents 新登记、pipecat-ai 转 guarded）/SBOM
+  （两家组件缺口补齐 regen 核对）/守卫
+  tests/test_realtime_voice_batch21.py/四类队列（两家留
+  1类分工登记）/tools-verify 步（哈希钉版
+  packaging/ci-realtime-voice-poc-requirements.txt
+  整装）。缓冲 upcoming 空，批次22 nats-py+kafka-python
+  种子已补（scheduler SEED）。
+- 真跑：tools-verify Actions 终态待推恢复分支验，CI 绿前
+  五条件 CI 项标待验；本机轻量未装两家重包（Actions
+  哈希钉版整装）。真 WebRTC/电话传输、真 LiveKit 房间、
+  真机麦克风/扬声器 NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装△（Actions 哈希钉版待验）真跑△（POC 面
+  待 Actions 终态）入口✓ 配套✓ CI△（待 Actions 终态，
+  整仓终态另计）。不销账，送 QG。

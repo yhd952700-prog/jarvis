@@ -65,6 +65,11 @@ on:
       - "src/common/temporal_status.py"
       - "src/common/faststream_spec.py"
       - "tests/test_durable_messaging_batch20.py"
+      - "scripts/realtime_voice_poc.py"
+      - "packaging/ci-realtime-voice-poc-requirements.txt"
+      - "src/common/pipecat_status.py"
+      - "src/common/livekit_agents_status.py"
+      - "tests/test_realtime_voice_batch21.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -227,6 +232,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-durable-messaging-poc-requirements.txt
           python scripts/durable_messaging_poc.py
+
+      - name: pipecat + livekit-agents whole-package POC (batch 21)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-realtime-voice-poc-requirements.txt
+          python scripts/realtime_voice_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

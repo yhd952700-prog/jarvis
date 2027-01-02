@@ -161,7 +161,7 @@ def test_b08_pipecat_absent_voice_single_authority():
         assert "pipecat" not in path.read_text("utf-8").lower(), path
     registry = (ROOT / "oss-registry.yaml").read_text("utf-8")
     idx = registry.index("name: pipecat-ai")
-    assert 'used: "no"' in registry[idx:idx + 1200]
+    assert 'used: "guarded"' in registry[idx:idx + 1200]  # batch21 preset
 
 
 def test_b09_restic_age_guarded_formal_package_honest():

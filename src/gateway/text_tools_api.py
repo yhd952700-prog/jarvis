@@ -235,6 +235,14 @@ _CATALOG = [
      "持久工作流权威结论，DBOS 留唯一持久面，只查状态不跑"
      "工作流、不连服务器）",
      "temporalio", "MIT"),
+    ("pipecat-check", "Pipecat 状态（BSD-2-Clause 官方包钉版与"
+     "不作第二实时语音管线权威结论，现语音管线留唯一权威，"
+     "只查状态不跑管线、不录音）",
+     "pipecat-ai", "BSD-2-Clause"),
+    ("livekit-agents-check", "LiveKit Agents 状态（Apache-2.0 "
+     "官方包钉版与不作第二实时语音权威结论，livekit-api 留"
+     "房间/令牌 SDK，只查状态不跑智能体、不连服务器）",
+     "livekit-agents", "Apache-2.0"),
     ("docling-doc", "Docling 文档校验（粘贴 DoclingDocument JSON，"
      "验结构并渲染 Markdown，只装 slim 基础版不带 OCR 模型）",
      "docling-slim", "MIT"),
@@ -890,6 +898,8 @@ _EXAMPLES: Dict[str, Any] = {
     "langfuse-check": ("输入 status 查 Langfuse 配置状态", "status", {}),
     "langgraph-check": ("输入 status 查 LangGraph 钉版与分工结论", "status", {}),
     "temporal-check": ("输入 status 查 Temporal 钉版与分工结论", "status", {}),
+    "pipecat-check": ("输入 status 查 Pipecat 钉版与分工结论", "status", {}),
+    "livekit-agents-check": ("输入 status 查 LiveKit Agents 钉版与分工结论", "status", {}),
     "sherpa-check": ("输入 status 查语音引擎状态", "status", {}),
     "garak-check": ("输入 status 查红队扫描状态", "status", {}),
     "whisper-cpp-check": ("输入 status 查 whisper.cpp 后路状态", "status", {}),
@@ -3364,6 +3374,30 @@ def _run_temporal_check(text: str,
     return temporal_status()
 
 
+def _run_pipecat_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.pipecat_status import pipecat_status
+
+    if options:
+        raise _bad("pipecat-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("pipecat-check text must be: status")
+    return pipecat_status()
+
+
+def _run_livekit_agents_check(text: str,
+                              options: Dict[str, Any]
+                              ) -> Dict[str, Any]:
+    from src.common.livekit_agents_status import (
+        livekit_agents_status)
+
+    if options:
+        raise _bad("livekit-agents-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("livekit-agents-check text must be: status")
+    return livekit_agents_status()
+
+
 def _run_sherpa_check(text: str,
                       options: Dict[str, Any]) -> Dict[str, Any]:
     from src.voice.sherpa_probe import sherpa_status
@@ -5467,6 +5501,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "langfuse-check": _run_langfuse_check,
     "langgraph-check": _run_langgraph_check,
     "temporal-check": _run_temporal_check,
+    "pipecat-check": _run_pipecat_check,
+    "livekit-agents-check": _run_livekit_agents_check,
     "docling-doc": _run_docling_doc,
     "sherpa-check": _run_sherpa_check,
     "garak-check": _run_garak_check,

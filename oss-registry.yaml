@@ -3891,12 +3891,28 @@ components:
   # 永远不随包分发，只由用户自装。
   - name: pipecat-ai
     import_name: pipecat
+    version: 1.19.0
     license: BSD-2-Clause
     category: voice
-    used: "no"
+    used: "guarded"
     risk: low
     action: >-
-      B08 转 C 登记（2026-12-21 实证）：Pipecat（Daily，BSD-2-Clause）
+      2027-01-01 SBOM winner batch 21 division - pipecat-ai
+      1.19.0 BSD-2-Clause wheel LICENSE verbatim (Copyright
+      (c) 2024-2026, Daily); whole official Pipeline/
+      PipelineWorker/WorkerRunner POC in Actions, pinned
+      preset only with status single exit
+      src/common/pipecat_status.py + entry pipecat-check,
+      not a direct runtime dependency (closure conflicts
+      lock openai), not bundled, src zero pipecat imports,
+      shipped src/voice session pipeline stays sole realtime
+      authority, sherpa-onnx wake/VAD + faster-whisper STT +
+      FunASR fallback division unchanged, switch
+      NOT_VERIFIED pending QG/Hughes ruling. 触发条件不变：
+      WebRTC/电话实时语音传输产品需求且 Hughes 裁定后才
+      以 Pipecat 替换 session 管线（删旧单权威、真机
+      麦克风/扬声器验收），不与现权威并行。原 B08 登记：
+      Pipecat（Daily，BSD-2-Clause）
       是实时语音管线框架（transport/VAD/turn/打断/STT-LLM-TTS 编排），
       与现有语音唯一权威整面重复——会话状态机 src/voice/session.py
       （含全双工打断）、轮次台账 turns.py、VAD vad.py（sherpa Silero）、
@@ -5795,6 +5811,29 @@ non_python_components:
     risk: low
     source: https://github.com/livekit/python-sdks
     evidence: "LiveKit 房间/令牌服务端 SDK（Hughes 2026-12-30 语音堆第7批）；pyproject voice extra 钉版 livekit-api==2.1.0，wheel License-Expression Apache-2.0 实读，隔离装 import 成功；LiveKit agents 全框架 127 依赖且钉 aiohttp~=3.10 与锁冲突不整包搬，只装轻 SDK；状态入口 livekit-check 只查装没装/配没配，不回显密钥不连服务器，建房间/发令牌须 Hughes 密钥+审批。未验 Windows 真机。"
+  - name: livekit-agents
+    import_name: livekit.agents
+    version: 1.9.8
+    license: Apache-2.0
+    category: voice
+    used: "guarded"
+    risk: low
+    source: https://github.com/livekit/agents
+    action: >-
+      2027-01-01 SBOM winner batch 21 division -
+      livekit-agents 1.9.8 Apache-2.0 wheel
+      License-Expression + source headers (Copyright 2023
+      LiveKit, Inc.); whole official Agent/ChatContext/
+      function_tool/tokenizer POC in Actions, pinned preset
+      only with status single exit
+      src/common/livekit_agents_status.py + entry
+      livekit-agents-check, not a direct runtime dependency
+      (87-package closure conflicts lock openai/json-repair),
+      not bundled, src zero livekit.agents imports,
+      livekit-api 2.1.0 stays shipped room/token SDK,
+      shipped src/voice session pipeline stays sole realtime
+      authority, sherpa-onnx + FunASR division unchanged,
+      room agent NOT_VERIFIED pending Hughes keys/approval.
   - name: livekit-protocol
     import_name: livekit.protocol
     version: 2.1.0
