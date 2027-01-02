@@ -1594,3 +1594,34 @@
 - 五条件：真装✓（CI npm/pip 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 数据引擎面分工（2027-01-01，SBOM赢家批次18，不销账）
+- 许可证先行逐家核原文：polars 2.2.0 MIT（wheel
+  licenses/LICENSE 逐字，Copyright (c) 2025 Ritchie
+  Vink、Copyright (c) 2024 (Some portions) NVIDIA
+  CORPORATION & AFFILIATES；付费 Nanook 永不拿；
+  dataframe extra 精确钉版、uv.lock 钉 2.2.0）、duckdb
+  2.0.1 MIT（wheel licenses/LICENSE 逐字，Copyright
+  2018-2026 Stichting DuckDB Foundation；analytics
+  extra >=2.0.0,<3.0.0、uv.lock 钉 2.0.1）。
+- 分工裁定防第二权威：polars=dataframe/lazy 查询面
+  （单出口 polars_status + 入口 polars-check 状态-only
+  不变）；duckdb=用量账本 SQL 只读聚合唯一权威（单
+  出口 analytics_query 全仓唯一 import duckdb，SQLite
+  账本唯一真相、内存聚合不落账，本批补可点入口
+  duckdb-check 状态-only）。两面互不替代。
+- 删自研 0 行（如实）：无手写 dataframe/SQL 引擎余面，
+  本批只补 duckdb 入口缺口与整套真跑交叉证明。
+- 配套同批：NOTICE/oss-registry（两家批次18 分工
+  登记）/SBOM（regen 核对）/守卫
+  tests/test_data_engine_batch18.py/四类队列（两家
+  留1类分工登记）/tools-verify 步（哈希钉版
+  packaging/ci-data-engine-poc-requirements.txt 整装）。
+  缓冲 upcoming 空，批次19 langgraph+langfuse 种子
+  已补（scheduler SEED）。
+- 真跑：待 tools-verify 终态回填（NOT_VERIFIED）；本地
+  POC 先行绿（polars lazy/SQL/parquet、duckdb SQL/
+  quantile p95/parquet、同夹具 totals 交叉一致）。
+  真实用户数据集 NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
+  CI△。不销账，送 QG。

@@ -618,11 +618,30 @@ staged into runtime-restic/ with BSD-2 full text at
 package build; status single exit
 src/common/restic_status.py; no remote repo connected.
 
-Polars (pola-rs/polars 2.2.0, MIT; paid distributed layer
-Polars Nanook is a separate product, never taken): data
-face winner; official PyPI package exact pin in optional
+Polars (pola-rs/polars 2.2.0, MIT, Copyright (c) 2025
+Ritchie Vink, Copyright (c) 2024 (Some portions) NVIDIA
+CORPORATION & AFFILIATES, wheel licenses/LICENSE verbatim;
+paid distributed layer Polars Nanook is a separate
+product, never taken): dataframe / lazy query face
+winner; official PyPI package exact pin in optional
 dataframe extra, not in default bundle; status single
-exit src/common/polars_status.py; no user data read.
+exit src/common/polars_status.py, entry polars-check; no
+user data read. SBOM winner batch 18 division - whole
+official lazy/SQL/parquet POC in Actions, duckdb stays
+SQL analytics aggregation authority, zero deletion
+honest, not repaid, QG owed.
+
+duckdb (duckdb/duckdb 2.0.1, MIT, Copyright 2018-2026
+Stichting DuckDB Foundation, wheel licenses/LICENSE
+verbatim): SQL analytics aggregation authority over the
+usage ledger, analytics extra only, single exit
+src/common/analytics_query.py (sole import duckdb),
+entry duckdb-check added batch 18; SQLite ledger stays
+the only truth, duckdb aggregates in memory and never
+writes a ledger. SBOM winner batch 18 division - whole
+official SQL/quantile/parquet POC in Actions cross-
+checked against polars totals, zero deletion honest,
+not repaid, QG owed.
 
 Cua computer-use interface (cua-computer 0.5.19, MIT, TryCua;
 transitive cua-core MIT, mslex Apache-2.0, websocket-client

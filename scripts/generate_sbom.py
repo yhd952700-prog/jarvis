@@ -757,6 +757,15 @@ OSS_FACE_COMPONENTS = (
      "not in default bundle, no user data",
      "https://github.com/pola-rs/polars",
      "data", "optional"),
+    ("duckdb", "2.0.1", "MIT",
+     "pkg:pypi/duckdb@2.0.1",
+     "OSS data engine batch 18 SQL analytics aggregation "
+     "authority over usage ledger, analytics extra exact "
+     "lock pin (tools-verify Actions SQL/quantile/parquet "
+     "POC, single exit analytics_query, duckdb-check "
+     "entry); not in default bundle, SQLite ledger truth",
+     "https://github.com/duckdb/duckdb",
+     "data-analysis", "optional"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

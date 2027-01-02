@@ -50,6 +50,11 @@ on:
       - "src/common/vite_status.py"
       - "src/common/uv_status.py"
       - "tests/test_toolchain_authority_batch17.py"
+      - "scripts/data_engine_poc.py"
+      - "packaging/ci-data-engine-poc-requirements.txt"
+      - "src/common/polars_status.py"
+      - "src/common/analytics_query.py"
+      - "tests/test_data_engine_batch18.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -197,6 +202,11 @@ jobs:
 
       - name: vite + uv whole-package POC (batch 17)
         run: python scripts/toolchain_authority_poc.py
+
+      - name: polars + duckdb whole-package POC (batch 18)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-data-engine-poc-requirements.txt
+          python scripts/data_engine_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

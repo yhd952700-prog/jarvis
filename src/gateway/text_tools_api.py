@@ -351,6 +351,9 @@ _CATALOG = [
     ("polars-check", "Polars 数据状态（MIT 官方包钉版与"
      "可选 extra 结论，只查状态不跑查询、不读数据）",
      "polars", "MIT"),
+    ("duckdb-check", "DuckDB 分析状态（MIT 用量账本只读聚合"
+     "权威、analytics extra，只查状态不跑查询不落账）",
+     "duckdb", "MIT"),
     ("voxcpm-check", "VoxCPM 语音状态（双轨裁定：日常 Kokoro、克隆/设计声音 VoxCPM，只查状态不合成）",
      "voxcpm", "Apache-2.0"),
     ("presidio-check", "Presidio 隐私状态（隔离运行裁定：版本兼容前不进正式包，只查状态）",
@@ -978,6 +981,7 @@ _EXAMPLES: Dict[str, Any] = {
     "trivy-check": ("输入 status 查 Trivy 钉版与硬门结论", "status", {}),
     "restic-check": ("输入 status 查 Restic 钉版与 rclone 落选结论", "status", {}),
     "polars-check": ("输入 status 查 Polars 钉版与 extra 结论", "status", {}),
+    "duckdb-check": ("输入 status 查 DuckDB 分析引擎状态", "status", {}),
     "voxcpm-check": ("输入 status 查voxcpm-check状态与裁定", "status", {}),
     "presidio-check": ("输入 status 查presidio-check状态与裁定", "status", {}),
     "opensandbox-check": ("输入 status 查opensandbox-check状态与裁定", "status", {}),
@@ -3673,6 +3677,16 @@ def _run_polars_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     return polars_status()
 
 
+def _run_duckdb_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.analytics_query import duckdb_status
+
+    if options:
+        raise _bad("duckdb-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("duckdb-check text must be: status")
+    return duckdb_status()
+
+
 def _run_voxcpm_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.voxcpm_tts_status import voxcpm_tts_status
 
@@ -5463,6 +5477,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "trivy-check": _run_trivy_check,
     "restic-check": _run_restic_check,
     "polars-check": _run_polars_check,
+    "duckdb-check": _run_duckdb_check,
     "voxcpm-check": _run_voxcpm_check,
     "presidio-check": _run_presidio_check,
     "opensandbox-check": _run_opensandbox_check,

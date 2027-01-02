@@ -6897,6 +6897,34 @@
       "version": "0.23.2"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/duckdb@2.0.1",
+      "name": "duckdb",
+      "version": "2.0.1",
+      "description": "OSS data engine batch 18 SQL analytics aggregation authority over usage ledger, analytics extra exact lock pin (tools-verify Actions SQL/quantile/parquet POC, single exit analytics_query, duckdb-check entry); not in default bundle, SQLite ledger truth",
+      "scope": "optional",
+      "purl": "pkg:pypi/duckdb@2.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/duckdb/duckdb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L1613",
       "description": "requirements line 1613: e2b==2.68.1",
       "externalReferences": [

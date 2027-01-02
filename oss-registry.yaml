@@ -5564,11 +5564,12 @@ non_python_components:
     action: "全文检索唯一权威（be-add2 分片 C 真装入；实测 0.27.0，PyPI License-Expression MIT，单出口 src/common/fulltext_search.py：企业知识库词法检索权威 + 会话检索，按 Space/owner 物理隔离索引，SQLite 唯一账本、索引派生可重建，FTS5 降级保留并注明；分词仍 search_tokens 唯一权威）。pyproject 直接声明 tantivy>=0.27.0,<0.28.0；锁/SBOM/NOTICE 再生归合并协调员，THIRD-PARTY-NOTICES 构建期扫描 payload dist-info 自动列示。"
   - name: duckdb
     import_name: duckdb
+    version: 2.0.1
     license: MIT
     category: data-analysis
     used: "yes"
     risk: low
-    action: "只读分析报表引擎（be-add2 分片 C 真装入；实测 2.0.1，PyPI Classifier MIT，extra analytics 分档不进默认包，单出口 src/common/analytics_query.py：权限过滤后的用量行内存聚合日×模型/p95，SQLite 用量账本唯一真相，duckdb 只聚合不落账；未装如实 unavailable）。pyproject analytics extra 声明 duckdb>=2.0.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员。"
+    action: "只读分析报表引擎（be-add2 分片 C 真装入；实测 2.0.1，PyPI Classifier MIT，extra analytics 分档不进默认包，单出口 src/common/analytics_query.py：权限过滤后的用量行内存聚合日×模型/p95，SQLite 用量账本唯一真相，duckdb 只聚合不落账；未装如实 unavailable）。pyproject analytics extra 声明 duckdb>=2.0.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员。2027-01-01 SBOM winner batch 18 division - duckdb 2.0.1 MIT wheel licenses/LICENSE verbatim (Copyright 2018-2026 Stichting DuckDB Foundation); SQL analytics aggregation authority over usage ledger, entry duckdb-check added, whole official SQL/quantile/parquet POC in Actions cross-checked vs polars, zero deletion honest, not repaid QG owed."
   # 清单未登记既有项补登记（be-add2 分片 C）：许可证逐项 PyPI
   # 该钉版元数据实测（License-Expression/License/Classifier），
   # 不编造；used 按 src 真实 import。
@@ -6498,7 +6499,13 @@ non_python_components:
       never taken), status single exit
       src/common/polars_status.py, Actions lazy/SQL/
       parquet POC scripts/polars_poc.py; no user data
-      read, real datasets NOT_VERIFIED.
+      read, real datasets NOT_VERIFIED. 2027-01-01 SBOM
+      winner batch 18 division - polars 2.2.0 MIT wheel
+      licenses/LICENSE verbatim (Copyright (c) 2025
+      Ritchie Vink, NVIDIA portions), dataframe/lazy
+      query face, duckdb stays SQL analytics authority,
+      whole official POC scripts/data_engine_poc.py in
+      Actions, zero deletion honest, not repaid QG owed.
   - name: rclone
     license: MIT
     category: backup
