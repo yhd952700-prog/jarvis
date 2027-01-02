@@ -106,15 +106,40 @@ def do_operations(report: Report, inst: Instance, token: str) -> None:
         report.check(item, f"owner hires {employee}",
                      (status, body.get("name")), (201, employee),
                      str(body)[:120])
+        # New hires are on probation: first assign is 409
+        # probation_approval_required with an approval_id; the
+        # owner approves via gate-approvals and retries with the
+        # slip -- the real owner flow, not a bypass.
+        payload = {"employee_name": employee,
+                   "instruction": "compile an audit checklist",
+                   "background": True}
         status, body = request(
-            "POST", inst.base + "/v1/goals/assign",
-            {"employee_name": employee,
-             "instruction": "compile an audit acceptance checklist",
-             "background": True},
-            token=token,
-        )
+            "POST", inst.base + "/v1/goals/assign", payload,
+            token=token)
+        if status == 409:
+            detail = body.get("detail") or {}
+            approval_id = str(
+                detail.get("approval_id")
+                or body.get("approval_id") or "")
+            report.check(
+                item, f"probation gate blocks {employee} assign",
+                (detail.get("code"), bool(approval_id)),
+                ("probation_approval_required", True),
+                str(body)[:200])
+            astatus, abody = request(
+                "POST",
+                f"{inst.base}/v1/gate-approvals/{approval_id}"
+                "/approve",
+                {"reason": "audit acceptance"}, token=token)
+            report.check(item, f"owner approves {employee} slip",
+                         astatus, 200, str(abody)[:200])
+            payload["probation_approval_id"] = approval_id
+            status, body = request(
+                "POST", inst.base + "/v1/goals/assign", payload,
+                token=token)
         report.check(item, f"owner assigns task to {employee}",
-                     status, 201, f"goal={body.get('goal_id')}")
+                     status, 201,
+                     f"goal={body.get('goal_id')} {str(body)[:200]}")
 
     status, body = request(
         "POST", inst.base + "/v1/knowledge/documents",
@@ -200,6 +225,13 @@ def check_coverage(report: Report,
     report.check(item, "who/when/outcome fields populated",
                  missing_fields, [])
 
+    for e in events:
+        if e.get("action") == "account.backup.export":
+            print("[DEBUG] backup.export event target=",
+                  repr(e.get("target")), "details_keys=",
+                  sorted((e.get("details") or {}).keys()),
+                  "details_target=",
+                  repr((e.get("details") or {}).get("target")))
     print("[DEBUG] action:",
           dict(Counter(str(e.get("action")) for e in events)))
     print("[DEBUG] outcome:",
