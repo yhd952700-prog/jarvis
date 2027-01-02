@@ -45,8 +45,7 @@ MIRRORS = ("src/common/redaction.py", "src/common/leak_scan.py",
            "src/common/scan_value.py")
 INLINE_VERBS = ("sub", "search", "match", "fullmatch", "findall",
                 "finditer", "split")
-REGISTERED_DUPLICATES = {r"^[A-Za-z0-9_.:-]+$",
-                         r"[A-Za-z0-9_.\-]{1,128}"}
+REGISTERED_DUPLICATES = {r"[A-Za-z0-9_.\-]{1,128}"}
 
 
 def _tree(path):
