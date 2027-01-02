@@ -1,5 +1,31 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-8c50302a43cb) at
+recovery-branch HEAD `5bb1dbb4d` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the previous refresh: tantivy cold-build second pass
+(database-8290c5d42630) closed VERIFIED QG-passed, terminal
+backfill `5bb1dbb4d`, session-scale run `53318820989` success
+@`76f22b2ad` re-verified via gh at this refresh
+(SESSION_SCALE_EVIDENCE: tantivy_build_ms 35496.1, was
+144619.1 run `53317326507`, -75%, search_mode tantivy-bigram,
+search_total 500000, mount_warmup 1052.5ms, list_warmup
+1929.1ms disclosed with bg_status=pending that run,
+slow_count=0, check_fail_count=0, steady p95 max 746.3ms vs
+the unchanged 2000ms gate). Honest residual: 35496.1ms
+remains a disclosed cold-build cost, no longer the dominant
+term it was; list_warmup 1929.1ms that run is disclosed, not
+hidden, and no gate was lowered. Cross-version stays PINNED
+NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`,
+3 legacy tags, none is a 0.1.0 archive, GitHub Releases 0);
+whole-CI terminal still OWED-BY-CI-WATCH (item 3, latest
+ci.yml queued `53319502021` @`db09f1dfb`, prior
+`53317482584` cancelled, latest non-cancelled terminal
+failure `53218272052`). No new NOT_VERIFIED debt was opened
+by the tantivy second-pass work. Exactly two live
+NOT_VERIFIED debts remain. Seven-debt repayment is not
+claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-0a3dbce81c6f) at
 recovery-branch HEAD `4f1571e35` (= github
 `recovery/ci-root-cause-20261231` tip, verified by ls-remote).
@@ -847,3 +873,7 @@ check_fail_count=0, steady p95 max 746.3ms vs 2000ms gate.
 Residual 35496.1ms remains a disclosed cold-build cost, no
 longer the dominant term it was; cross-version 0/4 PINNED and
 whole-CI owed unchanged. Seven-debt repayment is not claimed.
+database-8290c5d42630 tantivy cold-build second pass now
+closed VERIFIED (QG-passed, run `53318820989`, residual
+35496.1ms disclosed, list_warmup 1929.1ms bg pending
+disclosed, slow_count=0).

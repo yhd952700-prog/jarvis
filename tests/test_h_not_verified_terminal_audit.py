@@ -25,7 +25,10 @@ pre-zeroaccount-retire-20261217, all 2026-12-31), cross-version
 still PINNED NOT_VERIFIED 0/4; database-0a3dbce81c6f refreshed
 it after the tantivy cold-build QG pass (run 53317326507,
 tantivy_build_ms 144619.1 was 251122, residual still largest
-disclosed cold cost); this guard pins all refreshes'
+disclosed cold cost); database-8c50302a43cb refreshed it after the tantivy
+second-pass QG pass (run 53318820989, tantivy_build_ms
+35496.1 was 144619.1, list_warmup 1929.1ms bg pending
+disclosed); this guard pins all refreshes'
 markers and forbids the old false tag-count wording.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
@@ -132,6 +135,15 @@ REQUIRED = (
     ("53317482584", "queued"),
     ("database-be18809b773f tantivy cold-build now closed VERIFIED",
      "QG-passed"),
+    # 2027-01-02 terminal refresh (database-8c50302a43cb)
+    ("database-8c50302a43cb", "Terminal audit refresh"),
+    ("53318820989", "35496.1"),
+    ("53318820989", "1929.1"),
+    ("53318820989", "746.3"),
+    ("53318820989", "slow_count=0"),
+    ("53319502021", "queued"),
+    ("database-8290c5d42630 tantivy cold-build second pass now",
+     "closed VERIFIED"),
 )
 
 
@@ -277,3 +289,13 @@ def test_tantivy_second_pass_backfill_pinned():
     assert "53318820989" in text and "35496.1" in text
     assert "144619.1" in text and "1929.1" in text
     assert "Seven-debt repayment is not claimed" in text
+    # database-8c50302a43cb: second-pass verified face must not
+    # upgrade the two live debts; residual + bg-pending
+    # list_warmup stay disclosed, whole-CI stays queued/owed.
+    assert "database-8c50302a43cb" in text
+    assert "database-8290c5d42630 tantivy cold-build second pass now" in text
+    assert "closed VERIFIED" in text and "746.3" in text
+    assert "53319502021" in text and "53218272052" in text
+    assert "Exactly two live NOT_VERIFIED debts" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
