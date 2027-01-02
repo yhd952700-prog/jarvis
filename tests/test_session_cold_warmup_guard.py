@@ -538,3 +538,113 @@ def test_list_continuation_nonblocking_single_flight():
     main_text = (ROOT / "src/gateway/main.py").read_text(
         encoding="utf-8")
     assert "list_continuation=" in main_text
+
+
+def test_mount_warmup_second_no_wasted_space_resolve(tmp_path, monkeypatch):
+    """database-4414b21df1d4: mount_warmup 1167.4ms run
+    53311418224 (chat_step 352.0/list_warmup 492.9 double-low
+    must stay). Bot-space resolution ran on every register
+    before the existing-row read, yet it only fills a NULL
+    binding: jarvis agent is None by definition and a bound
+    row keeps its space. Resolve only when a fill is possible;
+    bot-owned NULL-space rows still resolve and fill."""
+    import sys
+    import types
+
+    store = _store(tmp_path)
+    calls = []
+    fake = types.ModuleType("src.company_space")
+
+    def _resolve(bot_id):
+        calls.append(bot_id)
+        return {"bot-a": "space-a"}.get(bot_id)
+
+    fake.resolve_bot_space = _resolve
+    monkeypatch.setitem(sys.modules, "src.company_space", fake)
+    # jarvis agent: never resolves, space stays NULL.
+    store.register_chat_session("jarvis-owner-s1", "owner")
+    store.register_chat_session_light(
+        "jarvis-owner-s1", "owner", source="gateway")
+    assert calls == []
+    row = store.get_chat_session("jarvis-owner-s1")
+    assert row["space_id"] is None
+    # Bot-owned new row: resolves once and fills.
+    store.register_chat_session(
+        "jarvis-owner-workbench-bot-a", "owner")
+    assert calls == ["bot-a"]
+    row = store.get_chat_session("jarvis-owner-workbench-bot-a")
+    assert row["space_id"] == "space-a"
+    # Already-bound row: no re-resolve, binding kept.
+    store.register_chat_session(
+        "jarvis-owner-workbench-bot-a", "owner")
+    assert calls == ["bot-a"]
+    # Explicit mismatched space still fails closed first.
+    import pytest
+
+    from src.ai.conversation_store import ChatSessionSpaceMismatch
+    with pytest.raises(ChatSessionSpaceMismatch):
+        store.register_chat_session_light(
+            "jarvis-owner-workbench-bot-a", "owner",
+            space_id="space-b")
+
+
+def test_mount_warmup_second_light_register_touch_semantics(tmp_path):
+    """Light faces keep exact semantics: register creates and
+    fills, touch persists synchronously, ended/Space-mismatch
+    touch updates zero rows, bare-id touch falls back to the
+    full face (suffix resolution + not-found refusal)."""
+    import pytest
+
+    from src.ai.conversation_store import ConversationStoreError
+
+    store = _store(tmp_path)
+    store.register_chat_session_light(
+        "jarvis-owner-s1", "owner", source="gateway")
+    row = store.get_chat_session("jarvis-owner-s1")
+    assert row is not None and row["source"] == "gateway"
+    assert row["activity_at"] == 0
+    assert store.touch_session_activity_light(
+        "jarvis-owner-s1", description="chat",
+        provenance="gateway") is True
+    row = store.get_chat_session("jarvis-owner-s1")
+    assert row["activity_at"] > 0
+    assert row["activity_label"] == "chat"
+    # Space mismatch: zero rows, activity untouched.
+    before = row["activity_at"]
+    assert store.touch_session_activity_light(
+        "jarvis-owner-s1", ts=before + 100,
+        space_id="space-b") is False
+    assert store.get_chat_session(
+        "jarvis-owner-s1")["activity_at"] == before
+    # Ended: zero rows.
+    store.end_session("jarvis-owner-s1", "user_closed")
+    assert store.touch_session_activity_light(
+        "jarvis-owner-s1", ts=before + 200) is False
+    assert store.get_chat_session(
+        "jarvis-owner-s1")["activity_at"] == before
+    # Bare id with unique suffix falls back and touches.
+    store.register_chat_session_light("jarvis-owner-s2", "owner")
+    assert store.touch_session_activity_light(
+        "s2", description="chat") is True
+    assert store.get_chat_session(
+        "jarvis-owner-s2")["activity_at"] > 0
+    # Unknown bare id keeps the full-face refusal.
+    with pytest.raises(ConversationStoreError):
+        store.touch_session_activity_light("nope")
+
+
+def test_mount_warmup_second_gateway_prefers_light_faces():
+    """Gateway register discards both rows: it must call the
+    light faces when present and keep stub-store fallback."""
+    chat_text = (ROOT / "src/gateway/chat.py").read_text(
+        encoding="utf-8")
+    store_text = (ROOT / "src/ai/conversation_store.py").read_text(
+        encoding="utf-8")
+    assert "database-4414b21df1d4" in chat_text
+    assert "database-4414b21df1d4" in store_text
+    assert "register_chat_session_light" in chat_text
+    assert "touch_session_activity_light" in chat_text
+    script = (ROOT / "scripts/acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    assert "SLOW_THRESHOLD_MS = 2000.0" in script

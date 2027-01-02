@@ -739,7 +739,14 @@ def _register_chat_session(
     try:
         if store is None:
             store = get_conversation_store()
-        register = getattr(store, "register_chat_session", None)
+        # Narrow faces first (database-4414b21df1d4 mount
+        # warmup second pass): this caller discards both rows,
+        # so the light register/touch skip the judged row
+        # re-reads around the same upsert/UPDATE. Stub stores
+        # without them keep the old faces exactly.
+        register = getattr(store, "register_chat_session_light", None)
+        if not callable(register):
+            register = getattr(store, "register_chat_session", None)
         if callable(register):
             # Caller may pass its already-resolved principal
             # (read_history, database-7cc438cf229b): resolving
@@ -786,7 +793,10 @@ def _register_chat_session(
                 )
                 if session_lifecycle_enabled():
                     touch = getattr(
-                        store, "touch_session_activity", None)
+                        store, "touch_session_activity_light", None)
+                    if not callable(touch):
+                        touch = getattr(
+                            store, "touch_session_activity", None)
                     if callable(touch):
                         try:
                             touch(history_principal,

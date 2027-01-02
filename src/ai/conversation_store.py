@@ -821,14 +821,6 @@ class ConversationStore:
             explicit_space = session_id_or_none(space_id)
             if explicit_space is None:
                 raise ConversationStoreError("invalid session space")
-        resolved_space = explicit_space
-        if resolved_space is None:
-            try:
-                from src.company_space import resolve_bot_space
-                resolved_space = session_id_or_none(
-                    resolve_bot_space(resolved_agent))
-            except Exception:
-                resolved_space = None
         # Space binding is write-once: an explicit Space that differs
         # from the bound Space is a cross-Space operation, fail closed.
         # (Bot-derived space only fills a NULL binding, never rebinds.)
@@ -842,6 +834,30 @@ class ConversationStore:
                 and str(existing[3]) != explicit_space):
             raise ChatSessionSpaceMismatch(
                 "chat session is bound to another Space")
+        resolved_space = explicit_space
+        if (resolved_space is None and resolved_agent != "jarvis"
+                and (existing is None or existing[3] is None)):
+            # Mount warmup second pass (database-4414b21df1d4,
+            # mount_warmup 1167.4ms run 53311418224, highest
+            # disclosed cold cost; chat/list double-low must
+            # stay): bot-space resolution ran before the
+            # existing-row read on every register/append, yet
+            # it can only fill a NULL binding -- for the jarvis
+            # agent it is None by definition (resolve_bot_space
+            # documents jarvis = all spaces, no single space),
+            # and for an already-bound row the ON CONFLICT
+            # rules keep the bound space. Both cases paid the
+            # bot-id judgement chain (~1ms/read locally, x20
+            # first mount reads under the store lock) for a
+            # value that could not be used. Resolve only when
+            # a fill is actually possible; explicit-space and
+            # mismatch semantics above are unchanged.
+            try:
+                from src.company_space import resolve_bot_space
+                resolved_space = session_id_or_none(
+                    resolve_bot_space(resolved_agent))
+            except Exception:
+                resolved_space = None
         if existing is not None and skip_noop:
             # Cold mount margin (database-3ad5ed52bcf7,
             # mount_warmup 1717.6ms run 53301511118 vs steady
@@ -943,6 +959,44 @@ class ConversationStore:
         assert row is not None
         return row
 
+    def register_chat_session_light(
+        self,
+        session_id: str,
+        owner_principal: str = "",
+        agent_id: Optional[str] = None,
+        title: Optional[str] = None,
+        space_id: Optional[str] = None,
+        source: str = "",
+        parent_session_id: str = "",
+    ) -> None:
+        """Narrow register face for callers that discard the row.
+
+        Mount warmup second pass (database-4414b21df1d4): the
+        gateway history/send register discards the returned
+        row, yet register_chat_session paid a full 16-column
+        judged get_chat_session re-read per first mount read
+        (x20 concurrent) plus a commit even when the upsert
+        was a true no-op. Same upsert, same Space-mismatch
+        refusal, same fill semantics -- only the discarded
+        re-read and the no-change commit are skipped
+        (total_changes delta under the store lock decides).
+        """
+        with self._lock:
+            try:
+                before = self._conn.total_changes
+                self._upsert_chat_session_conn(
+                    session_id, owner_principal, agent_id, title, space_id,
+                    source=source, parent_session_id=parent_session_id,
+                    title_source="user" if title else "",
+                    skip_noop=True,
+                )
+                if self._conn.total_changes != before:
+                    self._conn.commit()
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)
+                ) from exc
+
     def create_session(
         self,
         session_id: str,
@@ -1004,6 +1058,65 @@ class ConversationStore:
             )
             self._conn.commit()
         return self.get_chat_session(row["session_id"])
+
+    def touch_session_activity_light(
+        self, session_id: str, ts: Optional[float] = None, *,
+        description: Optional[str] = None, provenance: Optional[str] = None,
+        space_id: Optional[str] = None,
+    ) -> bool:
+        """Narrow touch face for callers that discard the row.
+
+        Mount warmup second pass (database-4414b21df1d4): the
+        gateway first-read touch discards the returned row
+        and swallows touch failures, yet touch_session_activity
+        paid two full judged get_chat_session reads (lifecycle
+        pre-check + post-update re-read) around its one
+        UPDATE+commit, x20 first mount reads. This face is
+        one guarded UPDATE on the exact persisted key:
+        ended sessions and Space mismatches update zero rows
+        (the same observable gateway outcome as the swallowed
+        refusal), label/timestamp judgement is identical, and
+        activity is still persisted synchronously before
+        return. A key with no exact row falls back to the
+        full face, preserving bare-id/suffix resolution and
+        its not-found refusal exactly.
+        """
+        raw = chat_session_id_or_none(session_id)
+        if raw is None:
+            raise ConversationStoreError("chat session not found")
+        if space_id is None or space_id == "":
+            explicit = None
+        else:
+            explicit = session_id_or_none(space_id)
+            if explicit is None:
+                raise ChatSessionSpaceMismatch(
+                    "chat session is bound to another Space")
+        label = clean_activity_label(description or provenance or "")
+        when = time.time() if ts is None else session_epoch_or_none(ts)
+        if when is None:
+            raise ConversationStoreError("invalid activity timestamp")
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE chat_sessions SET activity_label = ?,"
+                " activity_at = ? WHERE session_id = ?"
+                " AND lifecycle_status != 'ended'"
+                " AND (? IS NULL OR space_id = ?)",
+                (label, when, raw, explicit, explicit),
+            )
+            if cursor.rowcount:
+                self._conn.commit()
+                return True
+            self._conn.rollback()
+            exists = self._conn.execute(
+                "SELECT 1 FROM chat_sessions WHERE session_id = ?",
+                (raw,),
+            ).fetchone()
+        if exists is not None:
+            return False
+        self.touch_session_activity(
+            session_id, ts, description=description,
+            provenance=provenance, space_id=space_id)
+        return True
 
     def clear_session_activity_labels(
         self, session_id: str, space_id: Optional[str] = None
