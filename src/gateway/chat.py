@@ -3022,7 +3022,6 @@ def chat_stats(
     if owner is not None and _session_space_denied(
             context, session_id, owner):
         owner = None
-        history_candidate = None
     if owner is None:
         if context.standalone:
             # 单账号老部署没有"别人的会话"，保留旧语义（默认会话可空统计）。
