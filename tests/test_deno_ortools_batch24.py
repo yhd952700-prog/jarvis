@@ -75,5 +75,7 @@ def test_batch24_companion_records_and_batch25_seed():
     assert by_name["ortools"]["version"] == "9.15.6755"
     assert by_name["ortools"]["scope"] == "excluded"
     seed = _read("scripts/autonomous_scheduler.py")
-    assert "batch 25: crawl/code-graph faces" in seed
-    assert "crawl4ai + graphify whole official set" in seed
+    # QG batch24 review corrected the batch25 seed: crawl4ai
+    # face7 loser deleted, graphify batch11 shipped.
+    assert "batch 25: eval/stt-fallback faces" in seed
+    assert "opik + whisper-cpp whole official set" in seed

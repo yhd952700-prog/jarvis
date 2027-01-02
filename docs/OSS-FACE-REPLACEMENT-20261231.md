@@ -1889,3 +1889,42 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 评估/STT后路面分工（2027-01-01，SBOM赢家批次25，不销账）
+- 许可证先行逐家核原文：opik 2.5.16 Apache-2.0（wheel
+  LICENSE 逐字，Copyright (c) Comet ML, Inc；requirements/
+  uv.lock 钉版，哈希钉版闭包
+  packaging/ci-eval-stt-poc-requirements.txt）、whisper.cpp
+  MIT（上游 LICENSE 逐字，Copyright (c) 2023-2026 The
+  ggml authors）经 pywhispercpp 1.5.3 MIT（wheel LICENSE
+  逐字，Copyright (c) 2023 Abdeladim Sadiki，voice extra
+  精确钉版）。QG 批次24 纠正种子：crawl4ai 面7 落选已删、
+  graphify 批次11 已交付，旧种子作废改本批。
+- 分工裁定防第二权威：opik 留本地启发式指标唯一权威
+  （src/evaluation/llm_eval.py，Equals/Contains/
+  LevenshteinRatio/IsJson/RegexMatch，track=False +
+  OPIK_TRACK_DISABLE/OPIK_ANALYTICS_ENABLE/OPIK_SENTRY_ENABLE
+  导入前硬关，分数落用量单一账本 Space 作用域），无
+  Opik 服务端、OTel 留唯一追踪权威，单出口 opik_status
+  （本批补）+ 可点入口 opik-check 状态-only；whisper-cpp
+  整套官方真跑证明（sha256 钉版 ggml-tiny.en 模型 +
+  官方 jfk.wav 样本 CI 转写）后仍只作 STT 后路，
+  faster-whisper 留唯一随包 STT 权威（src/voice/stt.py），
+  单出口 whisper_cpp_status + 入口 whisper-cpp-check，
+  模型权重不随包。两面交叉：opik 指标给 whisper 转写
+  评分（contains/levenshtein 对已知 JFK 引文）。真用户
+  音频/数据与双引擎 score_local 路径 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写评估指标/STT 引擎余面可删，
+  本批只补两家整套真跑交叉证明与 opik 单出口/入口、
+  pywhispercpp SBOM 缺口。
+- 配套同批：NOTICE/oss-registry（两家批次25 分工
+  登记）/SBOM（pywhispercpp optional 组件缺口补齐
+  1256→1257，opik required 组件已登记不重复）/守卫
+  tests/test_opik_whisper_batch25.py/四类队列（两家留
+  1类分工登记）/tools-verify 步（模型+样本 sha256
+  钉版 + 哈希钉版闭包整装）。缓冲 upcoming 空，批次26
+  tauri+netbird 种子已补（scheduler SEED，核重复：
+  crawl4ai/graphify 已交付勿再种、批次1-25 各面已做）。
+- 真跑：待 tools-verify 终态回填。
+- 五条件：真装/真跑待 Actions 终态；入口✓ 配套✓。
+  不销账，送 QG。

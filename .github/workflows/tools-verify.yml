@@ -83,6 +83,11 @@ on:
       - "src/common/deno_status.py"
       - "src/common/ortools_status.py"
       - "tests/test_deno_ortools_batch24.py"
+      - "scripts/opik_whisper_poc.py"
+      - "packaging/ci-eval-stt-poc-requirements.txt"
+      - "src/common/opik_status.py"
+      - "src/common/whisper_cpp_status.py"
+      - "tests/test_opik_whisper_batch25.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -279,6 +284,17 @@ jobs:
           "$DENO_BIN" --version
           python -m pip install --require-hashes -r packaging/ci-runtime-solver-poc-requirements.txt
           python scripts/deno_ortools_poc.py
+
+      - name: opik + whisper-cpp whole-official POC (batch 25)
+        run: |
+          curl -sSfL -o /tmp/ggml-tiny.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
+          echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  /tmp/ggml-tiny.en.bin" | sha256sum -c -
+          curl -sSfL -o /tmp/jfk.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav
+          echo "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  /tmp/jfk.wav" | sha256sum -c -
+          export WHISPER_MODEL=/tmp/ggml-tiny.en.bin
+          export WHISPER_SAMPLE=/tmp/jfk.wav
+          python -m pip install --require-hashes -r packaging/ci-eval-stt-poc-requirements.txt
+          python scripts/opik_whisper_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

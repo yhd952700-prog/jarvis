@@ -255,6 +255,9 @@ _CATALOG = [
     ("whisper-cpp-check", "离线语音识别后路状态（whisper.cpp 绑定"
      "pywhispercpp 装没装、版本多少，只查状态不加载原生库不录音，"
      "faster-whisper 仍是首选）", "pywhispercpp", "MIT"),
+    ("opik-check", "大模型评估指标状态（Opik 本地启发式指标唯一"
+     "权威、钉版遥测硬关，只查状态不跑评估不连服务器，"
+     "OTel 仍是唯一追踪权威）", "opik", "Apache-2.0"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -911,6 +914,7 @@ _EXAMPLES: Dict[str, Any] = {
     "sherpa-check": ("输入 status 查语音引擎状态", "status", {}),
     "garak-check": ("输入 status 查红队扫描状态", "status", {}),
     "whisper-cpp-check": ("输入 status 查 whisper.cpp 后路状态", "status", {}),
+    "opik-check": ("输入 status 查 Opik 本地评估指标权威状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3443,6 +3447,17 @@ def _run_whisper_cpp_check(text: str,
     return whisper_cpp_status()
 
 
+def _run_opik_check(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.opik_status import opik_status
+
+    if options:
+        raise _bad("opik-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("opik-check text must be: status")
+    return opik_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5539,6 +5554,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "sherpa-check": _run_sherpa_check,
     "garak-check": _run_garak_check,
     "whisper-cpp-check": _run_whisper_cpp_check,
+    "opik-check": _run_opik_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

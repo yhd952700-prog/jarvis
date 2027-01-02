@@ -850,6 +850,17 @@ OSS_FACE_COMPONENTS = (
      "dependency, not bundled, no solver authority",
      "https://github.com/google/or-tools",
      "optimization", "excluded"),
+    ("pywhispercpp", "1.5.3", "MIT",
+     "pkg:pypi/pywhispercpp@1.5.3",
+     "OSS eval/stt-fallback batch 25 whisper.cpp binding "
+     "proven whole in Actions POC (sha256-pinned ggml-tiny.en "
+     "model + official jfk.wav, opik metrics cross-check, "
+     "single exit whisper_cpp_status, whisper-cpp-check "
+     "entry); voice extra exact pin, model weights not "
+     "bundled, faster-whisper sole shipped STT authority, "
+     "fallback only no second STT authority",
+     "https://github.com/absadiki/pywhispercpp",
+     "model", "optional"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

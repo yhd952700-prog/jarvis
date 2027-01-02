@@ -539,15 +539,28 @@ SEED = [
      "deno + ortools whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
-    # Replenished 2027-01-01 sbom batch24 claimed, buffer
-    # upcoming empty: next 714 winner faces (crawl/code-graph
-    # division crawl4ai + graphify, both class-1, graphify
-    # shipped sole code-graph authority, crawl4ai preset to
-    # prove, division/no-second-crawler to prove;
-    # duplicate-checked: deno/ortools batch24 and earlier
-    # batches 1-23 faces already done).
-    ("sbom", "179/714 OSS ledger winner batch 25: crawl/code-graph faces", 2, "heavy",
-     "crawl4ai + graphify whole official set +配套 same batch, licence first",
+    # QG batch24 review corrected the seed: crawl4ai lost
+    # face 7 to Scrapling and its preset/entry were deleted,
+    # graphify already shipped sole code-graph authority
+    # (batch11), so that seed was a deleted-loser duplicate.
+    # Next 714 winner faces are eval/STT-fallback division
+    # opik + whisper-cpp, both class-1 with status entries
+    # already in place, opik local heuristic metrics sole
+    # authority, faster-whisper stays sole shipped STT,
+    # division/no-second-authority to prove.
+    ("sbom", "179/714 OSS ledger winner batch 25: eval/stt-fallback faces", 2, "heavy",
+     "opik + whisper-cpp whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
+    # Replenished 2027-01-01 sbom batch25 claimed, buffer
+    # upcoming empty: next 714 winner faces (desktop/mesh
+    # division tauri + netbird, both class-1, no status
+    # entry yet, division/no-second-shell-or-mesh-authority
+    # to prove; duplicate-checked: crawl4ai face7 loser
+    # deleted and graphify batch11 shipped -- neither
+    # reseeded -- and batches 1-25 faces already done).
+    ("sbom", "179/714 OSS ledger winner batch 26: desktop/mesh faces", 2, "heavy",
+     "tauri + netbird whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",

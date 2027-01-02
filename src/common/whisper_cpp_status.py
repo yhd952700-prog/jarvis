@@ -1,9 +1,15 @@
 """whisper.cpp status single exit (Hughes 2026-12-30 batch 6).
 
-whisper.cpp (MIT, ggml-org) via pywhispercpp 1.5.3 (MIT,
-Copyright (c) 2023 Abdeladim Sadiki) is declared in the voice
-extra as the STT fallback behind faster-whisper (the sole STT
-authority in src/voice/stt.py); model weights are not bundled.
+whisper.cpp (MIT, Copyright (c) 2023-2026 The ggml authors,
+upstream LICENSE verbatim) via pywhispercpp 1.5.3 (MIT,
+Copyright (c) 2023 Abdeladim Sadiki, wheel LICENSE verbatim)
+is declared in the voice extra as the STT fallback behind
+faster-whisper (the sole STT authority in src/voice/stt.py);
+model weights are not bundled. SBOM winner batch 25 proved
+the whole official set in Actions (pinned ggml-tiny.en model
++ official jfk.wav sample transcribed, transcript scored by
+the opik local metrics authority) -- fallback only, no
+second STT authority.
 This probe never imports pywhispercpp (native ggml extension);
 presence via find_spec, version via package metadata, and the
 whisper-cli/whisper-cpp binary fallback via shutil.which only.

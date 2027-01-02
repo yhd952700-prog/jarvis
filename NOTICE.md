@@ -353,11 +353,18 @@ when OTEL_EXPORTER_OTLP_ENDPOINT is configured; no Collector/Jaeger
 server is bundled. Full license text:
 https://www.apache.org/licenses/LICENSE-2.0
 
-Opik (Apache License 2.0, 2026-12-19): Python SDK local heuristic
+Opik (Apache License 2.0, Copyright (c) Comet ML, Inc, wheel
+LICENSE verbatim, 2026-12-19): Python SDK local heuristic
 evaluation metrics only (src/evaluation/llm_eval.py); no Opik server
 is bundled or run, tracking/analytics disabled. Full inventory in
 docs/compliance/THIRD-PARTY-NOTICES.txt (build-time generated
 from the shipped payload by packaging/third_party_notices.py).
+SBOM winner batch 25 division: opik 2.5.16 (lock pin) proven
+whole in Actions POC (official Equals/Contains/LevenshteinRatio/
+IsJson/RegexMatch, track=False, telemetry hard-off, scoring the
+whisper.cpp transcript), sole local heuristic metrics authority,
+OTel sole tracing authority, status entry opik-check only,
+not repaid QG owed.
 
 a2a-sdk (Apache License 2.0, 2026-12-19): official Agent2Agent Python
 SDK (a2aproject/a2a-python) 1.4.0 is the sole A2A protocol authority
@@ -1460,11 +1467,18 @@ Jarvis agent loop stays runtime authority. SBOM winner batch 19
 division - whole official StateGraph/checkpoint/interrupt POC in
 Actions only, switching the agent loop NOT_VERIFIED pending
 QG/Hughes ruling, zero deletion honest, not repaid, QG owed.
-pywhispercpp (MIT, Copyright (c) 2023 Abdeladim Sadiki, 1.5.3):
-whisper.cpp/ggml binding declared in the voice extra as the STT
-fallback behind faster-whisper, status probe in
+pywhispercpp (MIT, Copyright (c) 2023 Abdeladim Sadiki, wheel
+LICENSE verbatim, 1.5.3): whisper.cpp (MIT, Copyright (c)
+2023-2026 The ggml authors, upstream LICENSE verbatim)/ggml
+binding declared in the voice extra as the STT fallback behind
+faster-whisper, status probe in
 `src/common/whisper_cpp_status.py`, used unmodified as a library;
 model weights not bundled; declared in pyproject.toml.
+SBOM winner batch 25 division: pywhispercpp 1.5.3 proven whole
+in Actions POC (sha256-pinned ggml-tiny.en model + official
+jfk.wav sample transcribed in CI only), faster-whisper stays
+sole shipped STT authority, whisper-cpp fallback only, no
+second STT authority, not repaid QG owed.
 livekit-api (Apache-2.0, 2.1.0) + livekit-protocol (Apache-2.0,
 2.1.0) + types-protobuf (Apache-2.0): LiveKit room/token server
 SDK declared in the voice extra, status probe in

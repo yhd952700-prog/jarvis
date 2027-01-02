@@ -63,6 +63,7 @@ EXPECTED = {
     "@react-three/fiber": ("8.18.0", "excluded"),
     "deno": ("2.9.10", "excluded"),
     "ortools": ("9.15.6755", "excluded"),
+    "pywhispercpp": ("1.5.3", "optional"),
 }
 
 

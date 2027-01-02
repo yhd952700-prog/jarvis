@@ -1091,6 +1091,14 @@ components:
     action: >-
       LLM 评估唯一权威（本地指标面）。锁再生/SBOM/NOTICE 归合并
       协调员串行；升级须重跑 tests/test_llm_eval_opik.py。
+      SBOM winner batch 25 division - opik 2.5.16 Apache-2.0
+      (Copyright (c) Comet ML, Inc, wheel LICENSE verbatim)
+      proven whole in Actions POC (official heuristic metrics
+      track=False telemetry hard-off scoring whisper transcript),
+      sole local metrics authority, OTel sole tracing authority,
+      single exit opik_status + opik-check entry, SBOM required
+      component already registered (no duplicate), zero deletion
+      honest, not repaid QG owed.
   - name: sacrebleu
     import_name: sacrebleu
     license: Apache-2.0
@@ -5808,7 +5816,7 @@ non_python_components:
     used: "guarded"
     risk: low
     source: https://github.com/absadiki/pywhispercpp
-    evidence: "whisper.cpp/ggml Python 绑定（Hughes 2026-12-30 语音堆第6批）；pyproject voice extra 钉版 pywhispercpp==1.5.3，wheel LICENSE 原文 MIT 实读，隔离装 import 探测成功；只作 faster-whisper 不可用时 STT 后路，唯一 STT 权威不变，模型权重不随包，状态入口 whisper-cpp-check 只查不加载原生库。未验 Windows 真机。"
+    evidence: "whisper.cpp/ggml Python 绑定（Hughes 2026-12-30 语音堆第6批）；pyproject voice extra 钉版 pywhispercpp==1.5.3，wheel LICENSE 原文 MIT 实读，隔离装 import 探测成功；只作 faster-whisper 不可用时 STT 后路，唯一 STT 权威不变，模型权重不随包，状态入口 whisper-cpp-check 只查不加载原生库。未验 Windows 真机。SBOM winner batch 25 division - whisper.cpp MIT (Copyright (c) 2023-2026 The ggml authors, upstream LICENSE verbatim) via pywhispercpp 1.5.3 proven whole in Actions POC (sha256-pinned ggml-tiny.en + official jfk.wav transcribed, opik metrics cross-check), faster-whisper sole shipped STT, fallback only no second authority, SBOM optional component registered, zero deletion honest, not repaid QG owed."
   - name: livekit-api
     import_name: livekit.api
     version: 2.1.0
