@@ -27,6 +27,7 @@ from src.common.policy_value import WINDOWS_ADS_SUFFIXES
 
 import json
 import math
+import re
 import time
 import unicodedata
 from typing import Any, Dict, List, Optional
@@ -208,7 +209,7 @@ def _chat_principal_or_none_uncached(value: Any) -> Optional[str]:
 # locally). Pure verdict of the exact input; memoise bounded
 # like the stored_* mount hardening below. Only exact str
 # within a short bound is cached; garbage judges direct.
-from functools import lru_cache as _principal_lru_cache
+from functools import lru_cache as _principal_lru_cache  # noqa: E402
 
 
 @_principal_lru_cache(maxsize=8192)
@@ -272,7 +273,7 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
 # content character per row (200 rows x 20 concurrent history
 # reads). All three verdicts are pure functions of their exact
 # input; memoise bounded, semantics unchanged.
-from functools import lru_cache as _lru_cache
+from functools import lru_cache as _lru_cache  # noqa: E402
 
 
 @_lru_cache(maxsize=512)
@@ -287,6 +288,33 @@ def stored_role(value: Any) -> str:
     return chat_label_or_none(value, 64) or ""
 
 
+# Unsafe-character detector for the stored_content fast path
+# (database-b8d47f4973ec): ranges are exactly the codepoints
+# _stored_char_kept refuses (controls except newline/tab, DEL,
+# surrogates+private-use, noncharacters, Zl/Zp, Cf except the
+# joiners, U+034F), derived by exhausting that predicate over
+# all 0x110000 codepoints; the mount guard re-exhausts the
+# equivalence so a unicodedata change fails loudly instead of
+# drifting. Clean text (the mount common case, 201 rows/read)
+# returns without the per-character Python walk; any hit
+# falls back to the authoritative per-character clean.
+_STORED_UNSAFE_RE = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f\xad\u034f\u0600-\u0605\u061c"
+    "\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b\u200e\u200f"
+    "\u2028-\u202e\u2060-\u2064\u2066-\u206f\ud800-\uf8ff"
+    "\ufdd0-\ufdef\ufeff\ufff9-\ufffb\ufffe\uffff"
+    "\U000110bd\U000110cd\U00013430-\U0001343f"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U0001fffe\U0001ffff\U0002fffe\U0002ffff"
+    "\U0003fffe\U0003ffff\U0004fffe\U0004ffff"
+    "\U0005fffe\U0005ffff\U0006fffe\U0006ffff"
+    "\U0007fffe\U0007ffff\U0008fffe\U0008ffff"
+    "\U0009fffe\U0009ffff\U000afffe\U000affff"
+    "\U000bfffe\U000bffff\U000cfffe\U000cffff"
+    "\U000dfffe\U000dffff\U000e0001\U000e0020-\U000e007f"
+    "\U000efffe-\U0010ffff]")
+
+
 def stored_content(value: Any) -> str:
     """Stored text cleaned for model/export faces (chat check d).
 
@@ -299,6 +327,8 @@ def stored_content(value: Any) -> str:
         return ""
     text = value[:CHAT_CONTENT_MAX_CHARS].replace(
         "\r\n", "\n").replace("\r", "\n")
+    if _STORED_UNSAFE_RE.search(text) is None:
+        return text
     return "".join(char for char in text if _stored_char_kept(char))
 
 

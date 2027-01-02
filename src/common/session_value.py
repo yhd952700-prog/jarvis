@@ -1313,7 +1313,7 @@ def _chat_session_id_or_none_uncached(value: Any) -> Optional[str]:
 # input; memoise bounded like the stored_* mount hardening.
 # Only exact str within a short bound is cached (evil
 # subclasses / overlong inputs judge direct, uncached).
-from functools import lru_cache as _lru_cache
+from functools import lru_cache as _lru_cache  # noqa: E402
 
 
 @_lru_cache(maxsize=8192)

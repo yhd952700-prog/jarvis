@@ -156,7 +156,7 @@ _MAX_PARAMS_KEY_CHARS = 512
 # noncharacters; pinned by guard test), helpers resolve once,
 # and per-call caches memoise identical key/string verdicts
 # within one failure_params_or_none walk (never across calls).
-import re as _re
+import re as _re  # noqa: E402
 
 _BODY_UNSAFE_ASCII = _re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
 _KEY_UNSAFE_ASCII = _re.compile(r"[\x00-\x1f\x7f]")
