@@ -5,8 +5,10 @@ NOT_VERIFIED item into VERIFIED / PINNED / OWED-BY-CI-WATCH in
 the audit doc; database-1bcb0b4bb457 refreshed it 2027-01-02
 (cross-version 0/4 pinned, session p95 faces verified, whole-CI
 still owed); database-bf9850605a5f refreshed it again after the
-single-char/deep-offset/mount-second-pass QG passes, and this
-guard pins both refreshes' markers.
+single-char/deep-offset/mount-second-pass QG passes;
+database-a8f192607a54 refreshed it after the deep-pagination
+QG pass (run 53294935773), and this guard pins all refreshes'
+markers.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
 cross-version face is claimed verified while its archive is still
@@ -46,6 +48,12 @@ REQUIRED = (
     ("53290491133", "1314.2"),
     ("53290097041", "OWED-BY-CI-WATCH"),
     ("database-724eb762db06", "pending work"),
+    # 2027-01-02 terminal refresh (database-a8f192607a54)
+    ("database-a8f192607a54", "Terminal audit refresh"),
+    ("53294935773", "239.5"),
+    ("53294935773", "289.4"),
+    ("53293046757", "OWED-BY-CI-WATCH"),
+    ("database-a05b79bc5eea", "pending"),
 )
 
 
@@ -89,6 +97,11 @@ def test_refresh_no_fake_green():
     assert "database-724eb762db06 pending work" in text or \
         "database-724eb762db06` pending work" in text or \
         "pending database-724eb762db06" in text
+    # database-a8f192607a54: deep-pagination verified face must not
+    # upgrade the two live debts; mount third pass stays pending.
+    assert "database-a05b79bc5eea pending work" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "53293046757" in text and "53218272052" in text
 
 
 def test_uncovered_scripts_still_exist():

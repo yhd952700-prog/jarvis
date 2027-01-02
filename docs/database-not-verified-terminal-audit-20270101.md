@@ -1,5 +1,22 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-a8f192607a54) at
+recovery-branch HEAD `2ddeca4f6` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the previous refresh: search index deep-pagination p95
+margin (database-724eb762db06) closed VERIFIED QG-passed, run
+`53294935773` success @`d59819954` re-verified via gh at this
+refresh (item 2b: index deep p95 239.5ms, single-char degrade
+289.4ms, slow_count=0); mount concurrency p95 1732.4ms in that
+run is again the thinnest margin vs the 2000ms gate, seeded as
+pending database-a05b79bc5eea (mount third pass), not a verified
+claim. Cross-version stays PINNED NOT_VERIFIED 0/4 (item 1,
+re-verified: no `dist/`, remote tags 0, GitHub Releases 0,
+workflow NOT-covered pin present); whole-CI terminal still
+OWED-BY-CI-WATCH (item 3, refreshed run ids). No new
+NOT_VERIFIED debt was opened by the deep-pagination work.
+Seven-debt repayment is not claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-bf9850605a5f) at
 recovery-branch HEAD `4803797d6` (= github
 `recovery/ci-root-cause-20261231` tip, verified by ls-remote).
@@ -71,6 +88,13 @@ its disposition marker disappears from this file.
   GitHub Releases 0, backup-restore-e2e workflow still carries
   the NOT-covered NOT_VERIFIED pin for this face, script present
   but unwired. Disposition renewed again: PINNED NOT_VERIFIED,
+  unlock conditions unchanged, no archive invented.
+- Re-verified 2027-01-02 (database-a8f192607a54): still 0/4 —
+  no `dist/` in tree, remote tags 0 (`ls-remote --tags` empty),
+  GitHub Releases 0 (`gh release list` empty), backup-restore-e2e
+  workflow still carries the NOT-covered NOT_VERIFIED pin,
+  `scripts/acceptance/backup_cross_version_e2e.py` present but
+  unwired. Disposition renewed again: PINNED NOT_VERIFIED,
   unlock conditions unchanged, no archive invented.
 
 ## 2. Full script e2e (census batches 1-8) — SPLIT disposition
@@ -249,6 +273,19 @@ Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
   that margin is seeded as pending database-724eb762db06, not
   claimed further here. Runner variance is narrowed, never
   declared impossible; no capacity guarantee.
+- Search index deep-pagination (database-724eb762db06): run
+  `53294935773` success @`d59819954` (re-verified via gh at
+  refresh database-a8f192607a54, SESSION_SCALE_EVIDENCE line
+  read from the run log), index deep-pagination
+  (offset=10000) p95 239.5ms (was 856.6ms), single-char
+  degrade p95 289.4ms (was 789.7ms), single-char deep
+  (offset=60000) p95 357.3ms, list p95 475.2/700.9ms,
+  slow_count=0, check_fail_count=0, rows=500000. Honest
+  residual: mount concurrency p95 1732.4ms in that run is
+  again the thinnest margin vs the 2000ms gate; seeded as
+  pending database-a05b79bc5eea (mount third pass), not
+  claimed further here. Runner variance is narrowed, never
+  declared impossible; no capacity guarantee.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
@@ -264,8 +301,13 @@ Refreshed again 2027-01-02 (database-bf9850605a5f): latest
 ci.yml run `53290097041` @`962790a2f` in_progress, the runs
 before it cancelled by successor pushes, latest completed
 non-cancelled terminal still failure `53218272052` @`59d14c24f`
-(60-run lookback). No completed ci.yml success exists for any
-recent HEAD, so the whole-CI
+(60-run lookback). Refreshed again 2027-01-02
+(database-a8f192607a54): latest ci.yml run `53293046757`
+@`e80a74ac1` in_progress, the runs before it (incl.
+`53290097041`) cancelled by successor pushes, latest completed
+non-cancelled terminal still failure `53218272052` @`59d14c24f`
+(80-run lookback, next four also failure). No completed
+ci.yml success exists for any recent HEAD, so the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
 green by the database route. Owner is the ci route / ci-watch
 single instance; database guards enter CI collection like every
@@ -326,14 +368,15 @@ above truly run the same code. It does not upgrade item 3.
 ## Remaining after this audit
 
 Exactly two live NOT_VERIFIED debts, each with owner + unlock
-(re-confirmed at 2027-01-02 refresh database-bf9850605a5f):
+(re-confirmed at 2027-01-02 refresh database-a8f192607a54):
 cross-version archive face (item 1, 0/4, needs a real 0.1.0
 archive nobody has) and whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions,
-latest ci.yml in_progress `53290097041`, latest non-cancelled
+latest ci.yml in_progress `53293046757`, latest non-cancelled
 terminal failure `53218272052`). Session mount/list/search p95
 faces item 2b VERIFIED incl. runs `53281649418`, `53287164377`,
-`53290491133`; database-724eb762db06 pending work. Operator scripts:
+`53290491133`, `53294935773` (deep p95 239.5ms);
+database-a05b79bc5eea pending work (mount third pass). Operator scripts:
 six batch-1 faces VERIFIED run `53247523557`, two batch-2
 faces VERIFIED run `53253584929`, batch-3
 measure_coldstart_fsync VERIFIED as target-filesystem recorded
