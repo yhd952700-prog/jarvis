@@ -429,6 +429,16 @@ SEED = [
      "Actions success + p95 evidence with margin, guard "
      "same batch, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 deep-offset QG pass (run 53287164377):
+    # mount concurrency p95 1916.4ms vs 2000 gate is the thinnest
+    # margin left in session-scale evidence; harden per-read work.
+    ("database", "Session mount concurrency p95 margin second pass",
+     1, "heavy",
+     "Mount p95 1916.4ms run 53287164377 thin vs 2000 gate; "
+     "reduce per-read work, no gate lowering, no rerun-as-fix",
+     "Actions success + mount p95 evidence with margin, guard "
+     "same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
