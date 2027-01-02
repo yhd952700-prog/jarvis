@@ -162,3 +162,17 @@ def test_tantivy_hit_bound_only_widens_when_asked(tmp_path, monkeypatch):
     index.search("hello", limit=5000, max_limit=5000)
     index.search("hello", limit=5000, max_limit="garbage")
     assert seen == [1000, 5000, 1000], seen
+
+
+def test_deep_indexed_page_bypasses_tantivy_topk(store):
+    # Run 53283430830: tantivy score top-10020 + doc fetch per
+    # candidate = p95 4704.6ms at 500k; SQL face fetches only
+    # the page. Past 1000 candidates mode must be the SQL
+    # face (fts5-bigram or honest scan), never tantivy-bigram.
+    _seed(store, "owner", 60, 10)  # 1200 rows
+    store.build_search_index()
+    deep = store.search("owner", "客户", limit=20, offset=1100,
+                        known_principals=["owner"])
+    assert deep["count"] == 20 and deep["total"] == 1200, deep
+    assert deep["mode"] in ("fts5-bigram", "scan"), deep
+    assert deep["has_more"] is True

@@ -2954,7 +2954,16 @@ class ConversationStore:
             owner_clause = "1 = 1"
             owner_params = []
 
-        if principal and match is not None:
+        # Deep pages bypass tantivy (database-93dee95f89a3,
+        # run 53283430830): score top-(offset+limit) plus a
+        # stored-doc fetch per candidate cost p95 4704.6ms at
+        # offset 10000/500k rows, while the SQL faces order by
+        # seq and fetch only the page (scan deep p95 704.2ms
+        # same run). Past the 1000-hit tantivy bound the FTS5
+        # face (or honest scan) is both faster and exact-order;
+        # mode reporting stays truthful either way.
+        if principal and match is not None \
+                and limit_i + offset_i <= 1000:
             tantivy_result = self._tantivy_search(
                 principal, text, limit_i, offset_i)
             if tantivy_result is not None:
