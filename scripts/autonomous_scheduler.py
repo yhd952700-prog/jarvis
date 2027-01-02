@@ -343,6 +343,25 @@ SEED = [
      "Actions success + evidence lines or pinned disposition, "
      "audit doc updated same batch, QG pass",
      "replenish"),
+    # Replenished 2027-01-01 database-f93d236e8785 batch 1 wired
+    # six of ten pinned scripts; buffer must stay 2 deep with the
+    # remaining four per-script dispositions (audit item 2).
+    ("database", "Operator scripts e2e Actions wiring batch 2", 1, "heavy",
+     "Re-aim audit_traceability_e2e to owner/employee scope and "
+     "usage_ledger_reconciliation to owner contract + Actions "
+     "Ollama service or stub provider, wire both into "
+     "operator-scripts-e2e or disposition each, no fake green",
+     "Actions success + evidence lines or pinned disposition, "
+     "audit doc + guard same batch, QG pass",
+     "replenish"),
+    ("database", "Operator scripts e2e Actions wiring batch 3", 2, "heavy",
+     "local_attack_surface_e2e windows-runner face (DACL/named-"
+     "pipe core, owner re-aim) and measure_coldstart_fsync "
+     "target-filesystem recorded run or pinned disposition, "
+     "no Linux-partial or CI-overlay fake green",
+     "Actions/recorded-run evidence or pinned disposition, "
+     "audit doc + guard same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

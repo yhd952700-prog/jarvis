@@ -230,9 +230,16 @@ def read_log(root: str, name: str) -> str:
 
 def headless_check(port: int, root: str) -> None:
     """桌面 1440 + 手机 390 同源抽查（live 模式，非单文件原型）。"""
-    tools_python = os.path.expanduser("~/workspace/tools-venv/bin/python")
+    # Actions face (database-f93d236e8785): the workflow installs
+    # playwright+chromium into the project venv and points
+    # JARVIS_SMOKE_HEADLESS_PYTHON at it; local default stays the
+    # tools venv. Missing interpreter still fails the check --
+    # headless is never silently skipped.
+    tools_python = os.environ.get("JARVIS_SMOKE_HEADLESS_PYTHON") or \
+        os.path.expanduser("~/workspace/tools-venv/bin/python")
     if not os.path.exists(tools_python):
-        check("headless_available", False, "tools-venv playwright 缺失")
+        check("headless_available", False,
+              f"playwright python 缺失: {tools_python}")
         return
     script = (
         "import json,sys\n"
@@ -441,6 +448,9 @@ def main() -> int:
         if args.evidence:
             with open(args.evidence, "w", encoding="utf-8") as fh:
                 json.dump(EVIDENCE, fh, ensure_ascii=False, indent=2)
+        if EVIDENCE["passed"] == EVIDENCE["total"]:
+            print(f"LIFESPAN_SMOKE_EVIDENCE passed={EVIDENCE['passed']} "
+                  f"total={EVIDENCE['total']}")
         print(json.dumps({"passed": EVIDENCE["passed"],
                           "total": EVIDENCE["total"],
                           "failed": [k for k, v in CHECKS.items()

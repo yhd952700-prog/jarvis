@@ -47,20 +47,58 @@ Covered by Actions true runs since the batch notes were written:
   `verify_metrics_persist.yml`; PG dual-track run `53103858695`
   success (database-55676139).
 
-Still NOT_VERIFIED as full gateway-spawning script e2e (real-DB
-regression faces passed in census guards; scripts referenced by
-tests but no dedicated Actions face): `lifespan_live_smoke`,
-`audit_chain_key_e2e`, `local_attack_surface_e2e`, `audit_traceability_e2e`,
-`log_leak_scan`, `usage_ledger_reconciliation`,
-`measure_coldstart_fsync`, `bench_audit_chain`, `forensics_evidence_store_pollution`,
-`upgrade_drill`. Disposition PINNED: these are operator/forensic/
-bench scripts, not product paths; their migrated connection faces
-are regression-pinned in `tests/test_h_bare_connect_fk_audit.py`.
-Unlock per script: wire into an Actions workflow with an evidence
-line, or a recorded heavy local run — until then nobody may claim
-full-e2e green for them. Raw-ceiling / never-imports-src /
-cross-tree bare connects inside them stay terminal dispositions
-(census batch9, 13 calls), not migration debt.
+Operator scripts batch 1 (database-f93d236e8785, 2027-01-01):
+six of the ten pinned scripts now have a real Actions face in
+`.github/workflows/operator-scripts-e2e.yml`, each step asserting
+its evidence line (guard
+`tests/test_operator_scripts_e2e_workflow_guard.py`):
+
+- `bench_audit_chain --quick` (BENCH_AUDIT_CHAIN_EVIDENCE,
+  verified_rows=500 asserted),
+- `forensics_evidence_store_pollution` on a seeded synthetic
+  store (FORENSICS_EVIDENCE; absent-store NOT FOUND empty run
+  rejected in-step, store sha256 byte-identical after),
+- `log_leak_scan --self-test` negative control + seeded clean
+  scan (LOG_LEAK_SCAN_EVIDENCE),
+- `upgrade_drill` alembic 006 -> head -> downgrade -> failure
+  rollback (UPGRADE_DRILL_EVIDENCE, all checks PASS asserted),
+- `audit_chain_key_e2e` re-aimed from deleted register/login to
+  loopback local-session owner contract, login-event check now
+  action=local_session/target=owner (AUDIT_CHAIN_KEY_EVIDENCE),
+- `lifespan_live_smoke` real gateway mounts + headless
+  desktop/mobile zero-pageerror via playwright chromium in the
+  project venv, JARVIS_SMOKE_HEADLESS_PYTHON override, missing
+  interpreter still fails (LIFESPAN_SMOKE_EVIDENCE).
+
+Actions evidence pending dispatch: NOT_VERIFIED until a recorded
+successful `operator-scripts-e2e` run id is written here.
+
+Still PINNED NOT_VERIFIED, per-script disposition (batch 2/3
+seeds in the scheduler pool):
+
+- `audit_traceability_e2e`: built on the deleted multi-account
+  tree (register/login, three accounts, sub-account subtree
+  audit scope). Unlock: redesign to owner/employee scope (or a
+  retire decision), then Actions face with evidence line.
+- `local_attack_surface_e2e`: core checks are Windows-only
+  (win32security DACL readback, named-pipe identity) plus stale
+  register/login. A Linux partial run skipping the DACL/pipe
+  core would be fake green. Unlock: windows-runner workflow +
+  owner re-aim.
+- `usage_ledger_reconciliation`: success rounds need a local
+  Ollama `qwen2.5:3b` provider plus stale multi-account
+  register/login. Unlock: Actions Ollama service or stub-
+  provider re-aim, plus owner contract.
+- `measure_coldstart_fsync`: bench numbers are filesystem-class
+  dependent by its own docstring (work dir must share the real
+  data filesystem, /home btrfs + user quota; CI overlay numbers
+  are meaningless as capacity evidence). Unlock: recorded run
+  on target-class filesystem, not a CI claim.
+
+Raw-ceiling / never-imports-src / cross-tree bare connects inside
+them stay terminal dispositions (census batch9, 13 calls), not
+migration debt. Migrated connection faces remain regression-
+pinned in `tests/test_h_bare_connect_fk_audit.py`.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
@@ -130,8 +168,8 @@ above truly run the same code. It does not upgrade item 3.
 
 Exactly three live NOT_VERIFIED debts, each with owner + unlock:
 cross-version archive face (item 1, needs a real 0.1.0 archive
-nobody has), ten operator/forensic/bench scripts' full e2e
-(item 2, per-script Actions wiring), whole-CI terminal +
+nobody has), four operator scripts still pinned plus six batch-1
+faces awaiting a recorded Actions run (item 2), whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions).
 PG concurrency (item 4) closed by run `53246896700` above.
 Seven-debt repayment is not claimed.

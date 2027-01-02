@@ -15,7 +15,12 @@
    校验必须是“缺密钥、只能结构检查”的可读降级，而不是全红或全绿。
 
 运行：
-    .venv\\Scripts\\python.exe scripts/acceptance/audit_chain_key_e2e.py
+    python scripts/acceptance/audit_chain_key_e2e.py
+
+重瞄（database-f93d236e8785，operator scripts batch1）：旧
+register/login 账号面已删除，会话改走回环 local-session 主人
+直达（同 backup faces database-82e01f067e4a）；登录事件检查
+改 action=local_session / target=owner。实验本体不变。
 """
 from __future__ import annotations
 
@@ -32,7 +37,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts", "acceptance"))
 
-from account_tree_e2e import PASSWORDS, Instance, Report, request  # noqa: E402
+from account_tree_e2e import Instance, Report, request  # noqa: E402
 
 from src.common.sqlite_connection import (  # noqa: E402
     connect_sqlite,
@@ -42,31 +47,23 @@ from src.common.sqlite_connection import (  # noqa: E402
 from src.kernels.audit.hashutil import canonical_json  # noqa: E402
 
 
-def register_and_login(inst: Instance, principal: str = "root1") -> str:
-    status, body = request(
-        "POST", inst.base + "/v1/accounts/register",
-        {"principal": principal, "password": PASSWORDS[0],
-         "display_name": "主账号"},
-    )
-    if status != 200:
-        raise RuntimeError(f"register failed: {status} {body}")
-    status, body = request(
-        "POST", inst.base + "/v1/auth/login",
-        {"principal": principal, "secret": PASSWORDS[0]},
-    )
-    if status != 200:
-        raise RuntimeError(f"login failed: {status} {body}")
-    return str(body.get("access_token") or "")
+OWNER = "owner"
 
 
-def login_only(inst: Instance, principal: str = "root1") -> str:
+def owner_session(inst: Instance) -> str:
+    """现行唯一入口：回环 local-session 直达主人。
+
+    Origin 必须与网关同源端口（同 backup_migration_e2e）。
+    register/login 已删除，不再有密码登录面。
+    """
     status, body = request(
-        "POST", inst.base + "/v1/auth/login",
-        {"principal": principal, "secret": PASSWORDS[0]},
+        "POST", inst.base + "/v1/auth/local-session",
+        {"client": "web"}, headers={"Origin": inst.base},
     )
-    if status != 200:
-        raise RuntimeError(f"login failed: {status} {body}")
-    return str(body.get("access_token") or "")
+    if status != 200 or not body.get("access_token") \
+            or body.get("principal") != OWNER:
+        raise RuntimeError(f"local-session failed: {status} {body}")
+    return str(body["access_token"])
 
 
 def verify(inst: Instance, token: str) -> dict:
@@ -223,7 +220,7 @@ def main() -> int:
         env_extra={"JARVIS_AUDIT_CHAIN_KEY_MODE": "off"},
     )
     cleanup.append(unkeyed)
-    token = register_and_login(unkeyed)
+    token = owner_session(unkeyed)
     before = verify(unkeyed, token)
     report.check("改前·无密钥", "正常链校验通过", before.get("ok"), True)
     report.check(
@@ -256,7 +253,7 @@ def main() -> int:
         },
     )
     cleanup.append(keyed)
-    token = register_and_login(keyed)
+    token = owner_session(keyed)
 
     healthy = verify(keyed, token)
     report.check("改后·带密钥", "正常追加后校验通过", healthy.get("ok"), True)
@@ -273,14 +270,14 @@ def main() -> int:
     report.check("保留期", "界面数据标记为会删除（非永久）",
                  bool((summ.get("retention") or {}).get("enabled")), True)
     login_events = request(
-        "GET", keyed.base + "/v1/audit/events?action=login&limit=5",
+        "GET", keyed.base + "/v1/audit/events?action=local_session&limit=5",
         token=token)[1]
     rows = login_events.get("events") or login_events.get("items") or []
     login = rows[0] if rows else {}
-    report.check("登录字段", "登录事件带 target=principal",
-                 login.get("target"), "root1")
+    report.check("登录字段", "local-session 事件带 target=owner",
+                 login.get("target"), OWNER)
     report.check("登录字段", "details.target 也在",
-                 (login.get("details") or {}).get("target"), "root1")
+                 (login.get("details") or {}).get("target"), OWNER)
 
     # 备份一份“原始带密钥库”，供第 3 段恢复实验使用。
     keyed.stop(cleanup=False)
@@ -328,7 +325,7 @@ def main() -> int:
         },
     )
     cleanup.append(restored)
-    token = register_and_login(restored)
+    token = owner_session(restored)
     restored.stop(cleanup=False)
     # 真实恢复：带密钥的库搬过来，本机密钥不带过来。
     copy_db(original_copy, audit_db(restored))
@@ -365,7 +362,7 @@ def main() -> int:
         },
     )
     cleanup.append(upgraded)
-    token = register_and_login(upgraded)
+    token = owner_session(upgraded)
     legacy = verify(upgraded, token)
     legacy_key = (legacy.get("details") or {}).get("chain_key") or {}
     report.check("升级·混合链", "升级前全是无密钥事件",
@@ -378,7 +375,7 @@ def main() -> int:
     upgraded.stop(cleanup=False)
     upgraded.env["JARVIS_AUDIT_CHAIN_KEY_MODE"] = "on"  # 升级后：开启密钥
     upgraded.start()
-    token = login_only(upgraded)  # 升级后第一件事：登录（产生带密钥事件）
+    token = owner_session(upgraded)  # 升级后第一件事：local-session（产生带密钥事件）
     mixed = verify(upgraded, token)
     m_details = mixed.get("details") or {}
     m_key = m_details.get("chain_key") or {}
@@ -435,7 +432,7 @@ def main() -> int:
         },
     )
     cleanup.append(broken)
-    token = register_and_login(broken)
+    token = owner_session(broken)
     before_seq = max_seq(broken, token)
     broken.stop(cleanup=False)
     # 模拟“用户配置损坏 / 换用户后 DPAPI 解不开”：文件在，但解不出密钥。
@@ -445,9 +442,9 @@ def main() -> int:
     health_status, health = request("GET", broken.base + "/v1/health")
     report.check("密钥损坏", "程序照常启动", health_status, 200,
                  evidence=str(health)[:80])
-    token = login_only(broken)  # 登录本身就要写审计事件
+    token = owner_session(broken)  # local-session 本身就要写审计事件
     after_seq = max_seq(broken, token)
-    report.check("密钥损坏", "审计写入没有失败（登录成功且新增事件）",
+    report.check("密钥损坏", "审计写入没有失败（local-session 成功且新增事件）",
                  after_seq > before_seq, True,
                  evidence=f"{before_seq} -> {after_seq}")
     broken_verify = verify(broken, token)
@@ -475,6 +472,8 @@ def main() -> int:
                   f"got={row['got']!r} expected={row['expected']!r}")
     else:
         print("全部通过")
+        print(f"AUDIT_CHAIN_KEY_EVIDENCE checks={len(report.rows)} "
+              f"failed=0 contract=local-session-owner")
     print("=" * 72)
 
     if os.environ.get("JARVIS_KEEP_E2E_DATA") != "1":

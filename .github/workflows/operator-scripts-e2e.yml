@@ -1,0 +1,299 @@
+name: operator-scripts-e2e
+
+# Operator/forensic/bench scripts e2e Actions wiring batch 1
+# (database-f93d236e8785; audit item 2 in
+# docs/database-not-verified-terminal-audit-20270101.md).
+# Six of the ten pinned scripts get a real Actions face here,
+# each with an evidence line asserted in-step (no fake green):
+#   1. scripts/bench_audit_chain.py --quick
+#      (isolated temp audit DB, verify_ok + sizing asserted)
+#   2. scripts/forensics_evidence_store_pollution.py
+#      (seeded synthetic audit store; read-only proof = file
+#      sha256 unchanged; "NOT FOUND" empty run fails the step)
+#   3. scripts/acceptance/log_leak_scan.py
+#      (--self-test negative control + seeded clean log scan)
+#   4. scripts/upgrade_drill.py
+#      (alembic 006 -> head -> downgrade -> failure rollback)
+#   5. scripts/acceptance/audit_chain_key_e2e.py
+#      (re-aimed to loopback local-session owner contract;
+#      register/login deleted; keyed-chain forge experiments)
+#   6. scripts/lifespan_live_smoke.py
+#      (real gateway lifespan mounts + headless desktop/mobile
+#      zero-pageerror via playwright chromium in project venv)
+# NOT covered, pinned per-script in the audit doc (batch 2/3):
+# audit_traceability_e2e (multi-account tree contract deleted),
+# local_attack_surface_e2e (Windows DACL/named-pipe core),
+# usage_ledger_reconciliation (needs local Ollama model),
+# measure_coldstart_fsync (bench numbers are filesystem-class
+# dependent; CI overlay numbers would be fake evidence).
+# No production data, no secrets: every script seeds isolated
+# temp dirs only.
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/operator-scripts-e2e.yml"
+      - "scripts/bench_audit_chain.py"
+      - "scripts/forensics_evidence_store_pollution.py"
+      - "scripts/acceptance/log_leak_scan.py"
+      - "scripts/upgrade_drill.py"
+      - "scripts/acceptance/audit_chain_key_e2e.py"
+      - "scripts/acceptance/account_tree_e2e.py"
+      - "scripts/lifespan_live_smoke.py"
+      - "tests/test_operator_scripts_e2e_workflow_guard.py"
+      - "docs/database-not-verified-terminal-audit-20270101.md"
+      - "pyproject.toml"
+      - "uv.lock"
+  pull_request:
+    paths:
+      - ".github/workflows/operator-scripts-e2e.yml"
+      - "scripts/bench_audit_chain.py"
+      - "scripts/forensics_evidence_store_pollution.py"
+      - "scripts/acceptance/log_leak_scan.py"
+      - "scripts/upgrade_drill.py"
+      - "scripts/acceptance/audit_chain_key_e2e.py"
+      - "scripts/acceptance/account_tree_e2e.py"
+      - "scripts/lifespan_live_smoke.py"
+      - "tests/test_operator_scripts_e2e_workflow_guard.py"
+      - "docs/database-not-verified-terminal-audit-20270101.md"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  operator-scripts-e2e:
+    name: operator-scripts-e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Gateway sidecar requires the pinned Node (same pin as
+      # backup-restore-e2e / .nvmrc).
+      - name: Set up Node (pinned, dual-engine sidecar)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      # audit_chain_key_e2e exercises owner backup export, whose
+      # archive hash rides the Go engine (sole authority,
+      # fail-closed): build it exactly like backup-restore-e2e.
+      - name: Set up Go (hash engine)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          cache: false
+          cache-dependency-path: go-engine/go.mod
+
+      - name: Build Go engine (native, for backup hash path)
+        run: |
+          mkdir -p go-engine/bin
+          cd go-engine
+          go build -trimpath -o bin/jarvis-go-engine .
+          test -x bin/jarvis-go-engine
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned, same as ci.yml)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      # tests extra: gateway/test surface; migrations extra:
+      # alembic for upgrade_drill. Locked, no dev. Playwright is
+      # a runtime dependency; chromium binary installs below.
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install Playwright Chromium (lifespan headless)
+        run: .venv/bin/python -m playwright install --with-deps chromium
+
+      - name: Heavy precheck (disk, runtimes, memory)
+        run: |
+          df -h .
+          free -h
+          python --version
+          node --version
+          go version
+          test -x go-engine/bin/jarvis-go-engine
+          mkdir -p /tmp/operator-e2e-evidence
+
+      - name: Bench audit chain (quick, verify + sizing)
+        run: |
+          set -o pipefail
+          python scripts/bench_audit_chain.py --quick \
+            --json /tmp/operator-e2e-evidence/bench-audit-chain.json \
+            2>&1 | tee /tmp/operator-e2e-evidence/bench-audit-chain.log
+          python - <<'PY'
+          import json
+          r = json.load(open(
+              "/tmp/operator-e2e-evidence/bench-audit-chain.json"))
+          assert r["verify"]["verified_ok"] is True, r["verify"]
+          assert r["verify"]["verified_rows"] == 500, r["verify"]
+          assert r["sizing"]["rows"] == 500, r["sizing"]
+          assert r["throughput"]["per_event_commit_eps"] > 0
+          assert r["throughput"]["raw_batch_eps"] > 0
+          print("BENCH_AUDIT_CHAIN_EVIDENCE "
+                f"rows={r['sizing']['rows']} "
+                f"bytes_per_row={r['sizing']['bytes_per_row']} "
+                f"per_event_eps={r['throughput']['per_event_commit_eps']} "
+                f"raw_batch_eps={r['throughput']['raw_batch_eps']} "
+                f"verified_rows={r['verify']['verified_rows']}")
+          PY
+
+      # Seeded synthetic store: an absent frozen store would make
+      # the script print NOT FOUND and exit 0 -- that empty run
+      # must never count as evidence, so seed real rows and prove
+      # the file is byte-identical after the read-only analysis.
+      - name: Forensics evidence-store pollution (seeded, read-only)
+        run: |
+          set -o pipefail
+          python - <<'PY'
+          import hashlib, json, sqlite3, time
+          path = "/tmp/operator-e2e-evidence/frozen-audit-store.db"
+          conn = sqlite3.connect(path)
+          conn.execute(
+              "CREATE TABLE audit_events (seq INTEGER PRIMARY KEY, "
+              "timestamp REAL, principal_id TEXT, event_type TEXT, "
+              "correlation_id TEXT, details TEXT)")
+          conn.execute(
+              "CREATE TABLE chain_state (id INTEGER PRIMARY KEY, "
+              "last_seq INTEGER, last_hash TEXT)")
+          now = time.time()
+          rows = [
+              (i + 1, now - i * 3600, f"writer-{i % 3}",
+               "kernel_implementation" if i % 2 else "access_allowed",
+               f"corr-{i // 4}", json.dumps({"i": i}))
+              for i in range(12)
+          ]
+          conn.executemany(
+              "INSERT INTO audit_events VALUES (?,?,?,?,?,?)", rows)
+          conn.execute(
+              "INSERT INTO chain_state VALUES (1, 12, ?)",
+              ("a" * 64,))
+          conn.commit()
+          conn.close()
+          digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+          open(path + ".sha256", "w").write(digest)
+          print(f"seeded frozen store sha256={digest}")
+          PY
+          python scripts/forensics_evidence_store_pollution.py \
+            /tmp/operator-e2e-evidence/frozen-audit-store.db \
+            2>&1 | tee /tmp/operator-e2e-evidence/forensics.log
+          python - <<'PY'
+          import hashlib
+          path = "/tmp/operator-e2e-evidence/frozen-audit-store.db"
+          log = open("/tmp/operator-e2e-evidence/forensics.log").read()
+          assert "NOT FOUND" not in log, "empty forensics run"
+          assert "[total events] 12" in log, log[-2000:]
+          assert "DISTINCT principal_id = 3" in log, log[-2000:]
+          assert "FORENSICS COMPLETE" in log, log[-2000:]
+          before = open(path + ".sha256").read().strip()
+          after = hashlib.sha256(open(path, "rb").read()).hexdigest()
+          assert before == after, "frozen store was modified"
+          print(f"FORENSICS_EVIDENCE events=12 principals=3 "
+                f"store_sha256_unchanged={after}")
+          PY
+
+      - name: Log leak scan (negative control + clean scan)
+        run: |
+          set -o pipefail
+          python scripts/acceptance/log_leak_scan.py --self-test \
+            2>&1 | tee /tmp/operator-e2e-evidence/log-leak-self-test.log
+          grep -E "SELF-TEST PASS" \
+            /tmp/operator-e2e-evidence/log-leak-self-test.log
+          mkdir -p /tmp/operator-e2e-evidence/clean-logs
+          printf '%s\n' \
+            '2027-01-01 12:00:00 | INFO | gateway | ready' \
+            'Authorization: Bearer ***REDACTED***' \
+            > /tmp/operator-e2e-evidence/clean-logs/jarvis.log
+          python scripts/acceptance/log_leak_scan.py \
+            --no-data-dir --no-repo-logs \
+            --log-dir /tmp/operator-e2e-evidence/clean-logs \
+            2>&1 | tee /tmp/operator-e2e-evidence/log-leak-clean.log
+          grep -E "TOTAL_PLAINTEXT_HITS 0" \
+            /tmp/operator-e2e-evidence/log-leak-clean.log
+          echo "LOG_LEAK_SCAN_EVIDENCE self_test=PASS clean_hits=0"
+
+      - name: Upgrade drill (alembic old -> head -> rollback)
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          python scripts/upgrade_drill.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --work-dir /tmp/operator-e2e-evidence/upgrade-drill \
+            --report /tmp/operator-e2e-evidence/upgrade-drill.json \
+            2>&1 | tee /tmp/operator-e2e-evidence/upgrade-drill.log
+          python - <<'PY'
+          import json
+          r = json.load(open(
+              "/tmp/operator-e2e-evidence/upgrade-drill.json"))
+          assert r["verdict"] == "PASS", r
+          checks = r["checks"]
+          assert checks and all(
+              c["result"] == "PASS" for c in checks), checks
+          print(f"UPGRADE_DRILL_EVIDENCE verdict=PASS "
+                f"checks={len(checks)}/{len(checks)}")
+          PY
+
+      - name: Audit chain key e2e (local-session owner contract)
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          TMPDIR=/tmp python scripts/acceptance/audit_chain_key_e2e.py \
+            2>&1 | tee /tmp/operator-e2e-evidence/audit-chain-key.log
+          grep -E "AUDIT_CHAIN_KEY_EVIDENCE .*failed=0" \
+            /tmp/operator-e2e-evidence/audit-chain-key.log
+
+      - name: Lifespan live smoke (gateway mounts + headless)
+        timeout-minutes: 25
+        env:
+          JARVIS_SMOKE_HEADLESS_PYTHON: ${{ github.workspace }}/.venv/bin/python
+        run: |
+          set -o pipefail
+          TMPDIR=/tmp python scripts/lifespan_live_smoke.py \
+            --port 18771 \
+            --evidence /tmp/operator-e2e-evidence/lifespan-smoke.json \
+            2>&1 | tee /tmp/operator-e2e-evidence/lifespan-smoke.log
+          grep -E "LIFESPAN_SMOKE_EVIDENCE passed=[0-9]+ total=[0-9]+" \
+            /tmp/operator-e2e-evidence/lifespan-smoke.log
+          python - <<'PY'
+          import json
+          ev = json.load(open(
+              "/tmp/operator-e2e-evidence/lifespan-smoke.json"))
+          assert ev["passed"] == ev["total"] and ev["total"] > 0, ev
+          failed = [k for k, v in ev["checks"].items() if not v["ok"]]
+          assert not failed, failed
+          print(f"lifespan checks {ev['passed']}/{ev['total']} "
+                f"headless={ev.get('headless_live_mode')}")
+          PY
+
+      - name: Archive e2e evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: operator-scripts-e2e-evidence
+          path: /tmp/operator-e2e-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
