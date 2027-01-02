@@ -81,4 +81,15 @@ regexes = [
   '''^sk\-SECRET123456789$''',
   # ci53340047919 fake fixtures exact-value anchored.
   '''^REDACTED$''',
+  # CI 53344758491: 4 generic-api-key findings, all adjudicated fake/
+  # false-positive (poc sequential key, correlation_id= parameter name,
+  # api-key sequential fixture, plugin-sanitize redaction fixture whose
+  # baseline fingerprint drifted 327->343; verify_audit drifted 323->322).
+  # Exact-value anchored; any other value still blocks. Note: --redact
+  # masks Secret as REDACTED in reports, so ^REDACTED$ alone cannot
+  # allowlist these (root cause of the 5074f2a70 attempt still failing).
+  '''^poc\-encryption\-key\-0123456789$''',
+  '''^correlation_id=$''',
+  '''^api\-key\-0123456789$''',
+  '''^sk\-1234567890abcdefghij$''',
 ]
