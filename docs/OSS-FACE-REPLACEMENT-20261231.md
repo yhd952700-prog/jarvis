@@ -1828,11 +1828,17 @@
   integrity 钉版整装）。缓冲 upcoming 空，批次24
   deno+ortools 种子已补（scheduler SEED，核重复：
   批次1-22 各面与本批 threejs/r3f 已做）。
-- 真跑：tools-verify 终态待回填（推恢复分支后等 run
-  终态再补 run id 与日志证据）。本机只做守卫预检与
-  POC 夹具轻量预演，真跑证据以 Actions 为准。真
-  WebGL/GPU/真用户场景 NOT_VERIFIED（待 QG/Hughes
-  裁定）。
+- 真跑：tools-verify run 53264881331 success @ca67fdff2，
+  threejs + r3f 步绿（npm added 23 packages、integrity
+  pins ok 5 packages、three revision=188 meshes=2
+  ray_dist=4.5 anim_y=1 roundtrip=2 dispose=ok、r3f
+  meshes=2 box=2 color=ff0000 rot_y=0.2 moved_x=3
+  unmount=ok、THREE_R3F_POC three=0.188.0 r3f=8.18.0
+  test-renderer=8.2.4 react=18.3.1 integrity=5）；本机
+  守卫预检 8 passed（--noconftest 标注）+ scheduler
+  21 passed + ruff F,E9 clean + SBOM regen/--check 绿
+  （1253→1254 组件）。真 WebGL/GPU/真用户场景
+  NOT_VERIFIED（待 QG/Hughes 裁定）。
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
-  入口✓ 配套✓ CI 待终态回填（整仓终态另计）。
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
