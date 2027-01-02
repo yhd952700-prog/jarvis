@@ -369,6 +369,25 @@ def warmup() -> None:
         logger.warning(
             "session list warmup probe failed", exc_info=True)
 
+    # Exercise the mount history-page path once here
+    # (database-3ad5ed52bcf7): the frontend mount reads
+    # page_size pages (load_message_page + rakazo judgement
+    # IPC), a different face from the limit/offset history
+    # reads, so its first use -- module import plus first
+    # judgement call (85.6ms first empty page locally vs
+    # 3.6ms warm) -- landed inside the first concurrent
+    # mount (mount_warmup 1717.6ms run 53301511118 vs steady
+    # mount p95 1233.7ms). An empty-key page_size=1 probe
+    # warms import + judgement without reading any real
+    # session or writing a row. Best-effort, same as the
+    # list probe: failure is logged, never fails warmup.
+    try:
+        store.load_message_page(
+            "jarvis-__warmup__", "__warmup__", page_size=1)
+    except Exception:  # noqa: BLE001 - 预热探针失败不拖垮预热
+        logger.warning(
+            "session mount warmup probe failed", exc_info=True)
+
     # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
     # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
     # JARVIS_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。

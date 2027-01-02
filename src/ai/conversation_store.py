@@ -727,6 +727,7 @@ class ConversationStore:
         source: str = "",
         parent_session_id: str = "",
         title_source: str = "",
+        skip_noop: bool = False,
     ) -> str:
         """登记/刷新一行 chat_sessions（调用方持锁、负责 commit）。
 
@@ -805,13 +806,50 @@ class ConversationStore:
         # from the bound Space is a cross-Space operation, fail closed.
         # (Bot-derived space only fills a NULL binding, never rebinds.)
         existing = self._conn.execute(
-            "SELECT space_id FROM chat_sessions WHERE session_id = ?",
+            "SELECT agent_id, owner_principal, title, space_id,"
+            " title_source, source, parent_session_id"
+            " FROM chat_sessions WHERE session_id = ?",
             (key,),
         ).fetchone()
-        if (existing is not None and existing[0] and explicit_space
-                and str(existing[0]) != explicit_space):
+        if (existing is not None and existing[3] and explicit_space
+                and str(existing[3]) != explicit_space):
             raise ChatSessionSpaceMismatch(
                 "chat session is bound to another Space")
+        if existing is not None and skip_noop:
+            # Cold mount margin (database-3ad5ed52bcf7,
+            # mount_warmup 1717.6ms run 53301511118 vs steady
+            # mount p95 1233.7ms): the first history read of
+            # each of 20 mount sessions re-registered an entity
+            # backfill had already created, paying a dirty-page
+            # upsert + FULL commit per session under the store
+            # lock for an updated_at bump alone (the gateway
+            # memo already makes repeat reads skip it, so the
+            # bump was never a read-path guarantee). A
+            # re-register that would change no field under the
+            # ON CONFLICT rules below is a true no-op: no
+            # INSERT, no commit fsync, row returned as-is.
+            # Append paths keep skip_noop=False, so message
+            # writes still bump updated_at exactly as before;
+            # any fill (owner/source/parent/space), explicit
+            # title/title_source, or non-jarvis agent change
+            # still writes, and the Space-mismatch refusal
+            # above still fires first.
+            (ex_agent, ex_owner, ex_title, ex_space,
+             ex_title_source, ex_source, ex_parent) = existing
+            would_change = (
+                (resolved_agent != "jarvis"
+                 and resolved_agent != ex_agent)
+                or (ex_owner == "" and owner != "")
+                or (clean_title is not None
+                    and (clean_title or "") != ex_title)
+                or (clean_title is not None
+                    and clean_title_source != ""
+                    and clean_title_source != ex_title_source)
+                or (ex_space is None and resolved_space is not None)
+                or (ex_source == "" and clean_source != "")
+                or (ex_parent == "" and clean_parent != ""))
+            if not would_change:
+                return key
         now = time.time()
         self._conn.execute(
             "INSERT INTO chat_sessions "
@@ -865,6 +903,9 @@ class ConversationStore:
                     session_id, owner_principal, agent_id, title, space_id,
                     source=source, parent_session_id=parent_session_id,
                     title_source="user" if title else "",
+                    # Redundant re-register is a true no-op
+                    # (database-3ad5ed52bcf7 cold mount).
+                    skip_noop=True,
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:

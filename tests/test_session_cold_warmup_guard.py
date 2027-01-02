@@ -176,3 +176,109 @@ def test_cold_path_pins_in_source():
               / "session_scale_baseline.py").read_text(
                   encoding="utf-8")
     assert "SLOW_THRESHOLD_MS = 2000.0" in script
+
+
+def test_reregister_noop_skips_write_cold_mount(tmp_path):
+    """database-3ad5ed52bcf7: first mount read per session
+    re-registered an entity backfill already created, paying
+    upsert+FULL commit for an updated_at bump alone."""
+    store = _store(tmp_path)
+    row = store.register_chat_session(
+        "jarvis-owner-s1", "owner", source="gateway")
+    before = store._conn.execute(
+        "SELECT * FROM chat_sessions WHERE session_id = ?",
+        ("jarvis-owner-s1",)).fetchone()
+    seen = []
+    store._conn.set_trace_callback(seen.append)
+    try:
+        again = store.register_chat_session(
+            "jarvis-owner-s1", "owner", source="gateway")
+    finally:
+        store._conn.set_trace_callback(None)
+    assert not any("INSERT" in sql for sql in seen), seen
+    after = store._conn.execute(
+        "SELECT * FROM chat_sessions WHERE session_id = ?",
+        ("jarvis-owner-s1",)).fetchone()
+    assert after == before  # updated_at not bumped, row intact
+    assert again["session_id"] == row["session_id"] == "jarvis-owner-s1"
+    assert again["owner_principal"] == "owner"
+    assert again["source"] == "gateway"
+
+
+def test_reregister_fill_and_title_still_write(tmp_path):
+    store = _store(tmp_path)
+    store.register_chat_session("jarvis-owner-s2")
+    # Owner + source fill is a real change: still writes.
+    filled = store.register_chat_session(
+        "jarvis-owner-s2", "owner", source="gateway")
+    assert filled["owner_principal"] == "owner"
+    assert filled["source"] == "gateway"
+    # Explicit title change still writes.
+    titled = store.register_chat_session(
+        "jarvis-owner-s2", "owner", title="新标题",
+        source="gateway")
+    assert titled["title"] == "新标题"
+    assert titled["title_source"] == "user"
+    # Space mismatch still fails closed on a would-be no-op.
+    store.register_chat_session(
+        "jarvis-owner-s3", "owner", space_id="space-a",
+        source="gateway")
+    from src.ai.conversation_store import ChatSessionSpaceMismatch
+    try:
+        store.register_chat_session(
+            "jarvis-owner-s3", "owner", space_id="space-b",
+            source="gateway")
+    except ChatSessionSpaceMismatch:
+        pass
+    else:
+        raise AssertionError("space mismatch must fail closed")
+
+
+def test_warmup_mount_probe_and_pins(tmp_path, monkeypatch):
+    from src.ai import conversation_store as cs
+    from src.gateway import chat
+
+    db = tmp_path / "warm2.db"
+    monkeypatch.setenv("CONVERSATION_DB_PATH", str(db))
+    monkeypatch.setenv("JARVIS_SEARCH_INDEX_WARMUP", "0")
+    calls = []
+    real_page = cs.ConversationStore.load_message_page
+
+    def spy(self, principal_id, thread_id, page_size=50, **kw):
+        calls.append((principal_id, thread_id, page_size))
+        return real_page(self, principal_id, thread_id,
+                         page_size=page_size, **kw)
+
+    monkeypatch.setattr(
+        cs.ConversationStore, "load_message_page", spy)
+    saved = cs._conversation_store
+    cs._conversation_store = None
+    try:
+        chat.warmup()
+        assert calls == [("jarvis-__warmup__", "__warmup__", 1)]
+        # Probe wrote no session row and no turn.
+        store = cs._conversation_store
+        assert store._conn.execute(
+            "SELECT COUNT(*) FROM chat_sessions").fetchone()[0] == 0
+        assert store._conn.execute(
+            "SELECT COUNT(*) FROM conversation_turns"
+        ).fetchone()[0] == 0
+    finally:
+        warmed = cs._conversation_store
+        cs._conversation_store = saved
+        if warmed is not None and warmed is not saved:
+            try:
+                warmed._conn.close()
+            except Exception:
+                pass
+    store_text = (ROOT / "src/ai/conversation_store.py").read_text(
+        encoding="utf-8")
+    chat_text = (ROOT / "src/gateway/chat.py").read_text(
+        encoding="utf-8")
+    assert "database-3ad5ed52bcf7" in store_text
+    assert "database-3ad5ed52bcf7" in chat_text
+    assert "skip_noop=True" in store_text
+    script = (ROOT / "scripts/acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    assert "SLOW_THRESHOLD_MS = 2000.0" in script
