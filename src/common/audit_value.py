@@ -929,7 +929,18 @@ def projection_redact(value: Any, *, max_items: int = 20,
     if type(value) is dict:
         result: dict = {}
         total = len(value)
-        items = list(value.items())[:max_items]
+        ordered = list(value.items())
+        if _depth == 0 and total > max_items:
+            # Identity keys must survive truncation: stored details are
+            # key-sorted, so a large payload (e.g. backup export) would
+            # otherwise lose ``target`` past the item cap and the audit
+            # projection could not say who did what to whom.
+            priority = ("action", "actor", "target", "correlation_id")
+            head = [kv for name in priority
+                    for kv in ordered if kv[0] == name]
+            ordered = head + [kv for kv in ordered
+                              if kv[0] not in priority]
+        items = ordered[:max_items]
         seen_names = set()
         for key, item in items:
             if type(key) is str:

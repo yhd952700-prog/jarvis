@@ -110,3 +110,23 @@ def test_pinned_scripts_not_claimed_wired():
         assert f"python scripts/{name}.py" not in text, name
         assert f"python scripts/acceptance/{name}.py" not in text, name
     assert "PINNED" in audit
+
+
+def test_audit_projection_keeps_target_past_truncation():
+    # Run 53252472888 root cause: stored details are key-sorted and
+    # backup-export payloads exceed the 20-key projection cap, so
+    # ``target`` (alphabetically late) was truncated away and the
+    # audit API could not say who exported what.
+    from src.common.audit_value import projection_redact
+
+    details = dict(sorted({
+        "action": "account.backup.export",
+        "actor": "owner",
+        "target": "owner",
+        **{f"field_{i:02d}": i for i in range(22)},
+    }.items()))
+    projected = projection_redact(details)
+    assert projected["action"] == "account.backup.export"
+    assert projected["actor"] == "owner"
+    assert projected["target"] == "owner"
+    assert projected["_truncated_keys"] == 5
