@@ -66,6 +66,7 @@ EXPECTED = {
     "pywhispercpp": ("1.5.3", "optional"),
     "tauri": ("2.13.1", "excluded"),
     "netbird": ("0.86.1", "excluded"),
+    "google-workspace-cli": ("0.22.5", "excluded"),
 }
 
 

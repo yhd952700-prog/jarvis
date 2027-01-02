@@ -92,6 +92,10 @@ on:
       - "src/common/tauri_status.py"
       - "src/common/netbird_status.py"
       - "tests/test_tauri_netbird_batch26.py"
+      - "scripts/gws_spec_kit_poc.py"
+      - "src/common/gws_status.py"
+      - "src/common/spec_kit_status.py"
+      - "tests/test_gws_spec_kit_batch27.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -359,3 +363,15 @@ jobs:
           npm install --prefix /tmp/tauri-cli @tauri-apps/cli@2.13.1
           export TAURI_BIN=/tmp/tauri-cli/node_modules/.bin/tauri
           python scripts/tauri_netbird_poc.py
+
+      - name: google-workspace-cli + spec-kit whole-official POC (batch 27)
+        run: |
+          curl -sSfL -o /tmp/gws.tar.gz https://github.com/googleworkspace/cli/releases/download/v0.22.5/google-workspace-cli-x86_64-unknown-linux-gnu.tar.gz
+          echo "de78ecdbd2f1a84cca0063a7ecbc440240fc14b6ebccbb17f4646b792a8c5c1f  /tmp/gws.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/gws-dist && tar -xzf /tmp/gws.tar.gz -C /tmp/gws-dist
+          export GWS_BIN=/tmp/gws-dist/gws
+          chmod +x "$GWS_BIN"
+          uv tool install --force specify-cli==1.5.1
+          export SPECIFY_BIN=$(uv tool dir)/specify-cli/bin/specify
+          ls -l "$SPECIFY_BIN" || export SPECIFY_BIN=$HOME/.local/bin/specify
+          python scripts/gws_spec_kit_poc.py

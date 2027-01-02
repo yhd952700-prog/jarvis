@@ -266,6 +266,14 @@ _CATALOG = [
      "钉版预置、BSD-3-Clause，只查状态不连组网，"
      "服务端 AGPLv3 不随包不运行）", "netbird",
      "BSD-3-Clause"),
+    ("gws-check", "Google Workspace 命令行预置状态（gws 钉版"
+     "预置、Apache-2.0，只查状态不读凭据不连 Google，"
+     "连接应用中心仍是唯一凭据权威）",
+     "google-workspace-cli", "Apache-2.0"),
+    ("spec-kit-check", "规格脚手架预置状态（spec-kit 钉版"
+     "预置、MIT，只查状态不生成不驱动 agent，"
+     "Jarvis 任务/计划流仍是运行权威）", "spec-kit",
+     "MIT"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -925,6 +933,8 @@ _EXAMPLES: Dict[str, Any] = {
     "opik-check": ("输入 status 查 Opik 本地评估指标权威状态", "status", {}),
     "tauri-check": ("输入 status 查 Tauri 桌面壳预置状态", "status", {}),
     "netbird-check": ("输入 status 查 NetBird 组网客户端预置状态", "status", {}),
+    "gws-check": ("输入 status 查 gws 连接应用预置状态", "status", {}),
+    "spec-kit-check": ("输入 status 查 spec-kit 规格脚手架预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3490,6 +3500,28 @@ def _run_netbird_check(text: str,
     return netbird_status()
 
 
+def _run_gws_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.gws_status import gws_status
+
+    if options:
+        raise _bad("gws-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("gws-check text must be: status")
+    return gws_status()
+
+
+def _run_spec_kit_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.spec_kit_status import spec_kit_status
+
+    if options:
+        raise _bad("spec-kit-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("spec-kit-check text must be: status")
+    return spec_kit_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5589,6 +5621,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "opik-check": _run_opik_check,
     "tauri-check": _run_tauri_check,
     "netbird-check": _run_netbird_check,
+    "gws-check": _run_gws_check,
+    "spec-kit-check": _run_spec_kit_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

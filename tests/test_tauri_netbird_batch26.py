@@ -54,5 +54,6 @@ def test_status_probes_never_run_binaries():
 
 def test_batch27_seed_present():
     sched = _read("scripts/autonomous_scheduler.py")
-    assert "winner batch 27: backup/sync faces" in sched
-    assert "rclone + restic" in sched
+    # QG seed correction: rclone loser/restic batch3 duplicate
+    assert "winner batch 27: connect-apps/spec faces" in sched
+    assert "google-workspace-cli + spec-kit" in sched

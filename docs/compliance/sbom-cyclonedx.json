@@ -8965,6 +8965,34 @@
       "version": "3.0.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/googleworkspace/cli@v0.22.5",
+      "name": "google-workspace-cli",
+      "version": "0.22.5",
+      "description": "OSS connect-apps/spec batch 27 Google Workspace CLI preset proven whole in Actions POC (sha256-pinned official binary, drive+gmail schema introspection, auth none 401 fail-closed, single exit gws_status, gws-check entry); not bundled, connect_apps sole connection/credential authority, community project not an officially supported Google product",
+      "scope": "excluded",
+      "purl": "pkg:github/googleworkspace/cli@v0.22.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/googleworkspace/cli"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L2071",
       "description": "requirements line 2071: googleapis-common-protos==1.76.0",
       "externalReferences": [

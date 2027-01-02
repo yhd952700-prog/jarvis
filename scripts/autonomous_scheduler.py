@@ -591,6 +591,17 @@ SEED = [
      "google-workspace-cli + spec-kit whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch27 claimed, buffer
+    # upcoming empty: next 714 class-2 faces msgspec +
+    # aiofiles (both class-2, no registry/status entry yet,
+    # division vs pydantic/json and sync pathlib authority
+    # to prove; duplicate-checked: batches 1-27 faces done,
+    # rclone batch3 loser and restic batch3 delivered --
+    # neither reseeded).
+    ("sbom", "179/714 OSS ledger winner batch 28: serialization/async-io faces", 2, "heavy",
+     "msgspec + aiofiles whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

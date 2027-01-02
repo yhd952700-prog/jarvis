@@ -1978,3 +1978,42 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 连接应用/规格脚手架面分工（2027-01-02，SBOM赢家批次27，不销账）
+- 许可证先行逐家核原文：google-workspace-cli
+  Apache-2.0（googleworkspace/cli release tarball
+  LICENSE 逐字 Apache License Version 2.0 January
+  2004；v0.22.5 linux x86_64 gnu tarball sha256
+  de78ecdb 钉版；社区项目、非 Google 官方支持产品）、
+  spec-kit MIT（github/spec-kit LICENSE 逐字 Copyright
+  GitHub, Inc.；specify-cli 1.5.1 speckit extra 随
+  发行锁、wheel sha256 3b4d533e）。
+- 分工裁定防第二权威：gws 整套官方真跑证明（官方
+  二进制 version/help、drive+gmail schema 内省、auth
+  status none、未授权 Drive 调用 401 authError
+  fail-closed）后钉版预置单出口 gws_status + 可点
+  入口 gws-check 状态-only，connect_apps/
+  connection_center 留唯一连接/凭据权威，不读 Hughes
+  凭据不作第二凭据库；spec-kit 整套官方真跑证明
+  （官方 uv tool install + specify init --integration
+  copilot --non-interactive 脚手架 .specify
+  constitution/templates）后单出口 spec_kit_status
+  + 入口 spec-kit-check，Jarvis 任务/计划/审批流留
+  运行权威不作第二任务权威。真 Workspace 数据/真
+  agent 驱动 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写 Google API 客户端/
+  规格脚手架余面可删，本批只补两家整套真跑证明与
+  单出口/入口、SBOM 缺口（specify-cli SBOM required
+  组件已登记不重复）。
+- 配套同批：NOTICE/oss-registry（gws 批次27 登记+
+  specify-cli 批次27 分工追加）/SBOM（gws excluded
+  组件缺口补齐 regen+--check）/守卫
+  tests/test_gws_spec_kit_batch27.py/四类队列（gws
+  留1类/spec-kit 留2类分工登记）/tools-verify 步
+  （gws tarball sha256 钉版 + uv tool specify-cli
+  钉版）。缓冲 upcoming 空，批次28 msgspec+aiofiles
+  种子已补（scheduler SEED，核重复：批次1-27 各面
+  已做、rclone 批次3 落选/restic 批次3 已交付勿再种）。
+- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
+- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
+  tools-verify 终态为准。不销账，送 QG。

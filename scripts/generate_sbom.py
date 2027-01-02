@@ -880,6 +880,17 @@ OSS_FACE_COMPONENTS = (
      "AGPLv3 server excluded, not bundled, no mesh joined",
      "https://github.com/netbirdio/netbird",
      "mesh-vpn", "excluded"),
+    ("google-workspace-cli", "0.22.5", "Apache-2.0",
+     "pkg:github/googleworkspace/cli@v0.22.5",
+     "OSS connect-apps/spec batch 27 Google Workspace CLI "
+     "preset proven whole in Actions POC (sha256-pinned "
+     "official binary, drive+gmail schema introspection, "
+     "auth none 401 fail-closed, single exit gws_status, "
+     "gws-check entry); not bundled, connect_apps sole "
+     "connection/credential authority, community project "
+     "not an officially supported Google product",
+     "https://github.com/googleworkspace/cli",
+     "connect-apps", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

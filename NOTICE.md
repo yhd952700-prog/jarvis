@@ -908,6 +908,18 @@ official client binary proven whole in Actions POC
 (version/help surface, status fail-closed, no mesh
 joined), not repaid QG owed.
 
+Google Workspace CLI (googleworkspace/cli, Apache-2.0
+verbatim Apache License Version 2.0 January 2004 in the
+release tarball LICENSE): connect-apps preset, pin
+v0.22.5 (linux x86_64 gnu tarball sha256 de78ecdb
+pinned), status entry gws-check only; not bundled or
+redistributed, community project not an officially
+supported Google product. SBOM winner batch 27 division:
+official binary proven whole in Actions POC (version/
+help, drive+gmail schema, auth none, 401 fail-closed),
+connect_apps stays sole connection/credential authority,
+not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not
@@ -1601,6 +1613,10 @@ pyproject.toml speckit extra and bundled in the release lock. Its
 transitive libraries typer (MIT), readchar (MIT), pathspec
 (MPL-2.0, unmodified wheel), shellingham (ISC) and flatbuffers
 (Apache-2.0, via onnxruntime) are used unmodified through it.
+SBOM winner batch 27 division: official uv tool install +
+specify init scaffold proven whole in Actions POC, single
+exit spec_kit_status + spec-kit-check entry, Jarvis
+task/plan flow stays runtime authority, not repaid QG owed.
 pefile (MIT, Copyright (c) 2004-2024 Ero Carrera): Windows PE
 inspection for `src/common/pe_inspect.py`, used unmodified as a
 library; declared in pyproject.toml.
