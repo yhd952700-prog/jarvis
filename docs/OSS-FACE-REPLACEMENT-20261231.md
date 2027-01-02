@@ -2079,3 +2079,41 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 智能体界面协议面分工（2027-01-02，SBOM赢家批次29，不销账）
+- 许可证先行逐家核原文：a2ui Apache-2.0
+  （a2ui-project/a2ui wheel 源码头逐字 Copyright
+  2024 Google LLC；a2ui-core 0.10.0 哈希钉版闭包）、
+  ag-ui MIT（ag-ui-protocol/ag-ui wheel LICENSE 逐字
+  Copyright (c) 2025 Tawkit Inc. / Markus Ecker；
+  ag-ui-protocol 1.0.1 哈希钉版闭包）。两家皆四类
+  队列 2 类。
+- 分工裁定防第二权威：a2ui 整套官方真跑证明
+  （BasicCatalog v1.0 18 组件、MessageProcessor
+  createSurface/updateComponents/updateDataModel/
+  deleteSurface 生命周期、未知 surface
+  INTEGRITY_ERROR fail-closed）后钉版预置单出口
+  a2ui_status + 可点入口 a2ui-check 状态-only，定版
+  工作台留唯一随包界面权威、render_value 留唯一
+  agent-UI 判定权威，src 零 a2ui import；ag-ui 整套
+  官方真跑证明（typed run/text/tool/state 事件、
+  官方 EventEncoder SSE 编码、坏事件
+  ValidationError fail-closed、protocol 1.0）后单
+  出口 ag_ui_status + 入口 ag-ui-check，event_value
+  留唯一事件判定权威，src 零 ag_ui import。真接线
+  NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写协议余面可删，本批
+  只补两家整套真跑证明与单出口/入口、SBOM 缺口
+  （两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（a2ui+ag-ui 批次29
+  登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check）/守卫
+  tests/test_a2ui_agui_batch29.py/四类队列（a2ui/
+  ag-ui 留2类分工登记）/tools-verify 步（哈希钉版
+  requirements）。缓冲 upcoming 空，批次30
+  assistant-ui+anarlog 种子已补（scheduler SEED，
+  核重复：批次1-29 各面已做、两家皆 2 类无登记/
+  入口）。
+- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
+- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
+  tools-verify 终态为准。不销账，送 QG。

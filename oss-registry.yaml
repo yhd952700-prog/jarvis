@@ -6280,6 +6280,20 @@ non_python_components:
     shipped: false
     source: https://github.com/Tinche/aiofiles
     evidence: Tinche/aiofiles Apache-2.0 read 2027-01-02 (wheel LICENSE verbatim Apache License Version 2.0 January 2004, NOTICE Copyright 2016 Tin Tvrtkovic); pin 25.1.0 hash-pinned packaging/ci-serialization-asyncio-poc-requirements.txt and transitive in uv.lock; pinned preset single exit src/common/aiofiles_status.py, status entry aiofiles-check only, src zero aiofiles import. 2027-01-02 SBOM winner batch 28 division - proven whole in Actions POC (async open write/read, async line iteration, seek/tell, aiofiles.ospath, aiofiles.tempfile, sync pathlib cross-check), sync pathlib + atomic_write stay shipped file authority, queue class 2, async wiring needs QG/Hughes ruling, zero deletion honest, not repaid QG owed.
+  - name: a2ui
+    version: 0.10.0
+    license: Apache-2.0
+    category: agent-ui
+    shipped: false
+    source: https://github.com/a2ui-project/a2ui
+    evidence: a2ui-project/a2ui Apache-2.0 read 2027-01-02 (wheel source headers verbatim Copyright 2024 Google LLC, Licensed under the Apache License Version 2.0); pin a2ui-core 0.10.0 hash-pinned closure packaging/ci-agent-ui-poc-requirements.txt; pinned preset single exit src/common/a2ui_status.py, status entry a2ui-check only, src zero a2ui import, not bundled. 2027-01-02 SBOM winner batch 29 division - proven whole in Actions POC (BasicCatalog v1.0 18 components, MessageProcessor create/update/data/delete surface lifecycle, unknown surface INTEGRITY_ERROR fail-closed), locked workbench stays sole shipped UI authority and render_value stays sole agent-UI judgement authority, queue class 2, real wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: ag-ui
+    version: 1.0.1
+    license: MIT
+    category: agent-ui
+    shipped: false
+    source: https://github.com/ag-ui-protocol/ag-ui
+    evidence: ag-ui-protocol/ag-ui MIT read 2027-01-02 (wheel LICENSE verbatim Copyright (c) 2025 Tawkit Inc. and Markus Ecker); pin ag-ui-protocol 1.0.1 hash-pinned closure packaging/ci-agent-ui-poc-requirements.txt; pinned preset single exit src/common/ag_ui_status.py, status entry ag-ui-check only, src zero ag_ui import, not bundled. 2027-01-02 SBOM winner batch 29 division - proven whole in Actions POC (typed run/text/tool/state events, official EventEncoder SSE, bad event ValidationError fail-closed, protocol 1.0), event_value stays sole shipped event judgement authority and locked workbench stays sole UI authority, queue class 2, real wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

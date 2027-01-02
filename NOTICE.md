@@ -939,6 +939,24 @@ winner batch 28 division: proven whole in Actions POC
 + atomic_write stay shipped file authority, queue
 class 2, not repaid QG owed.
 
+a2ui (a2ui-project/a2ui, Apache-2.0 verbatim wheel
+source headers, Copyright 2024 Google LLC): pinned
+agent-ui preset a2ui-core 0.10.0, status entry
+a2ui-check only; not bundled, src zero import. SBOM
+winner batch 29 division: proven whole in Actions POC
+(BasicCatalog v1.0, surface lifecycle, INTEGRITY_ERROR),
+locked workbench stays sole shipped UI authority,
+queue class 2, not repaid QG owed.
+
+ag-ui (ag-ui-protocol/ag-ui, MIT verbatim wheel LICENSE,
+Copyright (c) 2025 Tawkit Inc. / Markus Ecker): pinned
+agent-ui preset ag-ui-protocol 1.0.1, status entry
+ag-ui-check only; not bundled, src zero import. SBOM
+winner batch 29 division: proven whole in Actions POC
+(typed events, EventEncoder SSE, ValidationError),
+event_value stays sole event judgement authority,
+queue class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

@@ -912,6 +912,26 @@ OSS_FACE_COMPONENTS = (
      "shipped file authority, transitive in uv.lock",
      "https://github.com/Tinche/aiofiles",
      "async-io", "excluded"),
+    ("a2ui", "0.10.0", "Apache-2.0",
+     "pkg:pypi/a2ui-core@0.10.0",
+     "OSS agent-ui batch 29 a2ui preset proven whole in "
+     "Actions POC (BasicCatalog v1.0, MessageProcessor "
+     "surface lifecycle, INTEGRITY_ERROR, single exit "
+     "a2ui_status, a2ui-check entry); queue class-2 "
+     "preset only, locked workbench sole shipped UI "
+     "authority, not bundled",
+     "https://github.com/a2ui-project/a2ui",
+     "agent-ui", "excluded"),
+    ("ag-ui", "1.0.1", "MIT",
+     "pkg:pypi/ag-ui-protocol@1.0.1",
+     "OSS agent-ui batch 29 ag-ui preset proven whole in "
+     "Actions POC (typed events, EventEncoder SSE, "
+     "ValidationError, single exit ag_ui_status, "
+     "ag-ui-check entry); queue class-2 preset only, "
+     "event_value sole shipped event judgement "
+     "authority, not bundled",
+     "https://github.com/ag-ui-protocol/ag-ui",
+     "agent-ui", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

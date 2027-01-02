@@ -101,6 +101,11 @@ on:
       - "src/common/msgspec_status.py"
       - "src/common/aiofiles_status.py"
       - "tests/test_msgspec_aiofiles_batch28.py"
+      - "scripts/a2ui_agui_poc.py"
+      - "packaging/ci-agent-ui-poc-requirements.txt"
+      - "src/common/a2ui_status.py"
+      - "src/common/ag_ui_status.py"
+      - "tests/test_a2ui_agui_batch29.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -385,3 +390,8 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-serialization-asyncio-poc-requirements.txt
           python scripts/msgspec_aiofiles_poc.py
+
+      - name: a2ui + ag-ui whole-official POC (batch 29)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-agent-ui-poc-requirements.txt
+          python scripts/a2ui_agui_poc.py

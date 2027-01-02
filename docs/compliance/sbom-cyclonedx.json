@@ -324,6 +324,34 @@
       "version": "1.4.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/a2ui-core@0.10.0",
+      "name": "a2ui",
+      "version": "0.10.0",
+      "description": "OSS agent-ui batch 29 a2ui preset proven whole in Actions POC (BasicCatalog v1.0, MessageProcessor surface lifecycle, INTEGRITY_ERROR, single exit a2ui_status, a2ui-check entry); queue class-2 preset only, locked workbench sole shipped UI authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/a2ui-core@0.10.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/a2ui-project/a2ui"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L9",
       "description": "requirements line 9: absl-py==2.5.1",
       "externalReferences": [
@@ -347,6 +375,34 @@
       "purl": "pkg:pypi/absl-py@2.5.1",
       "type": "library",
       "version": "2.5.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/ag-ui-protocol@1.0.1",
+      "name": "ag-ui",
+      "version": "1.0.1",
+      "description": "OSS agent-ui batch 29 ag-ui preset proven whole in Actions POC (typed events, EventEncoder SSE, ValidationError, single exit ag_ui_status, ag-ui-check entry); queue class-2 preset only, event_value sole shipped event judgement authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/ag-ui-protocol@1.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ag-ui-protocol/ag-ui"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "type": "library",

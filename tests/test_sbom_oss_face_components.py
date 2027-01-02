@@ -69,6 +69,8 @@ EXPECTED = {
     "google-workspace-cli": ("0.22.5", "excluded"),
     "msgspec": ("0.23.0", "excluded"),
     "aiofiles": ("25.1.0", "excluded"),
+    "a2ui": ("0.10.0", "excluded"),
+    "ag-ui": ("1.0.1", "excluded"),
 }
 
 

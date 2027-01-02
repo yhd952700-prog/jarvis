@@ -282,6 +282,14 @@ _CATALOG = [
      "Apache-2.0，只查状态不导入不读写文件，"
      "同步 pathlib 仍是随包文件权威）", "aiofiles",
      "Apache-2.0"),
+    ("a2ui-check", "智能体界面协议预置状态（a2ui 钉版预置、"
+     "Apache-2.0，只查状态不导入不渲染，"
+     "定版工作台仍是唯一界面权威）", "a2ui",
+     "Apache-2.0"),
+    ("ag-ui-check", "智能体事件协议预置状态（ag-ui 钉版预置、"
+     "MIT，只查状态不导入不发事件，"
+     "event_value 仍是唯一事件判定权威）", "ag-ui",
+     "MIT"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -945,6 +953,8 @@ _EXAMPLES: Dict[str, Any] = {
     "spec-kit-check": ("输入 status 查 spec-kit 规格脚手架预置状态", "status", {}),
     "msgspec-check": ("输入 status 查 msgspec 序列化预置状态", "status", {}),
     "aiofiles-check": ("输入 status 查 aiofiles 异步文件预置状态", "status", {}),
+    "a2ui-check": ("输入 status 查 a2ui 界面协议预置状态", "status", {}),
+    "ag-ui-check": ("输入 status 查 ag-ui 事件协议预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3554,6 +3564,28 @@ def _run_aiofiles_check(text: str,
     return aiofiles_status()
 
 
+def _run_a2ui_check(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.a2ui_status import a2ui_status
+
+    if options:
+        raise _bad("a2ui-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("a2ui-check text must be: status")
+    return a2ui_status()
+
+
+def _run_ag_ui_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.ag_ui_status import ag_ui_status
+
+    if options:
+        raise _bad("ag-ui-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("ag-ui-check text must be: status")
+    return ag_ui_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5657,6 +5689,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "spec-kit-check": _run_spec_kit_check,
     "msgspec-check": _run_msgspec_check,
     "aiofiles-check": _run_aiofiles_check,
+    "a2ui-check": _run_a2ui_check,
+    "ag-ui-check": _run_ag_ui_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,
