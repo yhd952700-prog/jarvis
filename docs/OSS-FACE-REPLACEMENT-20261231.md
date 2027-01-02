@@ -1964,6 +1964,17 @@
   sha256 钉版 + tauri CLI 钉版 + webkit 构建依赖）。
   缓冲 upcoming 空，批次27 rclone+restic 种子已补
   （scheduler SEED，核重复：批次1-26 各面已做）。
-- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
-- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
-  tools-verify 终态为准。不销账，送 QG。
+- 真跑：tools-verify run 53271565233 success
+  @0ca176e04，tauri+netbird 步绿（netbird tarball
+  sha256 OK、TAURI_NETBIRD_POC tauri_cli=2.13.1
+  tauri_crate=2.13.1 binary_bytes=11277776
+  netbird=0.86.1 mesh=not-joined）；首跑 run
+  53270019437 红根因 tauri init 默认 beforeBuildCommand
+  npm run build、静态 dist 无 package.json，已清
+  beforeBuild/beforeDev 修绿。守卫 8 passed
+  （--noconftest 标注）+ scheduler 21 passed + ruff
+  F,E9 clean + SBOM regen/--check 绿（1257→1259
+  组件）。真用户应用/真组网 NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
