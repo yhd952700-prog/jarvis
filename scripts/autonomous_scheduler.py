@@ -376,9 +376,18 @@ SEED = [
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
     # Replenished 2027-01-01 sbom batch11 claimed, buffer
-    # upcoming empty: next 714 winner faces (content ingest).
+    # upcoming empty. QG batch11 review corrected the seed:
+    # crawl4ai already lost face 7 and was deleted, docling
+    # already closed in batch 4; next real winner faces are
+    # the memory division graphiti + hindsight (mem0 face).
     ("sbom", "179/714 OSS ledger winner batch 12: content faces", 2, "heavy",
-     "crawl4ai + docling whole official set +配套 same batch, licence first",
+     "graphiti + hindsight whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
+    # QG batch11 review: buffer upcoming empty after batch12,
+    # seed batch 13 so delivery replenishes without starving.
+    ("sbom", "179/714 OSS ledger winner batch 13: chart/cdp faces", 2, "heavy",
+     "altair + cdp-use whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
