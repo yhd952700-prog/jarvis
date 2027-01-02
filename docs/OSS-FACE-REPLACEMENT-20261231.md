@@ -1415,10 +1415,14 @@
   packaging/ci-memory-faces-poc-requirements.txt（uv.lock
   闭包 41 包）/tools-verify 步。批次13 altair+cdp-use
   种子已在册（6cb00fce2）。
-- 真跑：tools-verify 终态待回填（绑定本批 SHA）；
-  graphiti 整包夹具 + hindsight 官方客户端 /version
-  线格式（本地 stub 官方形状）。真模型 episode 抽取、
-  真 Hindsight 服务器 retain/recall/reflect
-  NOT_VERIFIED。
-- 五条件：真装△（锁齐，CI 装）真跑△（终态待回填）
-  入口✓ 配套✓ CI△。不销账，送 QG。
+- 真跑：tools-verify run 53234682889 success
+  （SHA 6b54a99b1，batch12 步绿）：graphiti stored=1
+  recalled=1 other_space=0 invalidated=True after=0
+  PASS；hindsight api_version=1.4.1 features
+  observations=True/worker=True PASS（官方客户端
+  /version 线格式，本地 stub 官方形状）。真模型
+  episode 抽取、真 Hindsight 服务器
+  retain/recall/reflect NOT_VERIFIED。
+- 五条件：真装✓（CI 哈希闭包真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
