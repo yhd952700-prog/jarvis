@@ -342,11 +342,22 @@ Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
   restart-shape construction 391ms -> 9.3ms on the seeded
   500k-row library, bulk probe 0.79ms -> 0.09ms per page;
   guard tests/test_session_cold_warmup_guard.py 5 passed.
-  Actions warmup evidence for this batch is recorded after
-  the session-scale-baseline run; until then this face is
-  pending work, not a verified claim. Steady 2000ms gate
-  unchanged, no rerun-as-fix. Seven-debt repayment is not
-  claimed.
+  First Actions run `53300398624` success @`d4dc517b6`
+  (slow_count=0, steady list p95 70.7ms) honestly showed
+  cold list_warmup still 2344.7ms: construction was not
+  the whole cold path. Attribution disclosure added
+  (bg_before_list from /v1/startup) plus a warmup
+  list-path probe (store.list_session_ids once after
+  construction, best-effort). Run `53301511118` success
+  @`3712203ef`: list_warmup 826.4ms (was 2291.2ms),
+  bg_status=done, chat warmup step 2719.6ms in the
+  background, mount_warmup 1717.6ms disclosed, steady
+  p95 list 87.8ms / mount 1233.7ms, slow_count=0,
+  check_fail_count=0, rows=500000. Cold first list now
+  carries margin under the unchanged 2000ms steady gate;
+  no rerun-as-fix (each run followed a code change).
+  QG review still decides closure; seven-debt repayment
+  is not claimed.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
