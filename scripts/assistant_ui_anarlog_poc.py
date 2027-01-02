@@ -272,6 +272,12 @@ def anarlog_part(tmp: Path) -> int:
     payload = json.loads(doctor.stdout)
     flat = json.dumps(payload).lower()
     assert "false" in flat or "no" in flat, payload
+    # MCP needs a local database file: empty sqlite fixture
+    # (no meetings, no account, no port) is enough for the
+    # official server to answer initialize + tools/list.
+    import sqlite3
+    base.mkdir(parents=True, exist_ok=True)
+    sqlite3.connect(base / "app.db").close()
     # MCP over stdio: initialize + tools/list, no account/port.
     requests = "\n".join([
         json.dumps({"jsonrpc": "2.0", "id": 1,
