@@ -6434,6 +6434,20 @@ non_python_components:
     shipped: false
     source: https://github.com/joerick/pyinstrument
     evidence: joerick/pyinstrument BSD-3-Clause read 2027-01-02 (wheel licenses/LICENSE verbatim Copyright (c) 2014-2020, Joe Rickerby and contributors plus redistribution clauses, cp312 manylinux x86_64 wheel sha256 28adc576b56eda4ce3fd9c5773769744002c698540bb73a38f2dd295efc62d6e pinned); pinned preset single exit src/common/pyinstrument_status.py, status entry pyinstrument-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 39 division - proven whole in Actions POC (Profiler start/stop over busy function, text report names it with Samples, HTML report renders), shipped performance/observability gates stay sole performance judgement authority, no profiling of shipped code paths, queue class 2, real profiler wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: textual
+    version: 8.2.8
+    license: MIT
+    category: tui
+    shipped: false
+    source: https://github.com/Textualize/textual
+    evidence: Textualize/textual MIT read 2027-01-02 (wheel licenses/LICENSE verbatim MIT License Copyright (c) 2021 Will McGugan plus Permission is hereby granted, py3 wheel sha256 267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a pinned); pinned preset single exit src/common/textual_status.py, status entry textual-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 40 division - proven whole in Actions POC (headless App compose Label+Button, run_test pilot click, count/label update), shipped workbench stays sole shipped UI authority and terminal_value stays sole terminal judgement authority, queue class 2, real TUI wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: watchdog
+    version: 7.1.1
+    license: Apache-2.0
+    category: filesystem-watch
+    shipped: false
+    source: https://github.com/gorakhargosh/watchdog
+    evidence: gorakhargosh/watchdog Apache-2.0 read 2027-01-02 (wheel licenses/LICENSE verbatim Apache License Version 2.0, January 2004 plus licenses/COPYING Copyright 2018-2026 Mickael Schoentgen and contributors Licensed under the Apache License, Version 2.0, manylinux2014 x86_64 wheel sha256 3bc20dfaf25567fff733f9108f74fda0a32925975ed9bc07118f153730ae5f6f pinned); pinned preset single exit src/common/watchdog_status.py, status entry watchdog-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 40 division - proven whole in Actions POC (PollingObserver schedule/start, created+modified temp-file events, stop/join clean), shipped watch_value stays sole watchdog/monitor shape judgement authority and preview adaptive-poll watchdog stays sole shipped idle-watch authority, queue class 2, real filesystem-watch wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

@@ -150,6 +150,10 @@ on:
       - "src/common/pendulum_status.py"
       - "src/common/pyinstrument_status.py"
       - "tests/test_pendulum_pyinstrument_batch39.py"
+      - "scripts/textual_watchdog_poc.py"
+      - "src/common/textual_status.py"
+      - "src/common/watchdog_status.py"
+      - "tests/test_textual_watchdog_batch40.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -473,3 +477,6 @@ jobs:
 
       - name: pendulum + pyinstrument whole-official POC (batch 39)
         run: python scripts/pendulum_pyinstrument_poc.py
+
+      - name: textual + watchdog whole-official POC (batch 40)
+        run: python scripts/textual_watchdog_poc.py

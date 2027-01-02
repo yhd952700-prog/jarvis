@@ -1182,6 +1182,28 @@ OSS_FACE_COMPONENTS = (
      "judgement, not bundled",
      "https://github.com/joerick/pyinstrument",
      "profiler", "excluded"),
+    ("textual", "8.2.8", "MIT",
+     "pkg:pypi/textual@8.2.8",
+     "OSS tui/watch batch 40 textual preset "
+     "proven whole in Actions POC (wheel sha256 "
+     "pinned, headless App pilot click count/label, "
+     "single exit textual_status, textual-check "
+     "entry); queue class-2 preset only, shipped "
+     "workbench sole UI authority and terminal_value "
+     "sole terminal judgement, not bundled",
+     "https://github.com/Textualize/textual",
+     "tui", "excluded"),
+    ("watchdog", "7.1.1", "Apache-2.0",
+     "pkg:pypi/watchdog@7.1.1",
+     "OSS tui/watch batch 40 watchdog preset "
+     "proven whole in Actions POC (wheel sha256 "
+     "pinned, PollingObserver created+modified "
+     "events stop/join, single exit watchdog_status, "
+     "watchdog-check entry); queue class-2 preset "
+     "only, watch_value sole watchdog/monitor "
+     "judgement, not bundled",
+     "https://github.com/gorakhargosh/watchdog",
+     "filesystem-watch", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

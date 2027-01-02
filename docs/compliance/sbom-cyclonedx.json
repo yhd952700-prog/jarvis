@@ -61624,6 +61624,34 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:pypi/textual@8.2.8",
+      "name": "textual",
+      "version": "8.2.8",
+      "description": "OSS tui/watch batch 40 textual preset proven whole in Actions POC (wheel sha256 pinned, headless App pilot click count/label, single exit textual_status, textual-check entry); queue class-2 preset only, shipped workbench sole UI authority and terminal_value sole terminal judgement, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/textual@8.2.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Textualize/textual"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/three@0.188.0",
       "name": "three",
       "version": "0.188.0",
@@ -64451,6 +64479,34 @@
       "purl": "pkg:pypi/w3lib@2.6.0",
       "type": "library",
       "version": "2.6.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/watchdog@7.1.1",
+      "name": "watchdog",
+      "version": "7.1.1",
+      "description": "OSS tui/watch batch 40 watchdog preset proven whole in Actions POC (wheel sha256 pinned, PollingObserver created+modified events stop/join, single exit watchdog_status, watchdog-check entry); queue class-2 preset only, watch_value sole watchdog/monitor judgement, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/watchdog@7.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/gorakhargosh/watchdog"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L7220",

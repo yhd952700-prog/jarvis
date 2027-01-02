@@ -91,6 +91,8 @@ EXPECTED = {
     "pansalegrand": ("0.7.3-dev.14", "excluded"),
     "pendulum": ("3.3.0", "excluded"),
     "pyinstrument": ("5.1.4", "excluded"),
+    "textual": ("8.2.8", "excluded"),
+    "watchdog": ("7.1.1", "excluded"),
 }
 
 

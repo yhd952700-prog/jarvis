@@ -1212,6 +1212,31 @@ shipped performance/observability gates stay sole
 performance judgement authority, queue class 2,
 not repaid QG owed.
 
+textual (Textualize/textual, MIT verbatim wheel
+licenses/LICENSE MIT License Copyright (c) 2021
+Will McGugan, wheel sha256 pinned in batch 40 POC):
+pinned TUI preset 8.2.8, status entry textual-check
+only; not bundled, src zero import. SBOM winner
+batch 40 division: proven whole in Actions POC
+(headless App compose Label+Button, run_test pilot
+click, count/label update), shipped workbench stays
+sole shipped UI authority and terminal_value stays
+sole terminal judgement authority, queue class 2,
+not repaid QG owed.
+
+watchdog (gorakhargosh/watchdog, Apache-2.0 verbatim
+wheel licenses/LICENSE Apache License Version 2.0,
+January 2004 plus licenses/COPYING copyright lines,
+wheel sha256 pinned in batch 40 POC): pinned
+filesystem-watch preset 7.1.1, status entry
+watchdog-check only; not bundled, src zero import.
+SBOM winner batch 40 division: proven whole in
+Actions POC (PollingObserver schedule/start,
+created+modified temp-file events, stop/join clean),
+shipped watch_value stays sole watchdog/monitor
+shape judgement authority, queue class 2, not
+repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

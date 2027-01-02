@@ -2725,3 +2725,58 @@
 - 五条件：真装✓（wheel 哈希钉版）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
   另计）。不销账，送 QG。
+
+## TUI/文件监视面分工（2027-01-02，SBOM赢家批次40，不销账）
+- 许可证先行逐家核原文：textual MIT
+  （Textualize/textual 8.2.8，wheel licenses/LICENSE
+  逐字 MIT License Copyright (c) 2021 Will McGugan +
+  Permission is hereby granted，py3 wheel sha256
+  267375fd 钉版）、watchdog Apache-2.0
+  （gorakhargosh/watchdog 7.1.1，wheel
+  licenses/LICENSE 逐字 Apache License Version 2.0,
+  January 2004 + licenses/COPYING Copyright
+  2018-2026 Mickael Schoentgen & contributors，
+  manylinux2014 x86_64 wheel sha256 3bc20dfa 钉版）。
+  两家皆四类队列 2 类，种子查重复：批次1-39 各面
+  已做、两家无登记/入口，pymongo/pypinyin/
+  python-barcode/python-ulid/pytimeparse2/rapidfuzz/
+  ruamel-yaml/send2trash/python-slugify/python-snappy
+  已登记声明跳过。
+- 分工裁定防第二权威：textual 整套官方真跑证明
+  （哈希核验装入、无头 App compose Label+Button、
+  run_test pilot click、count/label 更新）后钉版
+  预置单出口 textual_status + 可点入口
+  textual-check 状态-only，定版工作台留唯一随包
+  界面权威、terminal_value 留唯一终端判定权威，
+  不作第二 TUI/UI 权威，src 零 import；watchdog
+  整套官方真跑证明（哈希核验装入、PollingObserver
+  schedule/start、临时文件 created+modified 事件、
+  stop/join 干净）后单出口 watchdog_status + 入口
+  watchdog-check，watch_value 留唯一 watchdog/监视
+  形状判定权威、预览 adaptive-poll watchdog 留唯一
+  随包空闲监视权威，不监视随包路径。真 TUI/真
+  文件监视接线 NOT_VERIFIED。
+- 删自研 0 行（如实）：界面/终端/监视判定面已是
+  唯一权威，无手写余面可删，本批只补两家整套真跑
+  证明与单出口/入口、SBOM 缺口（两家均未登记，
+  excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（textual+watchdog
+  批次40 登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check）/守卫
+  tests/test_textual_watchdog_batch40.py/四类队列
+  （textual/watchdog 留2类分工登记）/tools-verify 步
+  （双 wheel sha256 钉版）。缓冲 upcoming 空，
+  批次41 xmltodict+stitch-skills 种子已补
+  （scheduler SEED，核重复：批次1-40 各面已做、
+  两家皆 2 类无登记/入口，thinkflowlab/tinycss2/
+  tldextract/tqdm/uniseg/uptime-kuma/utm/webcolors/
+  xxhash/zstandard 已登记声明或重型延后、superset
+  重型延后，本批跳过）。
+- 真跑：本地 POC 绿（TEXTUAL_POC version=8.2.8
+  app=counter click=inc count=1 + WATCHDOG_POC
+  version=7.1.1 observer=polling created=a.txt
+  modified=a.txt + BATCH40_POC_OK）；tools-verify
+  终态待推恢复分支后回填。真 TUI/真文件监视接线
+  NOT_VERIFIED。
+- 五条件：真装✓（wheel 哈希钉版）真跑✓（POC 面）
+  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。
