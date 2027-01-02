@@ -2171,7 +2171,7 @@
   （ASSISTANT_UI_ANARLOG_POC assistant-ui=0.16.4
   messages=4 composer=ok export=4 anarlog=2.0.22
   mcp_tools=13 doctor=fail-closed integrity=4
-  deb_sha256=3ee7dff655e8）；首跑红四轮根因逐修
+  deb_sha256=3ee7dff655e8）；首跑红五轮根因逐修
   （node24 navigator getter-only、消息仓 plain-object
   API、tmp 子目录未建、桌面二进制缺 GUI 库改发现
   anarlog-cli、run timeout kwarg 冲突、MCP 需本地
