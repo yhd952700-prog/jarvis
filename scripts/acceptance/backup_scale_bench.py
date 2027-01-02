@@ -802,7 +802,12 @@ def main() -> int:
         print(table.render())
 
         check("主人身份一致", before["accounts"] == after["accounts"])
-        check("业务员工不丢", before_db["employees"] == after_db["employees"] == N_EMPLOYEES,
+        # 业务员工 = 造数 N + 网关预种的内置角色（如 AI 全栈
+        # 工程师，jarvis-default 种子已在 db_facts 扣除）；
+        # 不丢的证明是导入前后相等且不低于造数规模，不是恰好 N。
+        check("业务员工不丢",
+              before_db["employees"] == after_db["employees"]
+              and after_db["employees"] >= N_EMPLOYEES,
               f"{before_db['employees']} → {after_db['employees']}")
         check("员工（含种子）不丢",
               before_db["employees_all"] == after_db["employees_all"],
