@@ -1876,11 +1876,16 @@
   钉版闭包）。缓冲 upcoming 空，批次25
   crawl4ai+graphify 种子已补（scheduler SEED，核
   重复：批次1-23 各面与本批 deno/ortools 已做）。
-- 真跑：本机 POC 绿（deno 2.9.10 optimum=20、权限
-  拒绝 fail-closed、node optimum=20、cpsat OPTIMAL
-  x=0 y=10、glop optimum=20）；tools-verify 终态待
-  回填。真用户代码/数据 NOT_VERIFIED（待 QG/Hughes
-  裁定）。
+- 真跑：tools-verify run 53266070198 success
+  @df625a218，deno+ortools 步绿（deno zip sha256 OK、
+  deno optimum=20、权限拒绝 fail-closed、node
+  optimum=20、cpsat OPTIMAL x=0 y=10、glop
+  optimum=20、DENO_ORTOOLS_POC deno=2.9.10
+  ortools=9.15.6755 optimum=20）；本机 POC 先行绿、
+  守卫 8 passed（--noconftest 标注）+ scheduler
+  21 passed + ruff F,E9 clean + SBOM regen/--check 绿
+  （1254→1256 组件）。真用户代码/数据 NOT_VERIFIED
+  （待 QG/Hughes 裁定）。
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
-  入口✓ 配套✓ CI△（tools-verify 终态待回填，整仓
-  终态另计）。不销账，送 QG。
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
