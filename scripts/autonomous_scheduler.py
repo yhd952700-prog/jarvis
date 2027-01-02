@@ -579,15 +579,16 @@ SEED = [
      "tauri + netbird whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
-    # Replenished 2027-01-02 sbom batch26 claimed, buffer
-    # upcoming empty: next 714 winner faces (backup/sync
-    # division rclone + restic, both class-1, restic already
-    # shipped backup authority, rclone preset to prove,
-    # division/no-second-backup-authority to prove;
-    # duplicate-checked: tauri/netbird batch26 and earlier
-    # batches 1-25 faces already done).
-    ("sbom", "179/714 OSS ledger winner batch 27: backup/sync faces", 2, "heavy",
-     "rclone + restic whole official set +配套 same batch, licence first",
+    # QG-corrected 2027-01-02 batch27 seed: rclone+restic was
+    # a duplicate -- restic delivered batch3 (run 53176970742,
+    # restic-check entry), rclone batch3 choose-one loser
+    # registered not-installed (second sync/backup authority).
+    # Corrected to not-yet-batched faces google-workspace-cli
+    # (class-1, Apache-2.0, gws binary connect-apps face, no
+    # whole POC yet) + spec-kit (class-2 declared specify_cli,
+    # no whole POC yet); division/no-second-authority to prove.
+    ("sbom", "179/714 OSS ledger winner batch 27: connect-apps/spec faces", 2, "heavy",
+     "google-workspace-cli + spec-kit whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
