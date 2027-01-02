@@ -1025,6 +1025,33 @@ OSS_FACE_COMPONENTS = (
      "geo_distance sole geodesic authority, not bundled",
      "https://github.com/geopy/geopy",
      "geocoding", "excluded"),
+    ("google/skills", "6b178b3d204f", "Apache-2.0",
+     "pkg:github/google/skills@6b178b3d204f26def0ba36df99090e288b3ed469",
+     "OSS skills/home batch 34 google/skills preset "
+     "proven whole in Actions POC (pinned-commit fetch, "
+     "index 243, 245 SKILL.md frontmatter name == "
+     "directory, indexed files present, 9 plugin "
+     "manifests, single exit google_skills_status, "
+     "google-skills-check entry); queue class-2 preset "
+     "only, skill_frontmatter sole frontmatter authority, "
+     "no bulk cloud/ads import, not bundled",
+     "https://github.com/google/skills",
+     "agent-skills", "excluded"),
+    ("homeassistant", "2026.12.4", "Apache-2.0",
+     "pkg:pypi/homeassistant@2026.12.4",
+     "OSS skills/home batch 34 home-assistant preset "
+     "proven whole offline in Actions POC (isolated "
+     "Python 3.14.2 venv hash-pinned closure, core "
+     "object, state machine, event bus, service "
+     "registry, 1600 component manifests, oversize "
+     "state fail-closed, single exit "
+     "home_assistant_status, home-assistant-check "
+     "entry); queue class-2 preset only, "
+     "automation_value sole home automation admission "
+     "authority, docs CC BY-NC-SA and cloud "
+     "subscription not taken, not bundled",
+     "https://github.com/home-assistant/core",
+     "home-automation", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

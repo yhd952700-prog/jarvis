@@ -784,6 +784,21 @@ SEED = [
      "google/skills + home-assistant whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch34 claimed, buffer
+    # upcoming empty: next 714 class-2 faces last30days +
+    # leaflet (both class-2, no registry/status entry yet,
+    # division vs shipped authorities to prove;
+    # duplicate-checked: batches 1-34 faces done,
+    # google/skills/home-assistant class-2 batch34 --
+    # neither reseeded; horizon/hyperframes already status
+    # entry, hot-skills-fourteen is a collection entry not
+    # a single repo, humanize/inflect/intervaltree/jaconv/
+    # jellyfish/jieba/jmespath/jsonpatch/langcodes already
+    # registered declared, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 35: research/map faces", 2, "heavy",
+     "last30days + leaflet whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

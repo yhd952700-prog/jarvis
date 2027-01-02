@@ -2363,3 +2363,56 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 技能/家居面分工（2027-01-02，SBOM赢家批次34，不销账）
+- 许可证先行逐家核原文：google/skills Apache-2.0
+  （google/skills 钉版 commit
+  6b178b3d204f26def0ba36df99090e288b3ed469 LICENSE
+  逐字 Apache License Version 2.0, January 2004，
+  仓内无 NOTICE 文件如实记）、home-assistant
+  Apache-2.0（home-assistant/core wheel
+  licenses/LICENSE.md 逐字 Apache License Version 2.0,
+  January 2004，METADATA License-Expression
+  Apache-2.0，wheel sha256 6ae7df2b 哈希钉版闭包；
+  文档 CC BY-NC-SA 与 Nabu Casa 云订阅绝不拿）。
+  两家皆四类队列 2 类。
+- 分工裁定防第二权威：google/skills 整套官方真跑
+  证明（钉版 commit fetch 核 HEAD、index.json 243
+  条、245 SKILL.md 分 cloud219/ads17/developers4/
+  analytics2/identity2/platform-devices1、每份
+  frontmatter name 与目录一致、索引文件全在位、
+  9 plugin manifests 可解析、2 份未入 index 如实）
+  后钉版预置单出口 google_skills_status + 可点入口
+  google-skills-check 状态-only，skill_frontmatter
+  留唯一 SKILL.md 前置判定权威、Jarvis 技能库留
+  唯一随包技能权威，不批量导入 cloud/ads 账号面
+  （connect-apps 留凭证权威），src 零 import；
+  home-assistant 整套官方真跑证明（隔离 Python
+  3.14.2 venv 哈希钉版闭包真装、core HomeAssistant
+  对象、状态机 set/get、事件总线 listen/fire、
+  服务注册 register/call、1600 component
+  manifests、超长状态 fail-closed）后单出口
+  home_assistant_status + 入口 home-assistant-check，
+  automation_value judged_home_automation/
+  home_automation_may_run 留唯一家居自动化准入
+  判定权威，不作第二家居控制台、不连真设备/账号。
+  真家居接线 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写技能集/家居平台余面
+  可删，本批只补两家整套真跑证明与单出口/入口、
+  SBOM 缺口（两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（google/skills+
+  home-assistant 批次34 登记）/SBOM（两家 excluded
+  组件缺口补齐 regen+--check，1272→1274 组件）/守卫
+  tests/test_google_skills_home_assistant_batch34.py/
+  四类队列（google/skills/home-assistant 留2类分工
+  登记）/tools-verify 步（钉版 commit fetch + uv
+  隔离 venv 哈希钉版闭包）。缓冲 upcoming 空，
+  批次35 last30days+leaflet 种子已补（scheduler
+  SEED，核重复：批次1-34 各面已做、两家皆 2 类无
+  登记/入口，horizon/hyperframes 已有入口、
+  hot-skills-fourteen 为合集条目非单仓、humanize/
+  inflect/intervaltree/jaconv/jellyfish/jieba/
+  jmespath/jsonpatch/langcodes 已登记声明跳过）。
+- 真跑：待 tools-verify 终态回填。
+- 五条件：真装/真跑/入口/配套/CI 待终态核，不销账，
+  送 QG。

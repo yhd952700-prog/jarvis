@@ -79,6 +79,8 @@ EXPECTED = {
     "conductor": ("2.1.0", "excluded"),
     "excalidraw": ("0.18.1", "excluded"),
     "geopy": ("2.5.0", "excluded"),
+    "google/skills": ("6b178b3d204f", "excluded"),
+    "homeassistant": ("2026.12.4", "excluded"),
 }
 
 

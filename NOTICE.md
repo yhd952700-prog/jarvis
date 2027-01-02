@@ -1057,6 +1057,33 @@ fail-closed), shipped geo_distance (GeographicLib)
 stays sole geodesic authority, queue class 2, not
 repaid QG owed.
 
+google/skills (google/skills, Apache-2.0 verbatim
+LICENSE at pinned commit
+6b178b3d204f26def0ba36df99090e288b3ed469 Apache License
+Version 2.0, January 2004; no NOTICE file in repo as
+read): pinned agent-skills preset 6b178b3d204f, status
+entry google-skills-check only; not bundled, src zero
+import. SBOM winner batch 34 division: proven whole in
+Actions POC (index 243, 245 SKILL.md frontmatter name
+== directory, indexed files present, 9 plugin
+manifests), skill_frontmatter stays sole frontmatter
+authority, Jarvis skill library stays sole shipped
+skill authority, no bulk cloud/ads import, queue
+class 2, not repaid QG owed.
+
+home-assistant (home-assistant/core, Apache-2.0 verbatim
+wheel licenses/LICENSE.md Apache License Version 2.0,
+January 2004; documentation CC BY-NC-SA and Nabu Casa
+cloud subscription never taken): pinned home-automation
+preset homeassistant 2026.12.4, status entry
+home-assistant-check only; not bundled, src zero import.
+SBOM winner batch 34 division: proven whole offline in
+Actions POC (isolated Python 3.14.2 venv, core object,
+state machine, event bus, service registry, 1600
+component manifests, oversize state fail-closed),
+automation_value stays sole home automation admission
+authority, queue class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

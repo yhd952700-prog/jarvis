@@ -124,6 +124,11 @@ on:
       - "src/common/excalidraw_status.py"
       - "src/common/geopy_status.py"
       - "tests/test_excalidraw_geopy_batch33.py"
+      - "scripts/google_skills_home_assistant_poc.py"
+      - "packaging/ci-skills-home-poc-requirements.txt"
+      - "src/common/google_skills_status.py"
+      - "src/common/home_assistant_status.py"
+      - "tests/test_google_skills_home_assistant_batch34.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -429,3 +434,6 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-whiteboard-geo-poc-requirements.txt
           python scripts/excalidraw_geopy_poc.py
+
+      - name: google/skills + home-assistant whole-official POC (batch 34)
+        run: python scripts/google_skills_home_assistant_poc.py

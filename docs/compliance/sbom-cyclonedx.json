@@ -9301,6 +9301,34 @@
       ]
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/google/skills@6b178b3d204f26def0ba36df99090e288b3ed469",
+      "name": "google/skills",
+      "version": "6b178b3d204f",
+      "description": "OSS skills/home batch 34 google/skills preset proven whole in Actions POC (pinned-commit fetch, index 243, 245 SKILL.md frontmatter name == directory, indexed files present, 9 plugin manifests, single exit google_skills_status, google-skills-check entry); queue class-2 preset only, skill_frontmatter sole frontmatter authority, no bulk cloud/ads import, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/google/skills@6b178b3d204f26def0ba36df99090e288b3ed469",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/google/skills"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L2071",
       "description": "requirements line 2071: googleapis-common-protos==1.76.0",
       "externalReferences": [
@@ -11632,6 +11660,34 @@
       "purl": "pkg:pypi/holidays@0.111",
       "type": "library",
       "version": "0.111"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/homeassistant@2026.12.4",
+      "name": "homeassistant",
+      "version": "2026.12.4",
+      "description": "OSS skills/home batch 34 home-assistant preset proven whole offline in Actions POC (isolated Python 3.14.2 venv hash-pinned closure, core object, state machine, event bus, service registry, 1600 component manifests, oversize state fail-closed, single exit home_assistant_status, home-assistant-check entry); queue class-2 preset only, automation_value sole home automation admission authority, docs CC BY-NC-SA and cloud subscription not taken, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/homeassistant@2026.12.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/home-assistant/core"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L2283",
