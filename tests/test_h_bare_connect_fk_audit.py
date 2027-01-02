@@ -143,7 +143,7 @@ def test_bare_connect_census_exactly_registered():
     harness = (ROOT / "scripts/acceptance/backup_migration_e2e.py").read_text()
     assert '"sitecustomize.py"' in harness
     assert "_sqlite3.connect = connect" in harness
-    assert sum(expected.values()) == 13
+    assert sum(expected.values()) == 15
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
