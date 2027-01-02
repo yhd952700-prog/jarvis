@@ -6392,6 +6392,20 @@ non_python_components:
     shipped: false
     source: https://github.com/mermaid-js/mermaid
     evidence: mermaid-js/mermaid MIT read 2027-01-02 (npm tarball LICENSE verbatim The MIT License (MIT) Copyright (c) 2014 - 2026 Knut Sveidqvist, package.json license MIT, sha512 integrity pinned in scripts/loguru_mermaid_poc.py; hosted Mermaid Chart never taken); pinned preset single exit src/common/mermaid_status.py, status entry mermaid-check only, src zero mermaid import, not bundled. 2027-01-02 SBOM winner batch 36 division - proven whole in Actions POC (jsdom initialize strict, parse flowchart-v2 + sequence, detectType, render SVG with Start/End labels, invalid diagram parse rejects), locked workbench stays sole shipped UI authority and render_value stays sole design-component judgement, no frontend dependency, no second diagram authority, queue class 2, real diagram wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: miniskydive
+    version: 0.2.1
+    license: Apache-2.0
+    category: desktop-agent
+    shipped: false
+    source: https://github.com/MiG-NJU/MiniSkydive
+    evidence: MiG-NJU/MiniSkydive Apache-2.0 read 2027-01-02 (LICENSE verbatim Apache License Version 2.0 January 2004 at pinned commit d1420dc022ccee2074d8f845a791c861fd5753da, pyproject skydive-agent 0.2.1); pinned preset single exit src/common/miniskydive_status.py, status entry miniskydive-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 37 division - proven whole in Actions POC (306 files fetched whole at pin, 36 src modules AST-compiled, official action parser run parse-only wait/click/drag/streaming, no desktop action executed), shipped screen_value frame-change gating stays sole frame-send judgement authority and approval gate stays sole execution authority, unapproved fast-mode line execution never taken, queue class 2, real desktop wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: obsidian-skills
+    version: 1.2.4
+    license: MIT
+    category: skills
+    shipped: false
+    source: https://github.com/obsidianmd/obsidian-skills
+    evidence: obsidianmd/obsidian-skills MIT read 2027-01-02 (LICENSE verbatim MIT License Copyright (c) 2026 Steph Ango (@kepano) at pinned commit 43d0e1faa2c671b07264cfd5e2406d6f5745eba5, plugin obsidian 1.2.4 license MIT; proprietary Obsidian app and paid Sync/Publish headless paths never taken); pinned preset single exit src/common/obsidian_skills_status.py, status entry obsidian-skills-check only, src zero import, not bundled. 2027-01-02 SBOM winner batch 37 division - proven whole in Actions POC (30 files fetched whole at pin, 7 skills frontmatter name matching directory, plugin and marketplace manifests parsed, no vault touched), shipped note_value judged_vault_file_write stays sole vault write admission authority and Jarvis skill catalogue stays sole shipped skill authority, no bulk skill import, queue class 2, real vault wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

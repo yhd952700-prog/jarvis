@@ -2545,3 +2545,58 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 桌面代理/笔记技能面分工（2027-01-02，SBOM赢家批次37，不销账）
+- 许可证先行逐家核原文：miniskydive Apache-2.0
+  （MiG-NJU/MiniSkydive 钉版 commit
+  d1420dc022ccee2074，LICENSE 逐字 Apache License
+  Version 2.0 January 2004，pyproject skydive-agent
+  0.2.1）、obsidian-skills MIT
+  （obsidianmd/obsidian-skills 钉版 commit
+  43d0e1faa2c671b07264，LICENSE 逐字 MIT License
+  Copyright (c) 2026 Steph Ango (@kepano)，plugin
+  obsidian 1.2.4；专有 Obsidian app 与付费
+  Sync/Publish headless 绝不拿）。两家皆四类队列
+  2 类，种子查重复：批次1-36 各面已做、两家仅有
+  2026-12-29 审计判定（screen_value 发帧门 /
+  note_value vault 准入已落地）、无登记/入口，
+  parse/pathvalidate/pint 已登记声明跳过。
+- 分工裁定防第二权威：miniskydive 整套官方真跑
+  证明（钉版 fetch 306 文件、36 src 模块 AST
+  编译、官方 action parser 只解析不执行
+  wait/click/drag/流式行解析）后钉版预置单出口
+  miniskydive_status + 可点入口 miniskydive-check
+  状态-only，screen_value 留唯一发帧判定权威、
+  审批门留唯一执行权威，无审批快模式逐行执行
+  绝不拿，src 零 import；obsidian-skills 整套
+  官方真跑证明（钉版 fetch 30 文件、7 技能
+  frontmatter name 与目录一致、plugin/marketplace
+  manifests 解析、不碰 vault）后单出口
+  obsidian_skills_status + 入口
+  obsidian-skills-check，note_value 留唯一 vault
+  写入准入权威、技能目录留唯一随包技能权威，
+  不批量导入技能。真桌面/真 vault 接线
+  NOT_VERIFIED。
+- 删自研 0 行（如实）：审计判定面已是唯一权威，
+  无手写余面可删，本批只补两家整套真跑证明与
+  单出口/入口、SBOM 缺口（两家均未登记，excluded
+  组件补齐）。
+- 配套同批：NOTICE/oss-registry（miniskydive+
+  obsidian-skills 批次37 登记）/SBOM（两家
+  excluded 组件缺口补齐 regen+--check）/守卫
+  tests/test_miniskydive_obsidian_skills_batch37.py/
+  四类队列（miniskydive/obsidian-skills 留2类分工
+  登记）/tools-verify 步（双钉版 commit fetch）。
+  缓冲 upcoming 空，批次38 open-code-review+
+  pansalegrand 种子已补（scheduler SEED，核重复：
+  批次1-37 各面已做、两家皆 2 类无登记/入口，
+  parse/pathvalidate/pint 已登记声明，跳过）。
+- 真跑：tools-verify 终态待回填（本地不跑上游
+  桌面代理代码，POC 在 Actions 干净环境执行，
+  日志 MINISKYDIVE_POC / OBSIDIAN_SKILLS_POC /
+  BATCH37_POC_OK 为准）。守卫与 SBOM --check
+  本地直跑结果见提交说明。真桌面/真 vault 接线
+  NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面，
+  终态回填后）入口✓ 配套✓ CI 待终态。不销账，
+  送 QG。

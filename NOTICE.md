@@ -1134,6 +1134,33 @@ stays sole shipped UI authority, render_value stays
 sole design-component judgement, queue class 2, not
 repaid QG owed.
 
+miniskydive (MiG-NJU/MiniSkydive, Apache-2.0 verbatim
+LICENSE Apache License Version 2.0 January 2004 at
+pinned commit d1420dc022ccee2074): pinned
+desktop-agent preset 0.2.1, status entry
+miniskydive-check only; not bundled, src zero
+import. SBOM winner batch 37 division: proven whole
+in Actions POC (306 files at pin, 36 src modules
+AST-compiled, official action parser parse-only, no
+desktop action executed), screen_value stays sole
+frame-send judgement authority, approval gate stays
+sole execution authority, queue class 2, not repaid
+QG owed.
+
+obsidian-skills (obsidianmd/obsidian-skills, MIT
+verbatim LICENSE MIT License Copyright (c) 2026
+Steph Ango (@kepano) at pinned commit
+43d0e1faa2c671b07264; proprietary Obsidian app and
+paid Sync/Publish never taken): pinned skills
+preset 1.2.4, status entry obsidian-skills-check
+only; not bundled, src zero import. SBOM winner
+batch 37 division: proven whole in Actions POC (30
+files at pin, 7 skills frontmatter, plugin and
+marketplace manifests, no vault touched), note_value
+stays sole vault write admission authority, skill
+catalogue stays sole shipped skill authority, queue
+class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

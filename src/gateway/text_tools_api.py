@@ -346,6 +346,14 @@ _CATALOG = [
      "MIT，只查状态不运行不渲染，"
      "定版工作台仍是唯一界面权威、render_value 仍是唯一设计组件判定权威）", "mermaid",
      "MIT"),
+    ("miniskydive-check", "桌面代理预置状态（miniskydive 钉版预置、"
+     "Apache-2.0，只查状态不运行不执行桌面动作，"
+     "screen_value 仍是唯一发帧判定权威、审批门仍是唯一执行权威）", "miniskydive",
+     "Apache-2.0"),
+    ("obsidian-skills-check", "笔记技能预置状态（obsidian-skills 钉版预置、"
+     "MIT，只查状态不运行不碰 vault，"
+     "note_value 仍是唯一 vault 写入准入权威、技能目录仍是唯一随包技能权威）", "obsidian-skills",
+     "MIT"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -1025,6 +1033,8 @@ _EXAMPLES: Dict[str, Any] = {
     "leaflet-check": ("输入 status 查 leaflet 地图预置状态", "status", {}),
     "loguru-check": ("输入 status 查 loguru 日志预置状态", "status", {}),
     "mermaid-check": ("输入 status 查 mermaid 图示预置状态", "status", {}),
+    "miniskydive-check": ("输入 status 查 miniskydive 桌面代理预置状态", "status", {}),
+    "obsidian-skills-check": ("输入 status 查 obsidian-skills 笔记技能预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3810,6 +3820,29 @@ def _run_mermaid_check(text: str,
     return mermaid_status()
 
 
+def _run_miniskydive_check(text: str,
+                           options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.miniskydive_status import miniskydive_status
+
+    if options:
+        raise _bad("miniskydive-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("miniskydive-check text must be: status")
+    return miniskydive_status()
+
+
+def _run_obsidian_skills_check(text: str,
+                               options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.obsidian_skills_status import (
+        obsidian_skills_status)
+
+    if options:
+        raise _bad("obsidian-skills-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("obsidian-skills-check text must be: status")
+    return obsidian_skills_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5929,6 +5962,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "leaflet-check": _run_leaflet_check,
     "loguru-check": _run_loguru_check,
     "mermaid-check": _run_mermaid_check,
+    "miniskydive-check": _run_miniskydive_check,
+    "obsidian-skills-check": _run_obsidian_skills_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

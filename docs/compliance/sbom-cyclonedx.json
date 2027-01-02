@@ -16561,6 +16561,34 @@
       "version": "7.2.20"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/MiG-NJU/MiniSkydive@d1420dc022ccee2074",
+      "name": "miniskydive",
+      "version": "0.2.1",
+      "description": "OSS agent/skill batch 37 miniskydive preset proven whole in Actions POC (pinned commit fetch, 306 files, 36 src modules AST-compiled, official action parser parse-only, single exit miniskydive_status, miniskydive-check entry); queue class-2 preset only, screen_value sole frame-send judgement, approval gate sole execution authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/MiG-NJU/MiniSkydive@d1420dc022ccee2074",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/MiG-NJU/MiniSkydive"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L3398",
       "description": "requirements line 3398: mistune==3.4.0",
       "externalReferences": [
@@ -18816,6 +18844,34 @@
       "purl": "pkg:pypi/oauthlib@4.0.1",
       "type": "library",
       "version": "4.0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/obsidianmd/obsidian-skills@43d0e1faa2c671b07264",
+      "name": "obsidian-skills",
+      "version": "1.2.4",
+      "description": "OSS agent/skill batch 37 obsidian-skills preset proven whole in Actions POC (pinned commit fetch, 30 files, 7 skills frontmatter, plugin/marketplace manifests, single exit obsidian_skills_status, obsidian-skills-check entry); queue class-2 preset only, note_value sole vault write admission, skill catalogue sole shipped skill authority, proprietary app and paid Sync/Publish not taken, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/obsidianmd/obsidian-skills@43d0e1faa2c671b07264",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/obsidianmd/obsidian-skills"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L3934",

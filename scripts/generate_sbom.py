@@ -1100,6 +1100,29 @@ OSS_FACE_COMPONENTS = (
      "Chart not taken, not bundled",
      "https://github.com/mermaid-js/mermaid",
      "diagram", "excluded"),
+    ("miniskydive", "0.2.1", "Apache-2.0",
+     "pkg:github/MiG-NJU/MiniSkydive@d1420dc022ccee2074",
+     "OSS agent/skill batch 37 miniskydive preset proven "
+     "whole in Actions POC (pinned commit fetch, 306 files, "
+     "36 src modules AST-compiled, official action parser "
+     "parse-only, single exit miniskydive_status, "
+     "miniskydive-check entry); queue class-2 preset only, "
+     "screen_value sole frame-send judgement, approval gate "
+     "sole execution authority, not bundled",
+     "https://github.com/MiG-NJU/MiniSkydive",
+     "desktop-agent", "excluded"),
+    ("obsidian-skills", "1.2.4", "MIT",
+     "pkg:github/obsidianmd/obsidian-skills@43d0e1faa2c671b07264",
+     "OSS agent/skill batch 37 obsidian-skills preset proven "
+     "whole in Actions POC (pinned commit fetch, 30 files, "
+     "7 skills frontmatter, plugin/marketplace manifests, "
+     "single exit obsidian_skills_status, "
+     "obsidian-skills-check entry); queue class-2 preset "
+     "only, note_value sole vault write admission, skill "
+     "catalogue sole shipped skill authority, proprietary "
+     "app and paid Sync/Publish not taken, not bundled",
+     "https://github.com/obsidianmd/obsidian-skills",
+     "skills", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

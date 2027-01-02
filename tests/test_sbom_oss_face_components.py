@@ -85,6 +85,8 @@ EXPECTED = {
     "leaflet": ("1.9.4", "excluded"),
     "loguru": ("0.8.0", "excluded"),
     "mermaid": ("13.0.0", "excluded"),
+    "miniskydive": ("0.2.1", "excluded"),
+    "obsidian-skills": ("1.2.4", "excluded"),
 }
 
 

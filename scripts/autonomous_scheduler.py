@@ -857,6 +857,19 @@ SEED = [
      "miniskydive + obsidian-skills whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch37 claimed, buffer
+    # upcoming empty: next 714 class-2 faces
+    # open-code-review + pansalegrand (both class-2, no
+    # registry/status entry yet, division vs shipped
+    # authorities to prove; duplicate-checked: batches
+    # 1-37 faces done, miniskydive/obsidian-skills
+    # class-2 batch37 -- neither reseeded; parse/
+    # pathvalidate/pint already registered declared,
+    # skipped).
+    ("sbom", "179/714 OSS ledger winner batch 38: review/agent faces", 2, "heavy",
+     "open-code-review + pansalegrand whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

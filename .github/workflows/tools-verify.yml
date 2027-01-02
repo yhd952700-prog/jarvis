@@ -138,6 +138,10 @@ on:
       - "src/common/loguru_status.py"
       - "src/common/mermaid_status.py"
       - "tests/test_loguru_mermaid_batch36.py"
+      - "scripts/miniskydive_obsidian_skills_poc.py"
+      - "src/common/miniskydive_status.py"
+      - "src/common/obsidian_skills_status.py"
+      - "tests/test_miniskydive_obsidian_skills_batch37.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -452,3 +456,6 @@ jobs:
 
       - name: loguru + mermaid whole-official POC (batch 36)
         run: python scripts/loguru_mermaid_poc.py
+
+      - name: miniskydive + obsidian-skills whole-official POC (batch 37)
+        run: python scripts/miniskydive_obsidian_skills_poc.py
