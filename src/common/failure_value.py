@@ -148,6 +148,32 @@ def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
 _MAX_PARAMS_STRING_CHARS = 2_000_000
 _MAX_PARAMS_KEY_CHARS = 512
 
+# Mount-path hardening (database-7cc438cf229b): params judgement
+# walked a 201-row skeleton twice per history read, re-importing
+# helpers per key and re-judging identical keys/role strings.
+# Exact-semantics only: ASCII unsafe set is provably the Cc
+# controls + DEL (no ASCII invisible fillers / Cf / Co /
+# noncharacters; pinned by guard test), helpers resolve once,
+# and per-call caches memoise identical key/string verdicts
+# within one failure_params_or_none walk (never across calls).
+import re as _re
+
+_BODY_UNSAFE_ASCII = _re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+_KEY_UNSAFE_ASCII = _re.compile(r"[\x00-\x1f\x7f]")
+_BARE_EMAIL = _re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_PARAMS_HELPERS = None
+
+
+def _params_helpers():
+    global _PARAMS_HELPERS
+    if _PARAMS_HELPERS is None:
+        from src.common.audit_value import _unsafe
+        from src.common.log_value import _secret_key
+        from src.common.protocol_value import _decoded_fold_key
+        _PARAMS_HELPERS = (_unsafe, _secret_key, _decoded_fold_key)
+    return _PARAMS_HELPERS
+
 
 def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
     """Content strings cross verbatim; only garbage drops.
@@ -163,20 +189,21 @@ def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
     """
     if len(value) > _MAX_PARAMS_STRING_CHARS:
         return False
-    from src.common.audit_value import _unsafe
     from src.common.grant_value import _split_secret
     from src.common.redaction import contains_secret
-    if any(_unsafe(c, body=True) and c not in "\x0b\x0c"
-           for c in value):
-        return False
+    if value.isascii():
+        if _BODY_UNSAFE_ASCII.search(value):
+            return False
+    else:
+        _unsafe = _params_helpers()[0]
+        if any(_unsafe(c, body=True) and c not in "\x0b\x0c"
+               for c in value):
+            return False
     # Bare email value (model-check-l): author=
     # alice@example.com dropped as split-secret,
     # contradicting the identity keep list; a bare email
     # is PII, not a credential. Labelled email still drops.
-    import re
-    if re.fullmatch(
-            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-            value.strip()):
+    if _BARE_EMAIL.fullmatch(value.strip()):
         return True
     # ci49: params carry documents (SKILL.md frontmatter
     # ``name: learned-<hash>``); labelled-name judgement
@@ -190,7 +217,8 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                   max_items: int, seen: set,
                   poison: list | None = None,
                   scan_secrets: bool = True,
-                  budget: list | None = None) -> Any:
+                  budget: list | None = None,
+                  cache: dict | None = None) -> Any:
     """Bounded JSON-safe copy preserving content verbatim.
 
     Secret-named keys drop (log_value segment judgement, on the
@@ -202,7 +230,9 @@ def _clean_params(value: Any, depth: int, max_depth: int,
     """
     import math
 
-    from src.common.log_value import _secret_key
+    _unsafe, _secret_key, _decoded_fold_key = _params_helpers()
+    if cache is None:
+        cache = {"key": {}, "str": {}}
 
     if budget is not None:
         budget[0] -= 1
@@ -233,7 +263,16 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 if poison is not None:
                     poison.append(True)
                 return _DROP
-        if _params_string_ok(text, scan_secrets=scan_secrets):
+        if len(text) <= 512:
+            _ck = (text, scan_secrets)
+            _ok = cache["str"].get(_ck)
+            if _ok is None:
+                _ok = _params_string_ok(
+                    text, scan_secrets=scan_secrets)
+                cache["str"][_ck] = _ok
+        else:
+            _ok = _params_string_ok(text, scan_secrets=scan_secrets)
+        if _ok:
             return text
         if poison is not None:
             poison.append(True)
@@ -261,7 +300,7 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 cleaned = _clean_params(
                     base.__getitem__(value, index), depth + 1,
                     max_depth, max_items, seen, poison,
-                    scan_secrets, budget)
+                    scan_secrets, budget, cache)
                 if cleaned is not _DROP:
                     out.append(cleaned)
             return out
@@ -285,32 +324,44 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                         poison.append(True)
                     continue
                 raw_name = str.__getitem__(key, slice(None))
-                name = _fold_fullwidth_alnum(raw_name)
-                if not name or len(name) > _MAX_PARAMS_KEY_CHARS:
+                # _secret_key verdict depends on the value only
+                # via bool-ness / str-ness (log_value contract);
+                # cache the whole key verdict per that class.
+                _kind = 0 if isinstance(item, bool) else \
+                    1 if isinstance(item, str) else 2
+                _ck = (raw_name, scan_secrets, _kind)
+                _verdict = cache["key"].get(_ck, False)
+                if _verdict is False:
+                    name = _fold_fullwidth_alnum(raw_name)
+                    if not name or len(name) > _MAX_PARAMS_KEY_CHARS:
+                        _verdict = None
+                    elif (name.isascii()
+                            and _KEY_UNSAFE_ASCII.search(name)) or \
+                            (not name.isascii() and any(
+                                _unsafe(c) for c in name)) or \
+                            not _params_string_ok(
+                                name, scan_secrets=scan_secrets):
+                        _verdict = None
+                    else:
+                        # failure-check-d: encoded secret-named
+                        # keys (api&lowbar;key / api%5fkey) rode
+                        # their values; identity decoding
+                        # delegates to protocol_value.
+                        identity = _decoded_fold_key(name)
+                        if _secret_key(name, item) or _secret_key(
+                                identity, item):
+                            _verdict = None
+                        else:
+                            _verdict = (name, identity)
+                    cache["key"][_ck] = _verdict
+                if _verdict is None:
                     if poison is not None:
                         poison.append(True)
                     continue
-                from src.common.audit_value import _unsafe
-                if any(_unsafe(c) for c in name) \
-                        or not _params_string_ok(
-                            name, scan_secrets=scan_secrets):
-                    if poison is not None:
-                        poison.append(True)
-                    continue
-                # failure-check-d: encoded secret-named keys
-                # (api&lowbar;key / api%5fkey) rode their values;
-                # identity decoding delegates to protocol_value.
+                name, identity = _verdict
                 # Encoded/shadow duplicate keys beside the bare
                 # name are a second identity: later drops (strict
                 # fails closed); case-only content keys both ride.
-                from src.common.protocol_value import (
-                    _decoded_fold_key)
-                identity = _decoded_fold_key(name)
-                if _secret_key(name, item) or _secret_key(
-                        identity, item):
-                    if poison is not None:
-                        poison.append(True)
-                    continue
                 prior = identities.get(identity)
                 if prior is not None and prior.casefold() \
                         != raw_name.casefold():
@@ -320,7 +371,7 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 identities.setdefault(identity, raw_name)
                 cleaned = _clean_params(
                     item, depth + 1, max_depth, max_items, seen,
-                    poison, scan_secrets, budget)
+                    poison, scan_secrets, budget, cache)
                 if cleaned is not _DROP:
                     out[name] = cleaned
             return out

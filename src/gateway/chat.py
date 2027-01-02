@@ -514,12 +514,14 @@ def _history_principal_candidates(
     return candidates
 
 
-def _resolve_history_principal(principal: Optional[str], session_id: str) -> str:
+def _resolve_history_principal(principal: Optional[str], session_id: str,
+                               store=None) -> str:
     """择优：已有旧数据时继续沿用它，避免升级后"接着聊"丢上下文。"""
     candidates = _history_principal_candidates(principal, session_id)
     if not candidates:
         raise ValueError("invalid session id")
-    store = get_conversation_store()
+    if store is None:
+        store = get_conversation_store()
     for candidate in candidates:
         if store.has_rows(candidate):
             return candidate
@@ -529,6 +531,8 @@ def _resolve_history_principal(principal: Optional[str], session_id: str) -> str
 def _register_chat_session(
     session_id: Optional[str], principal: Optional[str],
     space_id: Optional[str] = None,
+    history_principal: Optional[str] = None,
+    store=None,
 ) -> None:
     """登记 ChatSession 实体（UI/UX 2.0 补充决议，best-effort）。
 
@@ -540,12 +544,18 @@ def _register_chat_session(
     测试桩 store 没有该方法时静默跳过。
     """
     try:
-        store = get_conversation_store()
+        if store is None:
+            store = get_conversation_store()
         register = getattr(store, "register_chat_session", None)
         if callable(register):
-            history_principal = _resolve_history_principal(
-                principal, session_id or "default"
-            )
+            # Caller may pass its already-resolved principal
+            # (read_history, database-7cc438cf229b): resolving
+            # again is a has_rows store round-trip per read and
+            # cannot pick a different key within one request.
+            if history_principal is None:
+                history_principal = _resolve_history_principal(
+                    principal, session_id or "default"
+                )
             # Hermes lifecycle: create/register binds the request Space
             # (write-once) and touches activity; cross-Space fails closed.
             # Memo is per-store: a fresh store (restart/test) must
@@ -858,13 +868,20 @@ def delete_session(session_id: str, principal: Optional[str] = None) -> bool:
     return cleared
 
 
-def session_title(session_id: str, principal: Optional[str] = None) -> str:
+def session_title(session_id: str, principal: Optional[str] = None,
+                  history_principal: Optional[str] = None,
+                  store=None) -> str:
     """一个会话的展示标题：人工改过的名优先，否则取首条消息前 16 字。
 
     没改过名、也没有消息时返回空串（前端如实显示会话 ID，不编标题）。
+    ``history_principal`` lets a caller that already resolved the
+    key (read_history) skip a duplicate has_rows round-trip.
     """
-    store = get_conversation_store()
-    history_principal = _resolve_history_principal(principal, session_id)
+    if store is None:
+        store = get_conversation_store()
+    if history_principal is None:
+        history_principal = _resolve_history_principal(
+            principal, session_id, store=store)
     manual = store.get_session_title(history_principal)
     if manual:
         return manual
@@ -3148,23 +3165,32 @@ def read_history(
     ``profile_principal`` 单独给出该会话读写的画像主体：有主体时恒为
     ``user-{principal}``（跨会话共享）。
     """
-    history_principal = _resolve_history_principal(principal, session_id)
+    # One store fetch per read (database-7cc438cf229b): each
+    # get_conversation_store() is an observed/logged call, and
+    # the mount path fetched it four times per history read.
+    store = get_conversation_store()
+    history_principal = _resolve_history_principal(
+        principal, session_id, store=store)
     profile_principal = f"user-{principal}" if principal else history_principal
     # 历史路径登记 ChatSession 实体（老会话首次读历史即补实体；
     # 已归档会话登记不取消归档，见 store 口径）。
-    _register_chat_session(session_id, principal)
+    _register_chat_session(
+        session_id, principal, history_principal=history_principal,
+        store=store)
     if page_size is not None or before is not None or around_seq is not None:
         # Rakazo message-pages core (upstream ThreadMessagePage);
         # legacy history/total/has_more derive from the same page.
         bot_id = (session_id[len("workbench-"):]
                   if session_id.startswith("workbench-") else None)
-        page = get_conversation_store().load_message_page(
+        page = store.load_message_page(
             history_principal, session_id,
             page_size=page_size or 50, before=before,
             around_seq=around_seq, bot_id=bot_id)
         return {
             "session_id": session_id,
-            "title": session_title(session_id, principal),
+            "title": session_title(
+                session_id, principal,
+                history_principal=history_principal, store=store),
             "threadId": page["threadId"],
             "messages": page["messages"],
             "olderCursor": page["olderCursor"],
@@ -3179,12 +3205,14 @@ def read_history(
             "user_id": principal,
             "profile_principal": profile_principal,
         }
-    page = get_conversation_store().load_page(
+    page = store.load_page(
         history_principal, limit=limit, offset=offset
     )
     return {
         "session_id": session_id,
-        "title": session_title(session_id, principal),
+        "title": session_title(
+            session_id, principal,
+            history_principal=history_principal, store=store),
         "history": page["history"],
         "count": len(page["history"]),
         "total": page["total"],

@@ -247,8 +247,23 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
 # -- stored-row read cleaning (never crash, never promote) --
 
 
+# Mount-path hardening (database-7cc438cf229b): stored-row
+# cleaning re-judged identical role/status strings and every
+# content character per row (200 rows x 20 concurrent history
+# reads). All three verdicts are pure functions of their exact
+# input; memoise bounded, semantics unchanged.
+from functools import lru_cache as _lru_cache
+
+
+@_lru_cache(maxsize=512)
+def _stored_role_cached(value: str) -> str:
+    return chat_label_or_none(value, 64) or ""
+
+
 def stored_role(value: Any) -> str:
     """Export face: bounded honest label; garbage/secret reads empty."""
+    if type(value) is str and len(value) <= 512:
+        return _stored_role_cached(value)
     return chat_label_or_none(value, 64) or ""
 
 
@@ -264,15 +279,26 @@ def stored_content(value: Any) -> str:
         return ""
     text = value[:CHAT_CONTENT_MAX_CHARS].replace(
         "\r\n", "\n").replace("\r", "\n")
-    return "".join(
-        char for char in text
-        if char in "\n\t" or not (
+    return "".join(char for char in text if _stored_char_kept(char))
+
+
+_STORED_CHAR_KEPT: Dict[str, bool] = {}
+
+
+def _stored_char_kept(char: str) -> bool:
+    kept = _STORED_CHAR_KEPT.get(char)
+    if kept is None:
+        kept = char in "\n\t" or not (
             ord(char) < 32 or ord(char) == 127
             or 0xD800 <= ord(char) <= 0xDFFF
             or _noncharacter(char) or ord(char) == 0x034F
             or unicodedata.category(char) in ("Co", "Zl", "Zp")
             or (unicodedata.category(char) == "Cf"
-                and char not in JOINER_CHARS)))
+                and char not in JOINER_CHARS))
+        if len(_STORED_CHAR_KEPT) >= 8192:
+            _STORED_CHAR_KEPT.clear()
+        _STORED_CHAR_KEPT[char] = kept
+    return kept
 
 
 def stored_summary(value: Any, max_chars: int) -> str:
@@ -313,7 +339,15 @@ def stored_turn(value: Any) -> int:
     return turn if turn is not None else 0
 
 
+@_lru_cache(maxsize=512)
+def _stored_status_cached(value: str) -> str:
+    status = chat_status_or_none(value)
+    return status if status is not None else "completed"
+
+
 def stored_status(value: Any) -> str:
+    if type(value) is str and len(value) <= 512:
+        return _stored_status_cached(value)
     status = chat_status_or_none(value)
     return status if status is not None else "completed"
 
@@ -468,6 +502,10 @@ def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
     NaN/Infinity refuse the whole stored value.
     """
     if type(raw) is not str or not raw or len(raw) > 65536:
+        return []
+    if raw == "[]":
+        # The overwhelmingly common stored shape; identical to
+        # the strict-JSON path below (parses to an empty list).
         return []
     try:
         parsed = json.loads(

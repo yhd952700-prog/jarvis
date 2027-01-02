@@ -51,6 +51,35 @@ END_REASON_MAX = 120
 
 _OFF_ALPHABET = "0falseno"
 
+# Deterministic-verdict memo (database-7cc438cf229b): the enabled
+# flag and the bounded label clean are pure functions of their
+# exact input, yet every history read re-ran both TS judgements
+# over IPC (3 supervisor calls per read; 20-session mount).
+# Memoise by (client identity, phase, exact input); resolving
+# the client first keeps core-unavailable fail-closed (a dead /
+# swapped client never serves a cached verdict), failures are
+# never cached, and the client ref is held so its id cannot be
+# reused by a different client. Bounded; clear-on-full.
+_VERDICT_CACHE: dict = {}
+_VERDICT_CACHE_MAX = 256
+
+
+def _verdict_client():
+    from src.dual_engine.session_lifecycle_judgement import (
+        default_client)
+    return default_client()
+
+
+def _verdict_cache_get(client, phase: str, key):
+    entry = _VERDICT_CACHE.get((id(client), phase, key))
+    return entry[1] if entry is not None else None
+
+
+def _verdict_cache_put(client, phase: str, key, value) -> None:
+    if len(_VERDICT_CACHE) >= _VERDICT_CACHE_MAX:
+        _VERDICT_CACHE.clear()
+    _VERDICT_CACHE[(id(client), phase, key)] = (client, value)
+
 
 def _judge(phase: str, params: dict[str, Any],
            errors: dict[str, BaseException],
@@ -83,13 +112,22 @@ def session_lifecycle_enabled() -> bool:
         _OFF_ALPHABET.index(ch) + 1 if ch in _OFF_ALPHABET else 0
         for ch in normalized
     ]
+    client = None
+    if not errors:
+        client = _verdict_client()
+        cached = _verdict_cache_get(client, "enabled", normalized)
+        if cached is not None:
+            return cached
     verdict = _judge(
         "enabled",
         {"symbols": symbols,
          **({"error_source": "env_probe"} if errors else {})},
         errors,
     )
-    return bool(verdict["enabled"])
+    enabled = bool(verdict["enabled"])
+    if client is not None:
+        _verdict_cache_put(client, "enabled", normalized, enabled)
+    return enabled
 
 
 def _validate_source(source: str, candidates: tuple,
@@ -222,13 +260,28 @@ def _clean(value: Any, cap: Any, phase: str) -> str:
     )
 
 
+def _clean_memoised(value, cap: int, phase: str) -> str:
+    # Exact-input memo (see _VERDICT_CACHE): only plain bounded
+    # strings memoise; evil/non-str shapes keep the probe path.
+    if type(value) is not str or len(value) > 512:
+        return _clean(value, cap, phase)
+    client = _verdict_client()
+    cached = _verdict_cache_get(client, phase, value)
+    if cached is not None:
+        return cached
+    cleaned = _clean(value, cap, phase)
+    _verdict_cache_put(client, phase, value, cleaned)
+    return cleaned
+
+
 def clean_activity_label(description) -> str:
     """Bounded single-line activity label; never stores transcript text."""
-    return _clean(description, ACTIVITY_LABEL_MAX, "clean_label")
+    return _clean_memoised(
+        description, ACTIVITY_LABEL_MAX, "clean_label")
 
 
 def clean_end_reason(end_reason) -> str:
-    return _clean(end_reason, END_REASON_MAX, "clean_reason")
+    return _clean_memoised(end_reason, END_REASON_MAX, "clean_reason")
 
 
 def safe_session_filename_component(session_id: str) -> str:
