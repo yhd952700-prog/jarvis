@@ -79,4 +79,6 @@ regexes = [
   '''^da6858f313f74e9a8a95142b40f33324$''',
   '''^kX9mQ2vR7zL4pW8nB5cF3hJ6sD1gT0yU$''',
   '''^sk\-SECRET123456789$''',
+  # ci53340047919 fake fixtures exact-value anchored.
+  '''^REDACTED$''',
 ]
