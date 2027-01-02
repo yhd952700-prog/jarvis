@@ -1,6 +1,23 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
 Terminal audit refresh 2027-01-02 PST (database-8f41da3e0bf1
+chat step QG rework, awaiting QG): chunked background list
+prejudge continuation at `ff957419e` (four files named-add:
+conversation_store/chat/main/cold-warmup guard; single-flight
+daemon pre-judges remaining raw keys in 25-key chunks after
+the bounded probe, capped 8000, full list semantics
+unchanged). Session-scale run `53311418224` success
+@`ff957419e`: double-low verified -- chat_step 352.0ms and
+list_warmup 492.9ms (was 2160.3ms run `53309114087`, cost
+no longer moved to first list), list_continuation=bg,
+slow_count=0, check_fail_count=0, list p95 73.0ms, mount
+concurrency p95 971.0ms. Local guard pytest OOM-killed
+under host load, not counted; Actions terminal is the
+evidence. Cross-version stays PINNED NOT_VERIFIED 0/4;
+whole-CI terminal still OWED-BY-CI-WATCH. Seven-debt
+repayment is not claimed.
+
+Terminal audit refresh 2027-01-02 PST (database-8f41da3e0bf1
 chat step third pass, awaiting QG) at recovery-branch HEAD
 `4b16e75ad` (= github `recovery/ci-root-cause-20261231` tip,
 verified by ls-remote). Bounded list warmup probe
