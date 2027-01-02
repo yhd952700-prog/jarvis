@@ -163,6 +163,57 @@ def chat_content_or_none(value: Any) -> Optional[str]:
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
+# Titles participant judgement cold margin
+# (database-8666671a3a89): titles bulk / has_rows judge every
+# page key through chat_principal; local decomposition titles
+# 155.4ms/50 keys, ~97% of it judged_participant_id's
+# labelled/secret scan chain (~3.1ms per unique key, memo
+# never hits a cold page). Bounded gate: an exact canonical
+# session-digit key (``...-session-<1-8 digits>``, the
+# titles-bulk key shape) whose preceding segments carry no
+# labelled stem (leet-folded), no squashed labelled label, no
+# xox secret prefix and no PII/plaintext prefix (the cheap
+# authorities below) cannot be refused by the participant
+# judgement -- no colon/slash/dot/pipe/space/variant
+# separator, no reserved spelling (canonical gate plus the
+# checks above in _chat_principal_or_none_uncached), and
+# session-<digits> is an identity, not a labelled value.
+# Every other spelling keeps the full participant judgement;
+# equivalence sampled over gate-shaped ids (labelled/PII/
+# secret/reserved segment vocabularies) with zero mismatch.
+def _titles_session_gate(label: str) -> bool:
+    from .session_value import _LABELLED_STEMS, _canonical_list_id
+    if not _canonical_list_id(label):
+        return False
+    parts = label.split("-")
+    if len(parts) < 2 or parts[-2] != "session" \
+            or not parts[-1].isdigit():
+        return False
+    if label.replace("-", "").startswith((
+            "magiclink", "invitecode", "resetcode", "taxid",
+            "sshkey", "accesskeyid")):
+        return False
+    preceding = parts[:-2]
+    if any(part.startswith("xox") for part in preceding):
+        return False
+    joined = "-".join(preceding)
+    for one in ("l", "i"):
+        folded = joined.translate(str.maketrans(
+            {"0": "o", "1": one, "3": "e", "4": "a",
+             "5": "s", "7": "t"}))
+        if any(stem in folded for stem in _LABELLED_STEMS):
+            return False
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key
+    for cut in range(1, len(parts)):
+        prefix = "_".join(parts[:cut])
+        if prefix == "session":
+            continue
+        if _is_pii_key(prefix) or _is_plaintext_field(prefix):
+            return False
+    return True
+
+
 def _chat_principal_or_none_uncached(value: Any) -> Optional[str]:
     # Chat check e: NBSP/multi-space/NFD spellings split one
     # principal into two histories (write trimmed, reads used
@@ -196,7 +247,12 @@ def _chat_principal_or_none_uncached(value: Any) -> Optional[str]:
     # Chat check g: dot/speaker namespace identities
     # (``tenant.alice`` / ``speaker:alice``) posed beside the
     # bare principal while the participant authority already
-    # refused them; delegate to that sole authority.
+    # refused them; delegate to that sole authority. Exact
+    # canonical session-digit titles keys take the bounded
+    # gate above (database-8666671a3a89) with the identical
+    # verdict; every other spelling judges in full.
+    if _titles_session_gate(label):
+        return label
     from .human_value import judged_participant_id
     if judged_participant_id(label) is None:
         return None

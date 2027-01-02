@@ -626,6 +626,31 @@ SEED = [
      "whole-CI owed honest, seven-debt not claimed",
      "Audit doc + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database done65 queue empty
+    # (audit refresh b0055835c QG pass, runs 53321810507 /
+    # 53322501751 tantivy_build_ms 50895.9 -> 45937.4,
+    # absolute margin vs 30344.1 NOT proven): titles
+    # participant judgement is the next disclosed residual
+    # (titles 155.4ms/50 local decomposition,
+    # database-0fdfe311e9cc).
+    ("database", "Session titles participant judgement cold margin",
+     1, "heavy",
+     "Titles participant judgement residual disclosed after "
+     "tantivy third pass (titles 155.4ms/50 local); root-cause "
+     "decomposition and bounded fix, semantics and 2000ms "
+     "gate unchanged, no cost moving, no rerun-as-fix, "
+     "absolute tantivy margin vs 30344.1 not claimed",
+     "Actions session-scale success + list/titles warmup "
+     "evidence, guard same batch, QG pass",
+     "replenish"),
+    ("database",
+     "Database terminal audit refresh after titles participant pass",
+     2, "light",
+     "Refresh NOT_VERIFIED terminal audit after titles "
+     "participant judgement pass; cross-version 0/4 pinned + "
+     "whole-CI owed honest, seven-debt not claimed",
+     "Audit doc + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

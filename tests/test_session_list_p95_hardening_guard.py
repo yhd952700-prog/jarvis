@@ -106,3 +106,86 @@ def test_list_resolve_once_pinned():
             encoding="utf-8")
     assert "_chat_session_id_cached" in session_value
     assert "_chat_principal_cached" in chat_value
+
+
+def test_titles_participant_gate_equivalence():
+    """Titles participant judgement (database-8666671a3a89):
+    titles bulk 155.4ms/50 local, ~97% judged_participant_id
+    labelled/secret scan per unique page key. Exact canonical
+    session-digit titles keys take the bounded gate with the
+    identical verdict; labelled/PII/secret/reserved spellings
+    keep the full participant judgement and its refusal."""
+    from src.common.chat_value import (
+        _titles_session_gate, chat_principal_or_none)
+    from src.common.human_value import judged_participant_id
+
+    for ok in (
+            "session-0000", "owner-session-0000",
+            "owner-session-0999", "jarvis-owner-session-0000",
+            "jarvis-owner-session-9999", "alice-session-1234",
+            "team-sales-session-2027", "a-session-1",
+            "ab-cd-session-12345678"):
+        assert _titles_session_gate(ok), ok
+        assert judged_participant_id(ok) == ok, ok
+        assert chat_principal_or_none(ok) == ok, ok
+    for i in range(0, 1000, 37):
+        key = f"jarvis-owner-session-{i:04d}"
+        assert _titles_session_gate(key), key
+        assert chat_principal_or_none(key) == key, key
+    # Equivalence over adversarial preceding segments: any
+    # gate-shaped id the gate accepts, the participant
+    # authority accepts identically (zero mismatch sampled
+    # over labelled/PII/secret/reserved vocabularies).
+    for segment in (
+            "name", "plate", "value", "username", "device",
+            "gps", "policy", "dna", "tel", "latitude",
+            "height", "weight", "school", "tracking", "blood",
+            "marital", "taxid", "sshkey", "magiclink",
+            "invitecode", "resetcode", "accesskeyid", "xoxb",
+            "xoxp", "secre7", "monkey", "rapid", "keyboard",
+            "pinner", "asecret", "xsecret", "token", "secret",
+            "password", "bank", "account", "credit", "magic",
+            "invite", "access", "key", "pin", "otp", "ssn",
+            "phone", "email", "health", "salary", "birth",
+            "social", "tax", "ssh", "api", "auth", "bearer",
+            "cookie", "wallet", "github", "hash", "uuid",
+            "global", "legacy", "admin", "role", "principal",
+            "human", "tenant", "speaker", "participant",
+            "jarvis", "owner", "alice", "team", "chat", "bot1",
+            "abcd1234", "abcdefgh", "oauth2", "publickey"):
+        for candidate in (
+                f"{segment}-session-1234",
+                f"jarvis-{segment}-session-1234",
+                f"{segment}-session-12345678"):
+            if _titles_session_gate(candidate):
+                assert judged_participant_id(candidate) == \
+                    candidate, candidate
+                assert chat_principal_or_none(candidate) == \
+                    candidate, candidate
+    # Refused spellings never take the gate and keep the
+    # full judgement refusal (no second identity minted).
+    for refused in (
+            "name-session-1234", "plate-session-1234",
+            "username-session-1234", "taxid-session-1234",
+            "sshkey-session-1234", "xoxb-session-1234",
+            "session-name-1234", "session-value-1234",
+            "session-abcdefgh1234", "tenant.alice",
+            "speaker:alice", "role:admin", "global-legacy",
+            "password-1234", "agent:owner-session-0000"):
+        assert not _titles_session_gate(refused), refused
+        assert chat_principal_or_none(refused) is None, refused
+    # Non-gate spellings still judge in full and keep.
+    assert chat_principal_or_none(
+        "human:owner-session-0000") == "owner-session-0000"
+    assert chat_principal_or_none("monkey-session-1234") == \
+        "monkey-session-1234"
+    assert chat_principal_or_none("alice-chat") == "alice-chat"
+    chat_value = (
+        ROOT / "src" / "common" / "chat_value.py").read_text(
+            encoding="utf-8")
+    assert "database-8666671a3a89" in chat_value
+    assert "_titles_session_gate(label)" in chat_value
+    script = (ROOT / "scripts" / "acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    assert "SLOW_THRESHOLD_MS = 2000.0" in script
