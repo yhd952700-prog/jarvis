@@ -417,6 +417,18 @@ SEED = [
      "scale faces; cross-version pinned + whole-CI owed honest",
      "Audit doc + guard, QG pass",
      "replenish"),
+    # Replenished 2027-01-02 database search scan claimed
+    # (database-bf299929edce), buffer upcoming empty: deep-offset
+    # scan + multi-owner merged search are the unmeasured faces
+    # of the same degrade path.
+    ("database", "Session search deep-offset and merged-owner margin",
+     1, "heavy",
+     "Measure/harden scan deep-offset page and multi-owner "
+     "merged search per-request work at 500k rows; no gate "
+     "lowering, no rerun-as-fix",
+     "Actions success + p95 evidence with margin, guard "
+     "same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

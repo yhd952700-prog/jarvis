@@ -38,6 +38,7 @@ TRIGGER_PATHS = (
     "src/dual_engine/contract.py",
     "src/dual_engine/message_pages.py",
     "tests/test_session_search_bounded_fetch.py",
+    "tests/test_session_search_scan_p95_hardening_guard.py",
     "pyproject.toml",
     "uv.lock",
 )

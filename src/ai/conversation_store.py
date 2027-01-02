@@ -227,6 +227,26 @@ def _fts_query_terms(text: str) -> Optional[str]:
     return " AND ".join(terms) if terms else None
 
 
+def _scan_match(text: str) -> Tuple[str, str]:
+    """逐行扫描谓词 + 参数，与旧 ``instr(lower(content), lower(?))``
+    逐行等价（database-bf299929edce 单字降级 p95 余量）。
+
+    SQLite ``lower()`` 只折 ASCII A-Z。查询不含 ASCII 字母时，
+    折叠既造不出也毁不掉查询串（单字 CJK 即此形），可省掉
+    500k 行逐行 ``lower(content)`` 分配；含 ASCII 字母时参数
+    预先只折 ASCII（Python ``str.lower`` 是 Unicode 折叠，
+    会把 Ä 折成 ä，与 SQLite 口径不等价，绝不能用），
+    正文侧仍走 ``lower()``。等价性由
+    tests/test_session_search_scan_p95_hardening_guard.py 对
+    真实 SQLite 逐例钉住（含 blob/数字型存量行）。
+    """
+    if not any("a" <= ch <= "z" or "A" <= ch <= "Z" for ch in text):
+        return "instr(t.content, ?) > 0", text
+    folded = "".join(
+        chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in text)
+    return "instr(lower(t.content), ?) > 0", folded
+
+
 def _query_terms(text: str) -> List[str]:
     """摘要用的查询词（保留中文、英文、数字，忽略其它标点）。
 
@@ -2612,7 +2632,6 @@ class ConversationStore:
         join: str,
         where: str,
         params: List[Any],
-        sql: str,
         limit: int,
         offset: int,
     ) -> Tuple[int, List[Any]]:
@@ -2623,12 +2642,27 @@ class ConversationStore:
         (single-char scan p50 1.9s). COUNT(*) OVER() rides the
         page query; only an empty page past the tail falls back
         to the count query to report the true total.
+
+        Deferred wide fetch (database-bf299929edce, single-char
+        degrade p95 836.3ms run 53280147207): the window/sort
+        used to carry principal_id/turn/role/content/created_at
+        for every hit (62.5k rows at scale) through the temp
+        B-tree just to keep 20. The CTE windows over seq alone,
+        then joins back for the page's wide columns -- one
+        statement, same snapshot, same order/total. Local
+        200k-row component: wide window 335ms -> deferred
+        248ms median; count-only lower() drop 296 -> 194ms.
         """
         assert self._conn is not None
-        window_sql = sql.replace(
-            "SELECT t.seq,", "SELECT COUNT(*) OVER() AS _total, t.seq,", 1)
         rows = self._conn.execute(
-            window_sql + "ORDER BY t.seq DESC LIMIT ? OFFSET ?",
+            "WITH hits AS ("
+            "SELECT t.seq AS _seq, COUNT(*) OVER() AS _total "
+            f"{join} WHERE {where} "
+            "ORDER BY t.seq DESC LIMIT ? OFFSET ?) "
+            "SELECT h._total, t.seq, t.principal_id, t.turn, "
+            "t.role, t.content, t.created_at "
+            "FROM hits h JOIN conversation_turns t "
+            "ON t.seq = h._seq ORDER BY t.seq DESC",
             params + [limit, offset],
         ).fetchall()
         if rows:
@@ -2918,10 +2952,9 @@ class ConversationStore:
                 )
         else:
             mode = "scan"
-            where = (
-                f"{owner_clause} AND instr(lower(t.content), lower(?)) > 0"
-            )
-            params = [*owner_params, text]
+            scan_sql, scan_param = _scan_match(text)
+            where = f"{owner_clause} AND {scan_sql}"
+            params = [*owner_params, scan_param]
             if not self._fts_available:
                 notice = SCAN_DEGRADED_NOTICE
             elif match is None:
@@ -2935,13 +2968,9 @@ class ConversationStore:
             if use_fts
             else "FROM conversation_turns t"
         )
-        sql = (
-            "SELECT t.seq, t.principal_id, t.turn, t.role, t.content, t.created_at "
-            f"{join} WHERE {where} "
-        )
         with self._lock:
             try:
-                total, rows = self._run_search(join, where, params, sql, limit_i, offset_i)
+                total, rows = self._run_search(join, where, params, limit_i, offset_i)
             except sqlite3.Error as exc:
                 if not use_fts:
                     raise ConversationStoreError(
@@ -2954,17 +2983,11 @@ class ConversationStore:
                 mode = "scan"
                 notice = "搜索索引查询失败，本次降级为逐行扫描，会明显变慢。"
                 join = "FROM conversation_turns t"
-                where = (
-                    f"{owner_clause} "
-                    "AND instr(lower(t.content), lower(?)) > 0"
-                )
-                params = [*owner_params, text]
-                sql = (
-                    "SELECT t.seq, t.principal_id, t.turn, t.role, t.content, "
-                    "t.created_at " + f"{join} WHERE {where} "
-                )
+                scan_sql, scan_param = _scan_match(text)
+                where = f"{owner_clause} AND {scan_sql}"
+                params = [*owner_params, scan_param]
                 total, rows = self._run_search(
-                    join, where, params, sql, limit_i, offset_i
+                    join, where, params, limit_i, offset_i
                 )
 
         results = [
