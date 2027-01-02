@@ -1750,3 +1750,43 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 本地推理面分工（2027-01-01，SBOM赢家批次22，不销账）
+- 许可证先行逐家核原文：ollama v0.40.26 MIT（上游
+  LICENSE 逐字，Copyright (c) Ollama；linux amd64 官方
+  资产 1757318934 字节 sha256 af4d3fd9 钉版）、llama.cpp
+  b13895 MIT（上游 LICENSE 逐字，Copyright (c) 2023-2026
+  The ggml authors；ubuntu-x64 官方资产 24937604 字节
+  sha256 81ceae9d 钉版）。小模型 smollm:135m
+  （SmolLM-135M Apache-2.0，模型层 91727296 字节 sha256
+  eb2c714d 钉版）只在 CI 下载真跑，不进仓不随包，无大
+  权重随包。
+- 分工裁定防第二权威：现 src/ai provider 归一层 +
+  local_model 回落留唯一模型权威；ollama=本地运行器整套
+  官方真跑证明（serve/version/pull/tags/show/generate/
+  未知模型 404），单出口 ollama_status + 可点入口
+  ollama-check 状态-only 不变，src 零 ollama import、
+  pyproject 零 ollama 依赖；llama.cpp=原生推理引擎整套
+  官方真跑证明（llama-server /health/props/completion，
+  加载 ollama 拉取的同一 sha256 钉版 GGUF blob 双引擎
+  同权重交叉），单出口 llama_cpp_status（补钉 b13895）+
+  入口 llama-cpp-check 状态-only，llama-cpp-python 留
+  可选 local-model extra、src 唯一 llama_cpp import 仍
+  src/ai/local_model.py 守卫回落。真大模型/真机 GPU/
+  切换本地权威 NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 删自研 0 行（如实）：无手写本地推理引擎余面可删，
+  本批只补两家整套真跑交叉证明与 llama 钉版缺口。
+- 配套同批：NOTICE/oss-registry（两家批次22 分工
+  登记）/SBOM（ollama+llama.cpp 组件缺口补齐 regen
+  核对）/守卫 tests/test_local_inference_batch22.py/
+  四类队列（两家留1类分工登记）/tools-verify 步（官方
+  资产 sha256 钉版整装，job 超时 20→30 分钟容 1.76GB
+  资产下载）。缓冲 upcoming 空，批次23 threejs+r3f
+  种子已补（scheduler SEED，核重复：nats/kafka 批次
+  5/7、ollama/llama.cpp 本批）。
+- 真跑：tools-verify Actions 终态待推恢复分支验，CI
+  绿前五条件 CI 项标待验；本机 1.5 核未装两家重资产，
+  真装真跑只走 Actions 哈希钉版。
+- 五条件：真装△（Actions 哈希钉版待验）真跑△（POC
+  面待 Actions 终态）入口✓ 配套✓ CI△（待 Actions
+  终态，整仓终态另计）。不销账，送 QG。

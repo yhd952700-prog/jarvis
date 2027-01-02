@@ -58,6 +58,8 @@ EXPECTED = {
     "temporalio": ("1.38.0", "excluded"),
     "pipecat-ai": ("1.19.0", "excluded"),
     "livekit-agents": ("1.9.8", "excluded"),
+    "ollama": ("0.40.26", "excluded"),
+    "llama.cpp": ("b13895", "excluded"),
 }
 
 

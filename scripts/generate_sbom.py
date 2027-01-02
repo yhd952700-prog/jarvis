@@ -803,6 +803,24 @@ OSS_FACE_COMPONENTS = (
      "livekit-api shipped room/token SDK",
      "https://github.com/livekit/agents",
      "voice", "excluded"),
+    ("ollama", "0.40.26", "MIT",
+     "pkg:github/ollama/ollama@v0.40.26",
+     "OSS local inference batch 22 whole official binary "
+     "serve/pull/generate POC pinned preset (tools-verify "
+     "Actions, single exit ollama_status, ollama-check "
+     "entry); not bundled, tiny CI-only model weights, "
+     "shipped provider layer sole model authority",
+     "https://github.com/ollama/ollama",
+     "local-inference", "excluded"),
+    ("llama.cpp", "b13895", "MIT",
+     "pkg:github/ggml-org/llama.cpp@b13895",
+     "OSS local inference batch 22 whole official "
+     "llama-server POC pinned preset (tools-verify Actions, "
+     "single exit llama_cpp_status, llama-cpp-check entry); "
+     "not bundled, llama-cpp-python optional local-model "
+     "extra, no second model authority",
+     "https://github.com/ggml-org/llama.cpp",
+     "local-inference", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

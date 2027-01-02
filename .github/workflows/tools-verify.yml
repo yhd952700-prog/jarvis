@@ -70,6 +70,10 @@ on:
       - "src/common/pipecat_status.py"
       - "src/common/livekit_agents_status.py"
       - "tests/test_realtime_voice_batch21.py"
+      - "scripts/local_inference_poc.py"
+      - "src/common/ollama_status.py"
+      - "src/common/llama_cpp_status.py"
+      - "tests/test_local_inference_batch22.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -124,7 +128,8 @@ jobs:
   tools:
     name: tools
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # batch 22 adds the 1.76GB official ollama asset download
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -237,6 +242,20 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-realtime-voice-poc-requirements.txt
           python scripts/realtime_voice_poc.py
+
+      - name: ollama + llama.cpp whole-official POC (batch 22)
+        run: |
+          curl -sSfL -o /tmp/ollama.tar.zst https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-linux-amd64.tar.zst
+          echo "af4d3fd9162092b20626fcf1c28903d45fffe4b32a58a10343121467122a802d  /tmp/ollama.tar.zst" | sha256sum -c -
+          mkdir -p /tmp/ollama-dist && tar --zstd -xf /tmp/ollama.tar.zst -C /tmp/ollama-dist
+          curl -sSfL -o /tmp/llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b13895/llama-b13895-bin-ubuntu-x64.tar.gz
+          echo "81ceae9d635a396eb11a4e4d57249a70f5a59861aa32b8f43ff191abae753ae3  /tmp/llama.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/llama-dist && tar -xzf /tmp/llama.tar.gz -C /tmp/llama-dist
+          export OLLAMA_BIN="$(find /tmp/ollama-dist -name ollama -type f | head -n 1)"
+          export LLAMA_SERVER_BIN="$(find /tmp/llama-dist -name llama-server -type f | head -n 1)"
+          test -x "$OLLAMA_BIN" && test -x "$LLAMA_SERVER_BIN"
+          "$OLLAMA_BIN" --version
+          python scripts/local_inference_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

@@ -517,6 +517,17 @@ SEED = [
      "ollama + llama.cpp whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch22 claimed, buffer
+    # upcoming empty: next 714 winner faces (3d frontend
+    # division threejs + r3f, both class-1 MIT, three
+    # already shipped lazy-chunk engine, r3f React renderer
+    # preset to prove, division/no-second-engine to prove;
+    # duplicate-checked: nats/kafka batches 5/7 and
+    # ollama/llama.cpp batch22 already done).
+    ("sbom", "179/714 OSS ledger winner batch 23: 3d frontend faces", 2, "heavy",
+     "threejs + r3f whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

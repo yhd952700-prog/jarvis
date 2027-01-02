@@ -22,4 +22,4 @@ __all__ = ["llama_cpp_status"]
 
 def llama_cpp_status() -> Dict[str, Any]:
     # PATH probe only; the tool itself is never executed.
-    return path_tool_status('llama.cpp', 'MIT', ('llama-cli', 'llama-server'), 'runs_llama_cpp', 'status only; mature local LLM inference engine part preset, not bundled or installed (repo about 571MB), install and model runs need Hughes approval')
+    return path_tool_status('llama.cpp', 'MIT', ('llama-cli', 'llama-server'), 'runs_llama_cpp', 'status only; mature local LLM inference engine part preset, not bundled or installed (repo about 571MB), install and model runs need Hughes approval', pinned_version='b13895')

@@ -13749,6 +13749,34 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:github/ggml-org/llama.cpp@b13895",
+      "name": "llama.cpp",
+      "version": "b13895",
+      "description": "OSS local inference batch 22 whole official llama-server POC pinned preset (tools-verify Actions, single exit llama_cpp_status, llama-cpp-check entry); not bundled, llama-cpp-python optional local-model extra, no second model authority",
+      "scope": "excluded",
+      "purl": "pkg:github/ggml-org/llama.cpp@b13895",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ggml-org/llama.cpp"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/lowlight@3.3.0",
       "name": "lowlight",
       "version": "3.3.0",
@@ -18218,6 +18246,34 @@
       "purl": "pkg:pypi/olefile@0.47",
       "type": "library",
       "version": "0.47"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/ollama/ollama@v0.40.26",
+      "name": "ollama",
+      "version": "0.40.26",
+      "description": "OSS local inference batch 22 whole official binary serve/pull/generate POC pinned preset (tools-verify Actions, single exit ollama_status, ollama-check entry); not bundled, tiny CI-only model weights, shipped provider layer sole model authority",
+      "scope": "excluded",
+      "purl": "pkg:github/ollama/ollama@v0.40.26",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ollama/ollama"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L3945",

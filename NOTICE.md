@@ -951,13 +951,23 @@ approval.
 Ollama (ollama/ollama, MIT): optional dev-time local LLM
 runner part preset, status entry only; not bundled,
 installed or redistributed (linux asset about 1.76GB),
-installing and model runs need Hughes approval.
+installing and model runs need Hughes approval. SBOM
+winner batch 22 division: official v0.40.26 binary
+(Copyright (c) Ollama, LICENSE verbatim) proven whole in
+Actions POC (serve/pull/generate, tiny smollm:135m
+SmolLM-135M Apache-2.0 weights CI-only, never bundled);
+shipped provider layer stays sole model authority.
 
 llama.cpp (ggml-org/llama.cpp, MIT): optional dev-time
 local LLM inference engine part preset, status entry
 only; not bundled, installed or redistributed (repo
 about 571MB), installing and model runs need Hughes
-approval.
+approval. SBOM winner batch 22 division: official b13895
+ubuntu-x64 binary (Copyright (c) 2023-2026 The ggml
+authors, LICENSE verbatim) proven whole in Actions POC
+(llama-server completing from the same sha256-pinned GGUF
+blob ollama pulled); llama-cpp-python stays the optional
+local-model extra, no second model authority.
 
 ComfyUI (comfyanonymous/ComfyUI, GPL-3.0 restricted, no
 code taken): optional dev-time node graph image/video

@@ -6295,19 +6295,19 @@ non_python_components:
     source: https://github.com/vllm-project/vllm
     evidence: vllm-project/vllm 99915 stars Apache-2.0 read 2026-12-30, PyPI vllm 0.36.0 manylinux x86_64 wheel 217277719 bytes; pinned dev preset single exit src/common/vllm_status.py, status entry vllm-check only, never imports installs or runs vLLM, never serves models, not bundled, install and model serving runs need Hughes approval.
   - name: ollama
-    version: preset
+    version: 0.40.26
     license: MIT
-    category: python-tooling
+    category: local-inference
     shipped: false
     source: https://github.com/ollama/ollama
-    evidence: ollama/ollama 191974 stars MIT read 2026-12-30, release v0.40.26 linux amd64 asset 1757318934 bytes; pinned dev preset single exit src/common/ollama_status.py, status entry ollama-check only, never installs or runs Ollama, never pulls or serves models, not bundled, install and model runs need Hughes approval.
+    evidence: ollama/ollama 191974 stars MIT read 2026-12-30, release v0.40.26 linux amd64 asset 1757318934 bytes; pinned dev preset single exit src/common/ollama_status.py, status entry ollama-check only, never installs or runs Ollama, never pulls or serves models, not bundled, install and model runs need Hughes approval. 2027-01-01 SBOM winner batch 22 division - official v0.40.26 linux amd64 asset sha256 af4d3fd9 pinned, LICENSE verbatim MIT (Copyright (c) Ollama), whole official serve/pull/generate POC in Actions with tiny smollm:135m (Apache-2.0, CI-only weights never bundled), shipped provider layer sole model authority, zero deletion honest, not repaid QG owed.
   - name: llama.cpp
-    version: preset
+    version: b13895
     license: MIT
-    category: python-tooling
+    category: local-inference
     shipped: false
     source: https://github.com/ggml-org/llama.cpp
-    evidence: ggml-org/llama.cpp 141345 stars MIT read 2026-12-30, repo about 571033KB; pinned dev preset single exit src/common/llama_cpp_status.py, status entry llama-cpp-check only, never installs or runs llama.cpp, never loads or serves models, not bundled, install and model runs need Hughes approval.
+    evidence: ggml-org/llama.cpp 141345 stars MIT read 2026-12-30, repo about 571033KB; pinned dev preset single exit src/common/llama_cpp_status.py, status entry llama-cpp-check only, never installs or runs llama.cpp, never loads or serves models, not bundled, install and model runs need Hughes approval. 2027-01-01 SBOM winner batch 22 division - official b13895 ubuntu-x64 asset sha256 81ceae9d pinned, LICENSE verbatim MIT (Copyright (c) 2023-2026 The ggml authors), whole official llama-server POC in Actions completing from the same sha256-pinned GGUF blob ollama pulled, llama-cpp-python optional local-model extra unchanged, zero deletion honest, not repaid QG owed.
   - name: comfyui
     version: preset
     license: GPL-3.0
