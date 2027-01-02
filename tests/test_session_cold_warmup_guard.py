@@ -388,3 +388,59 @@ def test_chat_step_cold_pins_in_source():
               / "session_scale_baseline.py").read_text(
                   encoding="utf-8")
     assert "SLOW_THRESHOLD_MS = 2000.0" in script
+
+
+def test_space_backfill_skips_jarvis_only(tmp_path, monkeypatch):
+    """database-8f41da3e0bf1: space backfill inside store
+    construction imported company_space.store even when
+    every NULL-space session is jarvis-owned (stays NULL by
+    contract). A jarvis binding in the mapping must not
+    fill it, and a bot-owned row still fills."""
+    import sys
+    import types
+
+    store = _store(tmp_path)
+    store.register_chat_session("jarvis-owner-s1", "owner")
+    fake = types.ModuleType("src.company_space")
+    fake.bot_space_map_if_exists = lambda: {"jarvis": "space-x"}
+    monkeypatch.setitem(sys.modules, "src.company_space", fake)
+    assert store.backfill_chat_session_space_ids() == 0
+    row = store._conn.execute(
+        "SELECT space_id FROM chat_sessions"
+        " WHERE session_id = 'jarvis-owner-s1'").fetchone()
+    assert row[0] is None
+    # Bot-owned NULL-space row still consults the mapping.
+    store._conn.execute(
+        "INSERT INTO chat_sessions (session_id, agent_id,"
+        " owner_principal, title, archived, created_at,"
+        " updated_at) VALUES ('jarvis-owner-workbench-bot-a',"
+        " 'bot-a', 'owner', '', 0, 1.0, 1.0)")
+    store._conn.commit()
+    fake.bot_space_map_if_exists = lambda: {"bot-a": "space-a"}
+    assert store.backfill_chat_session_space_ids() == 1
+    row = store._conn.execute(
+        "SELECT space_id FROM chat_sessions"
+        " WHERE session_id = 'jarvis-owner-workbench-bot-a'"
+    ).fetchone()
+    assert row[0] == "space-a"
+
+
+def test_chat_breakdown_pins_in_source():
+    main_text = (ROOT / "src/gateway/main.py").read_text(
+        encoding="utf-8")
+    profile_text = (
+        ROOT / "src/gateway/startup_profile.py").read_text(
+            encoding="utf-8")
+    script = (ROOT / "scripts/acceptance"
+              / "session_scale_baseline.py").read_text(
+                  encoding="utf-8")
+    workflow = (
+        ROOT / ".github/workflows"
+        / "session-scale-baseline.yml").read_text(
+            encoding="utf-8")
+    assert "database-8f41da3e0bf1" in main_text
+    assert "database-8f41da3e0bf1" in profile_text
+    assert "chat_breakdown=" in script
+    assert "chat_step_detail" in script
+    assert '"src/gateway/main.py"' in workflow
+    assert '"src/gateway/startup_profile.py"' in workflow

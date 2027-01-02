@@ -308,6 +308,7 @@ def run(args: argparse.Namespace) -> int:
                 "status": _bg.get("status"),
                 "chat_step_ok": _chat_step.get("ok"),
                 "chat_step_ms": _chat_step.get("elapsed_ms"),
+                "chat_step_detail": _chat_step.get("detail"),
                 "steps": [
                     [step.get("name"), step.get("ok"),
                      step.get("elapsed_ms")]
@@ -606,6 +607,7 @@ def run(args: argparse.Namespace) -> int:
             f"list_warmup_ms={report['list_warmup_ms']} "
             f"bg_status={report['bg_before_list'].get('status')} "
             f"chat_step_ms={report['bg_before_list'].get('chat_step_ms')} "
+            f"chat_breakdown={report['bg_before_list'].get('chat_step_detail')} "
             f"mount_warmup_ms={report['mount_warmup_ms']} "
             f"slow_count={report['slow_count']} "
             f"check_fail_count={report['check_fail_count']} "

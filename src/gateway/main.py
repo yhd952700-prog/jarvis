@@ -2917,7 +2917,7 @@ async def lifespan(app: FastAPI):
     def _run_background_step(name: str, action) -> None:
         started = time.perf_counter()
         try:
-            action()
+            _detail = action()
         except Exception as _step_exc:  # noqa: BLE001 - 必须响，不能让就绪失败
             logger.error(
                 "BACKGROUND STARTUP STEP FAILED（%s）-- 该组件稍后首次使用时"
@@ -2939,14 +2939,21 @@ async def lifespan(app: FastAPI):
                 True,
                 (time.perf_counter() - started) * 1000,
                 run_id=_startup_run_id,
+                detail=_detail if type(_detail) is str else "",
             )
             logger.info("Background startup step done: %s (%.2fs)", name,
                         time.perf_counter() - started)
 
-    def _warm_chat() -> None:
+    def _warm_chat() -> str:
         from .chat import warmup as _impl
 
-        _impl()
+        _timings = _impl()
+        # Breakdown into step detail (database-8f41da3e0bf1)
+        # so scale evidence carries components.
+        return (
+            f"imports={_timings.get('imports_ms', -1):.1f}ms "
+            f"store={_timings.get('store_ms', -1):.1f}ms "
+            f"probes={_timings.get('probes_ms', -1):.1f}ms")
 
     def _warm_roster_employees() -> None:
         from ..ai.roster_payload import prewarm_roster_payload

@@ -182,6 +182,7 @@ def background_step(
     error: str = "",
     *,
     run_id: Optional[int] = None,
+    detail: str = "",
 ) -> None:
     with _LOCK:
         if not _is_current_run(run_id):
@@ -195,6 +196,11 @@ def background_step(
                 "ok": ok,
                 "elapsed_ms": round(millis_or_zero(elapsed_ms), 1),
                 "error": step_error,
+                # Cold-step breakdown (database-8f41da3e0bf1):
+                # success detail (e.g. warmup imports/store/
+                # probes ms) so /v1/startup shows components,
+                # not just the step total. Cleaned like error.
+                "detail": clean_text(detail) or "",
             }
         )
         if not ok:

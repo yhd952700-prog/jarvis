@@ -326,7 +326,7 @@ def get_conversation_store():
     return _impl()
 
 
-def warmup() -> None:
+def warmup() -> Dict[str, float]:
     """后台预热对话链的重依赖（不阻塞就绪；失败由调用方如实上报）。
 
     做导入、会话存储单例构造与历史搜索索引构建，不创建会话实例、不读模型配置 —— 不会因为
@@ -452,6 +452,7 @@ def warmup() -> None:
         _timings.get("probes_ms", -1.0))
     if _import_errors:
         raise _import_errors[0]
+    return dict(_timings)
 
 
 # 进程内会话表：**principal 与 session_id 的复合键** -> 贾维斯实例。

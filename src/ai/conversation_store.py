@@ -639,6 +639,23 @@ class ConversationStore:
     def backfill_chat_session_space_ids(self) -> int:
         """存量会话 space_id 回填：agent_id 员工 -> 其 Space，只填
         NULL（幂等）；jarvis/未绑定留 NULL。返回本次回填行数。"""
+        # Cold chat-step margin (database-8f41da3e0bf1): this
+        # runs inside every store construction, and importing
+        # company_space.store (1615 lines + deps) to discover
+        # an empty/irrelevant mapping taxed the cold step even
+        # when every NULL-space session belongs to jarvis
+        # itself (which stays NULL by the contract above).
+        # Only a non-jarvis agent row can ever be filled, so
+        # skip the import when none exists.
+        assert self._conn is not None
+        with self._lock:
+            _fillable = self._conn.execute(
+                "SELECT 1 FROM chat_sessions"
+                " WHERE space_id IS NULL"
+                " AND agent_id NOT IN ('', 'jarvis') LIMIT 1"
+            ).fetchone()
+        if _fillable is None:
+            return 0
         try:
             from src.company_space import bot_space_map_if_exists
             mapping = bot_space_map_if_exists()
