@@ -1482,9 +1482,11 @@
   ruff 哈希对 uv.lock、ty 哈希对官方 PyPI）/tools-verify
   步。缓冲 upcoming 空，批次15 biome+oxc 种子已补
   （scheduler SEED）。
-- 真跑：本地官方 wheel 真装 POC 先行绿（ruff F401 JSON/
-  fix/format/rule、ty 好夹具 pass 坏夹具
-  invalid-assignment 1 diagnostic）；CI 对应 SHA 待推
-  公开验，终态回填本段。
-- 五条件：真装△ 真跑△（本地 POC，CI 待终态）入口✓
-  配套✓ CI△。不销账，送 QG。
+- 真跑：tools-verify run 53238698695 success
+  （SHA ddd72c22f，batch14 步绿）：ruff version=0.17.4
+  codes=[F401] fix/format/rule PASS；ty version=1.5.0
+  good=pass bad=invalid-assignment diagnostics=1 PASS。
+  repo-wide ty 门切换 NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装✓（CI 哈希真装）真跑✓（POC 面）入口✓
+  配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
