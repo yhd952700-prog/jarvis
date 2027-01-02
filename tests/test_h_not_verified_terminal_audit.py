@@ -373,3 +373,24 @@ def test_tantivy_third_pass_backfill_pinned():
     assert "Exactly two live NOT_VERIFIED debts" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+
+
+def test_titles_participant_backfill_pinned():
+    text = _text()
+    assert "database-8666671a3a89" in text
+    assert "53324540285" in text and "483.2" in text
+    assert "750.0" in text and "39015.8" in text
+    assert "bg_status=pending" in text
+    assert "chat_step_ms=None" in text
+    assert "slow_count=0" in text and "1140.1" in text
+    # Honest disclosures: runner-band delta not claimed as
+    # gate-only, absolute tantivy margin vs the faster
+    # 30344.1 baseline runner still NOT proven, residual
+    # cold costs stay disclosed, whole-CI stays queued/owed,
+    # cross-version stays PINNED 0/4, seven-debt not claimed.
+    assert "absolute" in text
+    assert "margin vs 30344.1 baseline still NOT proven" in text
+    assert "53325000508" in text and "53218272052" in text
+    assert "Seven-debt repayment is not claimed" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text

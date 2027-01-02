@@ -1013,3 +1013,36 @@ closed VERIFIED (QG-passed, runs `53321810507` and
 chat_step_ms=None, slow_count=0; absolute margin vs
 30344.1 NOT proven, titles participant judgement next
 residual disclosed).
+
+Titles participant judgement cold margin
+(database-8666671a3a89, awaiting QG): root cause local
+decomposition titles bulk 155.4ms/50 unique keys, ~97%
+judged_participant_id labelled/secret scan chain
+(~3.1ms/key, memo never hits a cold page; cProfile
+identity_refused -> labelled_bad -> profile/retention
+secret scans). Bounded fix semantics/2000ms gate
+unchanged, no cost moving: exact canonical session-digit
+titles key gate in chat_value (preceding segments no
+labelled stem leet-folded, no squashed labelled label, no
+xox secret prefix, no PII/plaintext prefix via the cheap
+authorities), every other spelling keeps the full
+participant judgement, equivalence sampled over
+labelled/PII/secret/reserved vocabularies zero mismatch.
+Local 50 cold unique keys 153.6ms -> 12.0-13.1ms.
+Actions session-scale run `53324540285` success
+@29171c991, SESSION_SCALE_EVIDENCE list_warmup_ms=483.2
+(was 750.0 run `53322501751`, runner band differs:
+mount_warmup 1591.0ms was 1696.5ms, so the exact delta is
+not claimed as gate-only), bg_status=pending,
+chat_step_ms=None, tantivy_build_ms=39015.8 (absolute
+margin vs 30344.1 baseline still NOT proven and not
+claimed), search_mode=tantivy-bigram search_total=500000,
+slow_count=0, check_fail_count=0, steady p95 max
+1140.1ms (mount concurrency) vs unchanged 2000ms gate,
+list p95 88.8/92.7ms. Honest residual: tantivy cold build
+39015.8ms and mount_warmup 1591.0ms remain disclosed cold
+costs; no gate was lowered and no cost hidden.
+Cross-version 0/4 PINNED and whole-CI owed unchanged
+(latest ci.yml queued `53325000508`, prior runs cancelled,
+latest non-cancelled terminal failure `53218272052`).
+Seven-debt repayment is not claimed.
