@@ -1084,6 +1084,34 @@ grype red), hash lock withdrawn, gate not lowered,
 automation_value stays sole home automation admission
 authority, queue class 2, not repaid QG owed.
 
+last30days (mvanhorn/last30days-skill, MIT verbatim
+LICENSE at pinned commit
+0de4243f96007bffd973bafda4424f7a43fe607f MIT License
+Copyright (c) 2026 Matt Van Horn; SKILL.md version
+5.1.2 license MIT): pinned recent-research preset
+0de4243f9600, status entry last30days-check only; not
+bundled, src zero import. SBOM winner batch 35
+division: proven whole in Actions POC (216 skill
+files, 147 lib modules, 18 references, --mock
+research run offline schema 1.4 window 30, no browser
+cookies), research_value stays sole recent-signal
+research admission authority, no bulk skill import,
+no source login, queue class 2, not repaid QG owed.
+
+leaflet (Leaflet/Leaflet, BSD-2-Clause verbatim npm
+tarball LICENSE BSD 2-Clause License, Copyright (c)
+2010-2023 Volodymyr Agafonkin, Copyright (c)
+2010-2011 CloudMade; OpenStreetMap tile service never
+taken): pinned map preset 1.9.4, status entry
+leaflet-check only; not bundled, src zero import.
+SBOM winner batch 35 division: proven whole in
+Actions POC (jsdom map/marker/GeoJSON/bounds/
+EPSG3857/distance, tile URL template without
+fetching), locked workbench stays sole shipped UI
+authority, geojson_summary stays sole GeoJSON
+authority, geo_distance stays sole geodesic
+authority, queue class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

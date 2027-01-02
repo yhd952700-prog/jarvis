@@ -6364,6 +6364,20 @@ non_python_components:
     shipped: false
     source: https://github.com/home-assistant/core
     evidence: home-assistant/core Apache-2.0 read 2027-01-02 (wheel licenses/LICENSE.md verbatim Apache License Version 2.0 January 2004, METADATA License-Expression Apache-2.0, wheel sha256 6ae7df2b2a90bae19524e4b20333c69bc7823c8c89f63f9a9c76f37e4eaff586; documentation CC BY-NC-SA and Nabu Casa cloud subscription never taken); pin homeassistant 2026.12.4 BLOCKED exact-pinned closure carries orjson==3.13.0 Critical CVE-2026-120506 no fixed release (run 53302275160 grype red), hash lock withdrawn; pinned preset single exit src/common/home_assistant_status.py, status entry home-assistant-check only, src zero homeassistant import, not bundled. 2027-01-02 SBOM winner batch 34 division - BLOCKED not installed, whole run NOT_VERIFIED, shipped automation_value judged_home_automation/home_automation_may_run stays sole home automation admission authority, no second home console, queue class 2, real home/device wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: last30days
+    version: 0de4243f9600
+    license: MIT
+    category: recent-research
+    shipped: false
+    source: https://github.com/mvanhorn/last30days-skill
+    evidence: mvanhorn/last30days-skill MIT read 2027-01-02 (LICENSE at pinned commit 0de4243f96007bffd973bafda4424f7a43fe607f verbatim MIT License Copyright (c) 2026 Matt Van Horn, SKILL.md version 5.1.2 license MIT); pin commit fetch in scripts/last30days_leaflet_poc.py; pinned preset single exit src/common/last30days_status.py, status entry last30days-check only, src zero last30days import, not bundled. 2027-01-02 SBOM winner batch 35 division - proven whole in Actions POC (216 skill files, 147 lib modules, 18 references, frontmatter name/version/license, --mock --emit json --no-browser-cookies research run offline schema 1.4 window 30 source_status reddit/digg ok, no credentials, no browser cookies read), shipped research_value judged_recent_signal_research/recent_signal_research_may_run stays sole recent-signal research admission authority (engagement labelled signal never truth, browser cookies refused, credentialed sources owner-approved API only), no bulk skill import, no source login (connect-apps stays credential authority), queue class 2, real source wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: leaflet
+    version: 1.9.4
+    license: BSD-2-Clause
+    category: map
+    shipped: false
+    source: https://github.com/Leaflet/Leaflet
+    evidence: Leaflet/Leaflet BSD-2-Clause read 2027-01-02 (npm tarball LICENSE verbatim BSD 2-Clause License Copyright (c) 2010-2023 Volodymyr Agafonkin, Copyright (c) 2010-2011 CloudMade, package.json license BSD-2-Clause, sha512 integrity pinned in scripts/last30days_leaflet_poc.py; OpenStreetMap tile service never taken); pinned preset single exit src/common/leaflet_status.py, status entry leaflet-check only, src zero leaflet import, not bundled. 2027-01-02 SBOM winner batch 35 division - proven whole in Actions POC (jsdom map setView/center/zoom, marker+popup, GeoJSON 2 layers+bounds, latLngBounds contains/center, EPSG3857 project, distanceTo 1112m, tileLayer URL template built without fetching tiles, map remove), locked workbench stays sole shipped UI authority, shipped geojson_summary stays sole GeoJSON summary authority and geo_distance (GeographicLib) stays sole geodesic authority, no frontend dependency, queue class 2, real map/tile wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

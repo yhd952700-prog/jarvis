@@ -81,6 +81,8 @@ EXPECTED = {
     "geopy": ("2.5.0", "excluded"),
     "google/skills": ("6b178b3d204f", "excluded"),
     "homeassistant": ("2026.12.4", "excluded"),
+    "last30days": ("0de4243f9600", "excluded"),
+    "leaflet": ("1.9.4", "excluded"),
 }
 
 

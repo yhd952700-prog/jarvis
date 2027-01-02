@@ -2421,3 +2421,63 @@
   HA_POC blocked orjson Critical 撤锁未装。
 - 五条件：google/skills 真跑✓入口✓配套✓CI✓，
   home-assistant 真装✗真跑✗阻断，不销账，送 QG。
+
+## 研究/地图面分工（2027-01-02，SBOM赢家批次35，不销账）
+- 许可证先行逐家核原文：last30days MIT
+  （mvanhorn/last30days-skill 钉版 commit
+  0de4243f96007bffd973bafda4424f7a43fe607f LICENSE
+  逐字 MIT License Copyright (c) 2026 Matt Van
+  Horn，SKILL.md version 5.1.2 license MIT）、
+  leaflet BSD-2-Clause（Leaflet/Leaflet 1.9.4 npm
+  tarball LICENSE 逐字 BSD 2-Clause License，
+  Copyright (c) 2010-2023 Volodymyr Agafonkin、
+  Copyright (c) 2010-2011 CloudMade，package.json
+  license BSD-2-Clause，sha512 完整性钉版；
+  OpenStreetMap 瓦片服务绝不拿）。两家皆四类队列
+  2 类。
+- 分工裁定防第二权威：last30days 整套官方真跑
+  证明（钉版 commit fetch 核 HEAD、216 skill
+  文件、147 lib 模块、18 references、frontmatter
+  name/version/license、--mock --emit json
+  --no-browser-cookies 离线研究跑 schema 1.4
+  window 30、source_status reddit/digg ok、无凭证
+  不读浏览器 cookie）后钉版预置单出口
+  last30days_status + 可点入口 last30days-check
+  状态-only，research_value
+  judged_recent_signal_research/
+  recent_signal_research_may_run 留唯一近期信号
+  研究准入判定权威（engagement 只作信号不作真相、
+  浏览器 cookie 拒绝、凭证源只走 owner 批准
+  API），不批量导入技能、不登录源站
+  （connect-apps 留凭证权威），src 零 import；
+  leaflet 整套官方真跑证明（jsdom map
+  setView/center/zoom、marker+popup、GeoJSON 2
+  layers+bounds、latLngBounds contains/center、
+  EPSG3857 project、distanceTo 1112m、tileLayer
+  URL 模板只构造不拉瓦片、map remove）后钉版
+  预置单出口 leaflet_status + 入口 leaflet-check，
+  定版工作台留唯一随包界面权威、geojson_summary
+  留唯一 GeoJSON 判定权威、geo_distance
+  （GeographicLib）留唯一大地线权威，不加
+  frontend 依赖、不作第二地图权威。真源站/真
+  地图瓦片接线 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写近期研究/地图余面
+  可删，本批只补两家整套真跑证明与单出口/入口、
+  SBOM 缺口（两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（last30days+
+  leaflet 批次35 登记）/SBOM（两家 excluded
+  组件缺口补齐 regen+--check，1274→1276 组件）/守卫
+  tests/test_last30days_leaflet_batch35.py/
+  四类队列（last30days/leaflet 留2类分工
+  登记）/tools-verify 步（钉版 commit fetch +
+  npm sha512 钉版）。缓冲 upcoming 空，
+  批次36 loguru+mermaid 种子已补（scheduler
+  SEED，核重复：批次1-35 各面已做、两家皆 2 类无
+  登记/入口，lz4/msgpack/narwhals/natsort/
+  networkx 已登记声明跳过）。
+- 真跑：本地 POC 绿（LAST30DAYS_POC pin=
+  0de4243f9600 files=216 lib=147 refs=18
+  mock=complete + LEAFLET_POC version=1.9.4
+  geojson=2 dist=1112）；tools-verify 终态待回填。
+- 五条件：真装/真跑/入口/配套本地✓，CI 待终态，
+  不销账，送 QG。

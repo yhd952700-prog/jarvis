@@ -1051,6 +1051,31 @@ OSS_FACE_COMPONENTS = (
      "subscription not taken, not bundled",
      "https://github.com/home-assistant/core",
      "home-automation", "excluded"),
+    ("last30days", "0de4243f9600", "MIT",
+     "pkg:github/mvanhorn/last30days-skill@0de4243f96007bffd973bafda4424f7a43fe607f",
+     "OSS research/map batch 35 last30days preset "
+     "proven whole in Actions POC (pinned-commit fetch, "
+     "216 skill files, 147 lib modules, 18 references, "
+     "--mock research run offline schema 1.4 window 30 "
+     "no browser cookies, single exit last30days_status, "
+     "last30days-check entry); queue class-2 preset "
+     "only, research_value sole recent-signal admission "
+     "authority, no bulk import, not bundled",
+     "https://github.com/mvanhorn/last30days-skill",
+     "recent-research", "excluded"),
+    ("leaflet", "1.9.4", "BSD-2-Clause",
+     "pkg:npm/leaflet@1.9.4",
+     "OSS research/map batch 35 leaflet preset proven "
+     "whole in Actions POC (jsdom map setView/center/"
+     "zoom, marker+popup, GeoJSON layers+bounds, "
+     "latLngBounds, EPSG3857 project, distanceTo, tile "
+     "URL template without fetching, single exit "
+     "leaflet_status, leaflet-check entry); queue "
+     "class-2 preset only, locked workbench sole UI "
+     "authority, geojson_summary sole GeoJSON authority, "
+     "OSM tile service not taken, not bundled",
+     "https://github.com/Leaflet/Leaflet",
+     "map", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

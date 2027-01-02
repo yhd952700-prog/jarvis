@@ -13989,6 +13989,34 @@
       ]
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/mvanhorn/last30days-skill@0de4243f96007bffd973bafda4424f7a43fe607f",
+      "name": "last30days",
+      "version": "0de4243f9600",
+      "description": "OSS research/map batch 35 last30days preset proven whole in Actions POC (pinned-commit fetch, 216 skill files, 147 lib modules, 18 references, --mock research run offline schema 1.4 window 30 no browser cookies, single exit last30days_status, last30days-check entry); queue class-2 preset only, research_value sole recent-signal admission authority, no bulk import, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/mvanhorn/last30days-skill@0de4243f96007bffd973bafda4424f7a43fe607f",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/mvanhorn/last30days-skill"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L2834",
       "description": "requirements line 2834: latex2mathml==3.81.1",
       "externalReferences": [
@@ -14012,6 +14040,34 @@
       "purl": "pkg:pypi/latex2mathml@3.81.1",
       "type": "library",
       "version": "3.81.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/leaflet@1.9.4",
+      "name": "leaflet",
+      "version": "1.9.4",
+      "description": "OSS research/map batch 35 leaflet preset proven whole in Actions POC (jsdom map setView/center/zoom, marker+popup, GeoJSON layers+bounds, latLngBounds, EPSG3857 project, distanceTo, tile URL template without fetching, single exit leaflet_status, leaflet-check entry); queue class-2 preset only, locked workbench sole UI authority, geojson_summary sole GeoJSON authority, OSM tile service not taken, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/leaflet@1.9.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Leaflet/Leaflet"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "type": "library",

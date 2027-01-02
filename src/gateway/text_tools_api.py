@@ -330,6 +330,14 @@ _CATALOG = [
      "Apache-2.0，只查状态不运行不连真设备，"
      "automation_value 仍是唯一家居自动化准入判定权威）", "home-assistant",
      "Apache-2.0"),
+    ("last30days-check", "近30天研究预置状态（last30days 钉版预置、"
+     "MIT，只查状态不拉取不读浏览器cookie，"
+     "research_value 仍是唯一近期信号研究准入判定权威）", "last30days",
+     "MIT"),
+    ("leaflet-check", "地图预置状态（leaflet 钉版预置、"
+     "BSD-2-Clause，只查状态不运行不拉瓦片，"
+     "定版工作台仍是唯一界面权威、geojson_summary 仍是唯一GeoJSON判定权威）", "leaflet",
+     "BSD-2-Clause"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -1005,6 +1013,8 @@ _EXAMPLES: Dict[str, Any] = {
     "geopy-check": ("输入 status 查 geopy 地理编码预置状态", "status", {}),
     "google-skills-check": ("输入 status 查 google/skills 谷歌技能集预置状态", "status", {}),
     "home-assistant-check": ("输入 status 查 home-assistant 家居平台预置状态", "status", {}),
+    "last30days-check": ("输入 status 查 last30days 近30天研究预置状态", "status", {}),
+    "leaflet-check": ("输入 status 查 leaflet 地图预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3746,6 +3756,28 @@ def _run_home_assistant_check(text: str,
     return home_assistant_status()
 
 
+def _run_last30days_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.last30days_status import last30days_status
+
+    if options:
+        raise _bad("last30days-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("last30days-check text must be: status")
+    return last30days_status()
+
+
+def _run_leaflet_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.leaflet_status import leaflet_status
+
+    if options:
+        raise _bad("leaflet-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("leaflet-check text must be: status")
+    return leaflet_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5861,6 +5893,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "geopy-check": _run_geopy_check,
     "google-skills-check": _run_google_skills_check,
     "home-assistant-check": _run_home_assistant_check,
+    "last30days-check": _run_last30days_check,
+    "leaflet-check": _run_leaflet_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,

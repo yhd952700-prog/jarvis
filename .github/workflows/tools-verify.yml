@@ -129,6 +129,10 @@ on:
       - "src/common/google_skills_status.py"
       - "src/common/home_assistant_status.py"
       - "tests/test_google_skills_home_assistant_batch34.py"
+      - "scripts/last30days_leaflet_poc.py"
+      - "src/common/last30days_status.py"
+      - "src/common/leaflet_status.py"
+      - "tests/test_last30days_leaflet_batch35.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -437,3 +441,6 @@ jobs:
 
       - name: google/skills + home-assistant whole-official POC (batch 34)
         run: python scripts/google_skills_home_assistant_poc.py
+
+      - name: last30days + leaflet whole-official POC (batch 35)
+        run: python scripts/last30days_leaflet_poc.py

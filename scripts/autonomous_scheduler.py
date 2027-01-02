@@ -831,6 +831,18 @@ SEED = [
      "last30days + leaflet whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch35 claimed, buffer
+    # upcoming empty: next 714 class-2 faces loguru +
+    # mermaid (both class-2, no registry/status entry yet,
+    # division vs shipped authorities to prove;
+    # duplicate-checked: batches 1-35 faces done,
+    # last30days/leaflet class-2 batch35 -- neither
+    # reseeded; lz4/msgpack/narwhals/natsort/networkx
+    # already registered declared, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 36: log/diagram faces", 2, "heavy",
+     "loguru + mermaid whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
