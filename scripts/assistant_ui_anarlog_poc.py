@@ -176,7 +176,7 @@ console.log('PASS assistant-ui whole official local ' +
 def run(args, **kw):
     kw.setdefault("timeout", 900)
     return subprocess.run(args, capture_output=True, text=True,
-                          **kw)
+                          timeout=kw.pop("timeout"), **kw)
 
 
 def assistant_ui_part(tmp: Path) -> int:
@@ -216,7 +216,11 @@ def anarlog_part(tmp: Path) -> int:
             if not chunk:
                 break
             fh.write(chunk)
-    digest = hashlib.sha256(deb.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with open(deb, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    digest = h.hexdigest()
     assert digest == ANARLOG_DEB_SHA256, digest
     print("anarlog deb sha256 ok", deb.stat().st_size)
     dest = tmp / "anarlog-dist"
