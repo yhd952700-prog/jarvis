@@ -112,6 +112,14 @@ jobs:
           print(cur.fetchall())
           conn.close()
           PY
+      # PG concurrency drill (database-d3b3ac4fc9fa): same 6x50
+      # hash-set concurrent-write drill as the SQLite face, against
+      # this real PostgreSQL service. Evidence line PG_DRILL_EVIDENCE;
+      # the SQLite result must never be quoted as PG-proven.
+      - name: PG concurrent-write hash-set drill
+        run: |
+          python -u scripts/pg_concurrent_write_drill.py | tee pg-drill-evidence.txt
+          grep -q '^PG_DRILL_EVIDENCE ' pg-drill-evidence.txt
       - name: Upload verification database artifact
         if: ${{ always() && hashFiles('verify_metrics.db') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

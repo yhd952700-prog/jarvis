@@ -82,12 +82,18 @@ ci-watch; database then re-pins this section with that run id.
 - Dual-track verification: run `53103858695` success, alembic 011
   head, 73 tables, 13 CASCADE FKs (database-55676139).
 - PG concurrency under the concurrent-write drill
-  (database-93ee37a67ef8) remains NOT_VERIFIED: the 300/300
-  hash-set drill ran on SQLite. PINNED unlock: run the same drill
-  against the CI Postgres service (or a recorded Actions face)
-  with hash-set equality evidence. Product default is SQLite;
+  (database-93ee37a67ef8): PG face wired 2027-01-01
+  (database-d3b3ac4fc9fa) -- scripts/pg_concurrent_write_drill.py
+  runs the same 6x50 hash-set drill against the CI PostgreSQL
+  service in verify_metrics_persist.yml (dispatch) and ci.yml P0
+  Gate, fails closed on non-PG URLs, guard
+  tests/test_h_pg_concurrent_write_drill.py same batch. Status
+  stays NOT_VERIFIED until a recorded Actions run prints
+  PG_DRILL_EVIDENCE with hash-set equality; the run id is recorded
+  here in the follow-up commit. Product default is SQLite;
   Postgres is the staging/dual-track face, so this does not block
-  the SQLite claim — but it must not be quoted as PG-proven.
+  the SQLite claim — but it must not be quoted as PG-proven
+  before that evidence line exists.
 
 ## 5. Local pytest host-OOM NOT_VERIFIED notes — SUPERSEDED, scoped
 

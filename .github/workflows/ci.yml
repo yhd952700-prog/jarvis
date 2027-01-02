@@ -2247,6 +2247,16 @@ jobs:
                 f"metrics rows persisted: {count}")
           PY
 
+      # PG concurrency drill (database-d3b3ac4fc9fa): same 6x50
+      # hash-set concurrent-write drill as the SQLite face, against
+      # this P0 PostgreSQL service container. Evidence line
+      # PG_DRILL_EVIDENCE; SQLite evidence is never PG evidence.
+      - name: P0 ephemeral DB - PG concurrent-write hash-set drill
+        if: ${{ !cancelled() }}
+        run: |
+          python -u scripts/pg_concurrent_write_drill.py | tee pg-drill-evidence.txt
+          grep -q '^PG_DRILL_EVIDENCE ' pg-drill-evidence.txt
+
       # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
       # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
       # CRITICAL-5 watchdog: fail loudly if any required upstream did not succeed.
