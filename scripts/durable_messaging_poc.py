@@ -160,7 +160,7 @@ async def run_faststream(total: int) -> None:
         return msg
 
     spec = FastStream(broker).schema.to_specification()
-    assert spec.asyncapi.startswith("2."), spec.asyncapi
+    assert spec.asyncapi.startswith(("2.", "3.")), spec.asyncapi
     assert len(spec.channels) >= 1, spec.channels
 
     async with TestNatsBroker(broker) as br:
