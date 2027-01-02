@@ -2478,6 +2478,15 @@
 - 真跑：本地 POC 绿（LAST30DAYS_POC pin=
   0de4243f9600 files=216 lib=147 refs=18
   mock=complete + LEAFLET_POC version=1.9.4
-  geojson=2 dist=1112）；tools-verify 终态待回填。
-- 五条件：真装/真跑/入口/配套本地✓，CI 待终态，
+  geojson=2 dist=1112）；推恢复分支 ddd8db880 后
+  tools-verify run 53305770070 success @ddd8db880，
+  批次35步绿，日志 LAST30DAYS_POC pin=0de4243f9600
+  files=216 lib=147 refs=18 mock=complete +
+  LEAFLET_POC version=1.9.4 center=51.505,-0.09
+  zoom=13 geojson=2 dist=1112 + BATCH35_POC_OK。
+  守卫 4 passed（本机直跑，pytest 本机 OOM 如实）+
+  SBOM regen/--check 绿（1274→1276 组件）。真源站/
+  真地图瓦片接线 NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
