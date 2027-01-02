@@ -175,10 +175,11 @@ async def run_faststream(total: int) -> None:
             pass
         else:
             raise AssertionError("bad typed message must raise")
+        # mock only exists under the test broker (run 53256487080)
+        on_total.mock.assert_called_once()
     assert len(received) == 1, received
     assert received[0].total == total, received
     assert received[0].source == "temporal", received
-    on_total.mock.assert_called_once()
 
     out = faststream_spec_check(
         "jarvis.batch20.total,jarvis.batch20.done")
