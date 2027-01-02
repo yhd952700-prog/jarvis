@@ -12,3 +12,6 @@
 | approval-gate-verify workflow | PR路径触发;dispatch须workflow在默认分支,恢复分支上404 | 限制:合main后才可dispatch,未假装生效 |
 | 直接git push main/API合并 | 本地门禁拦不住有权限者直推;靠分支保护必需检查+流程 | 限制如实 |
 | 自动提醒 | 未接,巡检读台账 | 缺口 |
+| 自批伪造 | transition批准仅owner/controller且basis须引Hughes,agent自批拒绝 | 已修+负控;本地有写权限者仍可冒充controller=限制 |
+| token真实调用方 | 库级机制,CLI无authorize子命令,无真实merge脚本调用 | 缺口P2 |
+| production-release绑定 | 未绑workflow | 缺口P2 |

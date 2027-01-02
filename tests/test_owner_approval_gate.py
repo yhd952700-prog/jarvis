@@ -135,14 +135,14 @@ def test_negative_audit_write_failure_fail_closed(conn):
 
 
 def test_negative_commit_mismatch(conn):
-    oa.transition(conn, 1, "已批准", "Hughes 1批准", "CI+QG", "ctl",
+    oa.transition(conn, 1, "已批准", "Hughes 1批准", "CI+QG", "controller",
                   commit="aaa111")
     assert oa.entry_guard(conn, "merge-main", commit="bbb222")["allowed"] is False
     assert oa.entry_guard(conn, "merge-main", commit="aaa111")["allowed"] is True
 
 
 def test_negative_conditional_unmet(conn):
-    oa.transition(conn, 3, "附条件批准", "Hughes附条件", "evidence", "ctl",
+    oa.transition(conn, 3, "附条件批准", "Hughes附条件", "evidence", "controller",
                   conditions=["sbom", "signing"])
     assert oa.entry_guard(conn, "release",
                           conditions_met=["sbom"])["allowed"] is False
@@ -151,10 +151,10 @@ def test_negative_conditional_unmet(conn):
 
 
 def test_token_toctou_revocation_blocks(conn):
-    oa.transition(conn, 1, "已批准", "Hughes", "ev", "ctl", commit="c1")
+    oa.transition(conn, 1, "已批准", "Hughes", "ev", "controller", commit="c1")
     tok = oa.authorize(conn, item_id=1, commit="c1")["token"]
     assert oa.verify_token(conn, tok, commit="c1")["allowed"] is True
-    oa.transition(conn, 1, "已拒绝", "Hughes撤销", "ev", "ctl")
+    oa.transition(conn, 1, "已拒绝", "Hughes撤销", "ev", "controller")
     assert oa.verify_token(conn, tok, commit="c1")["allowed"] is False
 
 
@@ -167,7 +167,7 @@ def test_positive_ordinary_and_preparation_allowed(conn):
 
 def test_bypass_unknown_action_and_wrong_item(conn):
     assert oa.entry_guard(conn, "do-it-anyway")["allowed"] is False
-    oa.transition(conn, 1, "已批准", "Hughes", "ev", "ctl")
+    oa.transition(conn, 1, "已批准", "Hughes", "ev", "controller")
     # Item 1 approval never covers release/backend/other items.
     assert oa.entry_guard(conn, "release")["allowed"] is False
     assert oa.entry_guard(conn, "backend-switch")["allowed"] is False
@@ -175,3 +175,11 @@ def test_bypass_unknown_action_and_wrong_item(conn):
         "merge-main", "backend-switch", "release", "connect-account",
         "tuf-signing", "buy-ca", "buy-host", "switch-gate",
         "enable-alert", "switch-host", "bulk-install"}
+
+
+def test_no_self_approval_and_bypass_phrasings(conn):
+    with pytest.raises(ValueError):
+        oa.transition(conn, 1, "已批准", "self", "self", "any-agent")
+    for text in ("merge recovery branch into the formal branch",
+                 "把恢复分支合进主干", "gh pr merge 123", "正式包发出去"):
+        assert oa.check(conn, text)["allowed"] is False, text

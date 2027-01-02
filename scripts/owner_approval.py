@@ -62,9 +62,9 @@ ITEMS = [
 
 # Restricted action patterns per item (execution, not preparation).
 RESTRICTED = {
-    1: r"merge.{0,20}(to\s+)?main|合并.{0,10}(正式\s*)?main|push.{0,20}main",
+    1: r"merge.{0,30}(main|formal branch)|合并.{0,10}(正式\s*)?main|合进主干|push.{0,20}main|gh\s+pr\s+merge",
     2: r"backend\s+switch|production\s+switch|正式后端切换|生产(后端)?切换|切换正式(服务|后端|网关)",
-    3: r"formal\s+release|publish\s+release|正式发布|发布\s*Release|创建\s*Release",
+    3: r"formal\s+release|publish\s+release|正式发布|正式包发|发布\s*Release|创建\s*Release|gh\s+release\s+create",
     4: r"windows\s+real[- ]machine\s+acceptance|真机验收(提交|执行)",
     5: r"connect\s+(feishu|github|discord|slack|telegram|langfuse).{0,20}(token|key|account)|连接.{0,10}(飞书|账号|Key|Token)",
     6: r"enable\s+tuf\s+signing|启用.{0,10}TUF.{0,10}签名|生成\s*TUF.{0,6}密钥",
@@ -152,6 +152,11 @@ def transition(conn, item_id, to_status, basis, evidence, actor,
         raise ValueError(f"invalid status {to_status!r}")
     if not basis or not evidence or not actor:
         raise ValueError("basis, evidence and actor are required")
+    if to_status in APPROVED and actor not in ("owner", "controller"):
+        raise ValueError("only owner/controller may record an approval; "
+                         "agents cannot self-approve")
+    if to_status in APPROVED and "Hughes" not in basis and "主人" not in basis:
+        raise ValueError("approval basis must cite Hughes decision")
     init(conn)
     row = conn.execute("SELECT * FROM approvals WHERE id=?",
                        (item_id,)).fetchone()
