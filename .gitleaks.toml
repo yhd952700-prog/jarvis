@@ -19,7 +19,7 @@ regexes = [
   '''^poc\-setup\-token$''',
   '''^root\-pass\-12345$''',
   '''^tmp\-$''',
-  '''AK[I]AFAKEFAKEFAKEFAKE''',
+  '''AK(?:I)AFAKEFAKEFAKEFAKE''',
   '''(?i)(example|placeholder|changeme|your[-_ ]?(api[-_ ]?)?key)''',
   # Pinned paperclip upstream commit hash in dual-engine registry rows (not a secret);
   # baseline fingerprints are line-based and shift every dual batch.
@@ -58,7 +58,7 @@ regexes = [
   # clearly-fake test/workflow fixtures whose baseline fingerprints drifted
   # by line; exact-value anchored (any other value still blocks).
   '''^0123456789abcdef$''',
-  '''^AK[I]A1234567890ABCDEF$''',
+  '''^AK(?:I)A1234567890ABCDEF$''',
   '''^abc123def456$''',
   '''^ci\-observability\-scrape\-token$''',
   '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.$''',

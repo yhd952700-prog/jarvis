@@ -2710,7 +2710,11 @@ class ConversationStore:
                             fingerprint,
                             meta_extra={"watermark_seq": max_seq},
                         )
-                hits, total = index.search(text, limit=offset + limit)
+                # 会话搜索是子串口径：词间 AND（同 FTS5 降级面），
+                # 不能用知识库的 OR 召回——否则多词查询 total 膨胀
+                # 为任一词的命中并集（CI 53233898245 shard13）。
+                hits, total = index.search(
+                    text, limit=offset + limit, require_all_terms=True)
             except FullTextUnavailable as exc:
                 logger.warning(
                     "conversation tantivy unavailable, FTS5 fallback: %s", exc)

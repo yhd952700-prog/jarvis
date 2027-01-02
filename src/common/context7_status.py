@@ -56,11 +56,16 @@ def context7_status() -> Dict[str, Any]:
     }
 
 
+_LINE_CAP = 1024 * 1024
+
+
 def _readline(proc: subprocess.Popen, timeout: float) -> Optional[str]:
     ready, _, _ = select.select([proc.stdout], [], [], timeout)
     if not ready:
         return None
-    line = proc.stdout.readline()
+    # Bounded: an overlong newline-free line is truncated at the cap
+    # and then fails json.loads honestly, never accumulated whole.
+    line = proc.stdout.readline(_LINE_CAP)
     return line if line else None
 
 
@@ -86,7 +91,8 @@ def probe_context7_mcp(timeout: int = 180) -> Dict[str, Any]:
     proc = subprocess.Popen(
         ["npx", *PRESET_ARGS], stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, bufsize=1, env=env)
+        text=True, encoding="utf-8", errors="replace",
+        bufsize=1, env=env)
     try:
         def send(obj: Dict[str, Any]) -> None:
             proc.stdin.write(json.dumps(obj) + "\n")
@@ -116,7 +122,7 @@ def probe_context7_mcp(timeout: int = 180) -> Dict[str, Any]:
         tools: List[str] = [t.get("name", "") for t in
                             json.loads(line).get("result", {})
                             .get("tools", [])]
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         return {**base, "available": True, "passed": False,
                 "reason": f"context7 MCP probe failed: {exc}"}
     finally:

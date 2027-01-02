@@ -36,6 +36,7 @@ from .atomic_write import read_bounded_text
 import hashlib
 import json
 import logging
+import re
 import shutil
 import threading
 from pathlib import Path
@@ -201,17 +202,17 @@ class ScopedFullTextIndex:
 
     # -- write ----------------------------------------------------------
     def _add(self, tantivy, writer, doc: Dict[str, str]) -> None:
-        # doc already judged by index_value.validated_index_docs
+        # doc already judged by index_value.validated_index_docs.
+        # Empty title/body segment to "" by identity: calling
+        # segment_text("") per doc pays a sidecar judgement IPC
+        # per document (token_runs empty kind is uncached), which
+        # made a 500k-doc conversation rebuild take >30min
+        # (database-90ba6bd17436, run 53233939208 cancelled).
+        # Non-empty text still goes through the sole authority.
         writer.add_document(tantivy.Document(
             doc_id=doc["doc_id"],
             group_id=doc["group_id"],
             scope_id=self._scope_id,
-            # Empty title/body segment to "" by identity: calling
-            # segment_text("") per doc pays a sidecar judgement
-            # IPC per document (token_runs empty kind uncached),
-            # which made a 500k-doc rebuild take >30min
-            # (database-90ba6bd17436, run 53233939208 cancelled).
-            # Non-empty text still goes through the sole authority.
             title=segment_text(doc["title"]) if doc["title"] else "",
             body=segment_text(doc["body"]) if doc["body"] else "",
         ))
@@ -316,12 +317,18 @@ class ScopedFullTextIndex:
 
     # -- read -----------------------------------------------------------
     def search(
-        self, query: str, *, limit: int
+        self, query: str, *, limit: int,
+        require_all_terms: bool = False,
     ) -> Tuple[List[Tuple[str, float]], int]:
         """返回 ([(doc_id, score)] 按分降序, 总命中数)。
 
         查询词经 search_tokens 展开（中文 bigram/拉丁词），
         title/body 两字段 OR、title boost 3（同 FTS5 标题加权）。
+        默认词间 OR（知识库召回排序口径）；``require_all_terms``
+        时每词必须在 title/body 之一命中（词间 AND，会话搜索
+        子串口径，同其 FTS5 降级面的 AND 短语——CI
+        53233898245 shard13：OR 让「问题 7-3」命中全部 300 行
+        含「问题」的 user 行，total 与小命中集契约相悖）。
         无可用查询词返回 ([], 0)；tantivy 不可用抛
         FullTextUnavailable 由调用方降级。
         """
@@ -332,6 +339,17 @@ class ScopedFullTextIndex:
         if judged_query is None:
             return [], 0
         terms = query_terms(judged_query)
+        # 索引侧 segment_text 保留「7-3」整词，但 tantivy 默认
+        # 分词入索引时按标点切成 7/3 两 token；查询词不做同口径
+        # 再切分，term_query("7-3") 永远零命中（AND 口径下整查
+        # 归零，OR 口径下被其它词掩盖）。按非字母数字边界切分、
+        # 去重保序，与索引 token 对齐。
+        split_terms: List[str] = []
+        for term in terms:
+            for part in re.split(r"[^0-9A-Za-z\u0080-\uffff]+", term):
+                if part and part not in split_terms:
+                    split_terms.append(part)
+        terms = split_terms
         if not terms:
             return [], 0
         tantivy = _load_tantivy()
@@ -344,15 +362,25 @@ class ScopedFullTextIndex:
                 schema = index.schema
                 subqueries = []
                 for term in terms:
+                    field_query = tantivy.Query.boolean_query([
+                        (
+                            tantivy.Occur.Should,
+                            tantivy.Query.boost_query(
+                                tantivy.Query.term_query(
+                                    schema, "title", term),
+                                3.0),
+                        ),
+                        (
+                            tantivy.Occur.Should,
+                            tantivy.Query.term_query(
+                                schema, "body", term),
+                        ),
+                    ])
                     subqueries.append((
-                        tantivy.Occur.Should,
-                        tantivy.Query.boost_query(
-                            tantivy.Query.term_query(schema, "title", term),
-                            3.0),
-                    ))
-                    subqueries.append((
-                        tantivy.Occur.Should,
-                        tantivy.Query.term_query(schema, "body", term),
+                        tantivy.Occur.Must
+                        if require_all_terms
+                        else tantivy.Occur.Should,
+                        field_query,
                     ))
                 parsed = tantivy.Query.boolean_query(subqueries)
                 searcher = index.searcher()

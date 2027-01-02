@@ -32,6 +32,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict
 
+from .atomic_write import read_bounded_text
+
 __all__ = ["PINNED_VERSION", "PRESET_ARGS", "TELEMETRY_ENV",
            "SUITE_CONFIG", "promptfoo_status", "run_promptfoo_suite"]
 
@@ -63,7 +65,9 @@ def promptfoo_status() -> Dict[str, Any]:
         "note": "status exit; input run in promptfoo-check runs "
                 "the fixed deterministic suite (echo provider, "
                 "no model, no grader spend) via pinned npx, "
-                "telemetry hard-off; model-graded evaluation "
+                "telemetry hard-off; promptfoo is not bundled "
+                "or installed (dev-only pinned npx preset); "
+                "model-graded evaluation "
                 "needs Hughes approval, a Hughes-chosen grader "
                 "and own/authorised targets only",
     }
@@ -99,7 +103,8 @@ def run_promptfoo_suite(timeout: int = 900) -> Dict[str, Any]:
         try:
             proc = subprocess.run(
                 cmd, env=env, cwd=str(SUITE_CONFIG.parents[2]),
-                text=True, capture_output=True, timeout=timeout)
+                text=True, encoding="utf-8", errors="replace",
+                capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return {**base, "available": True, "passed": False,
                     "reason": "timeout waiting for promptfoo eval"}
@@ -109,12 +114,13 @@ def run_promptfoo_suite(timeout: int = 900) -> Dict[str, Any]:
                               f"{proc.returncode}",
                     "stderr_tail": proc.stderr[-2000:]}
         try:
-            data = json.loads(out.read_text(encoding="utf-8"))
+            data = json.loads(read_bounded_text(out))
             stats = data["results"]["stats"]
             successes = int(stats["successes"])
             failures = int(stats["failures"])
             errors = int(stats.get("errors", 0))
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError,
+                RecursionError) as exc:
             return {**base, "available": True, "passed": False,
                     "reason": f"promptfoo output unreadable: {exc}"}
     return {**base, "available": True,

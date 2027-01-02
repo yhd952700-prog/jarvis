@@ -65,8 +65,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "b232647f32a98b45c8d5b6bb84c4b86c2056f3c69b5576d769c126f4c7f29e56",
-      "size": 36414,
+      "sha256": "8fbe1578aa64574d94f80ac3771c999df17df90264b961231a36f3c78501047a",
+      "size": 38144,
       "source": "scripts/verify_dependency_declaration_surface.py",
       "target": "scripts/verify_dependency_declaration_surface.py"
     },
@@ -295,10 +295,10 @@
       "target": "release-gate/lgpl_materials.py"
     }
   ],
-  "git_author": "Jarvis",
-  "reason": "CI 53176648993 cluster A: sync 4 exact lock copies drifted by legit script evolution (autonomous docs surface, sqlite connection discipline) restamp seq6; seq5 stamp-log line was missing, chain resumes from seq4",
+  "git_author": "King Ye",
+  "reason": "CI 53233898245 shard10: sync exact lock copy verify_dependency_declaration_surface drifted by a62fef2 dep-surface gate evolution, restamp seq7 bookkeeping (MANIFEST/CURRENT/STAMP-LOG)",
   "schema": "liuhao.release-lock/1",
-  "seq": 6,
-  "source_commit": "fdcb6ef446d68a2ae4867ef88726ddaf93e4beea",
-  "stamped_at": "2027-01-01T18:27:46+00:00"
+  "seq": 7,
+  "source_commit": "fe0a6e47f6f5faf8dc5619d76b437d8f976fb33f",
+  "stamped_at": "2027-01-02T02:29:27+00:00"
 }

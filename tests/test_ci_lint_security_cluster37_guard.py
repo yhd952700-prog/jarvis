@@ -27,7 +27,10 @@ def test_gitleaks_cluster37_allowlist_entries_are_exact_anchored():
     marker = "ci-lint-security-cluster37"
     assert marker in toml
     block = toml.split(marker, 1)[1]
-    entries = re.findall(r"'''([^']+)'''", block.split("]", 1)[0])
+    # CI 53233898245: an entry containing "]" (AK[I]A...) truncated the
+    # old split("]") parse to 1 entry; the array closes with "]" at
+    # line start, entries never contain a newline.
+    entries = re.findall(r"'''([^']+)'''", block.split("\n]", 1)[0])
     assert len(entries) >= 12, entries
     for entry in entries:
         assert entry.startswith("^") and entry.endswith("$"), entry

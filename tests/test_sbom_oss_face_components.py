@@ -52,6 +52,7 @@ EXPECTED = {
     "keycloak": ("26.8.4", "excluded"),
     "infisical": ("v0.167.32", "excluded"),
     "polars": ("2.2.0", "optional"),
+    "context7-mcp": ("4.9.22", "excluded"),
 }
 
 

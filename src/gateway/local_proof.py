@@ -627,7 +627,6 @@ class _Broker:
         except OSError:
             pass
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._socket = server
         try:
             server.bind(self.name)
             os.chmod(self.name, 0o600)
@@ -635,6 +634,22 @@ class _Broker:
             server.settimeout(0.5)
         except OSError:
             logger.warning("本机证明 Unix socket 启动失败 %s", self.name, exc_info=True)
+            server.close()
+            return
+        # 就绪标记只能在 listen 成功后发布：此前赋值让
+        # wait_until_ready 在 bind/listen 前假就绪，客户端
+        # connect 撞上未监听 socket 直接 ConnectionRefused
+        # （CI 53233898245 shard20，负载下竞态必现）。
+        self._socket = server
+        if self._stop.is_set():
+            # stop() 在 listen 前到达时拿不到 socket 关：自关自清，
+            # 不留监听 socket 与 socket 文件。
+            self._socket = None
+            server.close()
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
             return
         while not self._stop.is_set():
             try:
