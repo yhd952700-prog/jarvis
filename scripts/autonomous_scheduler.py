@@ -489,6 +489,15 @@ SEED = [
      "langgraph + langfuse whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch19 claimed, buffer
+    # upcoming empty: next 714 winner faces (durable workflow /
+    # typed messaging division temporal + faststream, both
+    # class-1, faststream preset already in place, DBOS durable
+    # face already delivered, division to prove).
+    ("sbom", "179/714 OSS ledger winner batch 20: durable/messaging faces", 2, "heavy",
+     "temporal + faststream whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

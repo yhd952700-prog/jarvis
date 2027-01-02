@@ -55,6 +55,11 @@ on:
       - "src/common/polars_status.py"
       - "src/common/analytics_query.py"
       - "tests/test_data_engine_batch18.py"
+      - "scripts/agent_graph_tracing_poc.py"
+      - "packaging/ci-agent-graph-tracing-poc-requirements.txt"
+      - "src/common/langgraph_status.py"
+      - "src/common/langfuse_status.py"
+      - "tests/test_agent_graph_tracing_batch19.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -207,6 +212,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-data-engine-poc-requirements.txt
           python scripts/data_engine_poc.py
+
+      - name: langgraph + langfuse whole-package POC (batch 19)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-agent-graph-tracing-poc-requirements.txt
+          python scripts/agent_graph_tracing_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

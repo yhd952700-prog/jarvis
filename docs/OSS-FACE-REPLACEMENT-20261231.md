@@ -1627,3 +1627,43 @@
 - 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## Agent 图/追踪面分工（2027-01-01，SBOM赢家批次19，不销账）
+- 许可证先行逐家核原文：langgraph 1.3.6 MIT（wheel
+  licenses/LICENSE 逐字，Copyright (c) 2024 LangChain,
+  Inc.；uv.lock 传递钉 1.3.6、非直接运行依赖）、
+  langfuse SDK 5.4.0 MIT（wheel licenses/LICENSE 逐字，
+  Copyright (c) 2022 Finto Technologies；服务端/ee
+  企业代码永不拿，pyproject 直接声明 >=5.4.0、uv.lock
+  钉 5.4.0）。
+- 分工裁定防第二权威：langgraph=整套官方真跑证明
+  （StateGraph 条件边/InMemorySaver 检查点/interrupt
+  恢复/状态历史），但 B-15 shadow 已删不复活、src
+  零 langgraph import、Jarvis Agent 循环留运行权威，
+  本批只补单出口 langgraph_status + 可点入口
+  langgraph-check 状态-only，切换待 QG/Hughes 裁定；
+  langfuse=LLM 可观测 SDK 唯一权威（单出口
+  langfuse_status + 入口 langfuse-check 状态-only
+  不变），OTel 留唯一追踪权威、Opik 留 LLM 评估
+  权威。两面互不替代：图执行证明归 langgraph POC，
+  LLM 追踪归 langfuse SDK。
+- 删自研 0 行（如实）：无手写图引擎/tracing 客户端
+  余面可删（shadow 早删），本批只补 langgraph
+  入口缺口与整套真跑交叉证明。
+- 配套同批：NOTICE/oss-registry（两家批次19 分工
+  登记）/SBOM（langgraph 组件缺口补齐 regen 核对、
+  langfuse 已在册）/守卫
+  tests/test_agent_graph_tracing_batch19.py/四类队列
+  （两家留1类分工登记）/tools-verify 步（哈希钉版
+  packaging/ci-agent-graph-tracing-poc-requirements.txt
+  整装）。缓冲 upcoming 空，批次20 temporal+faststream
+  种子已补（scheduler SEED）。
+- 真跑：本地 POC 先行（隔离 venv 哈希钉版整装，
+  langgraph 图 interrupt 恢复 total=50、langfuse
+  span/generation/score 捕获 score=50 交叉一致）；
+  tools-verify Actions 终态待推恢复分支验，CI 绿前
+  五条件 CI 项标待验。真 Langfuse host+密钥、Agent
+  循环切换 langgraph NOT_VERIFIED（待 QG/Hughes 裁定）。
+- 五条件：真装✓（哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI△（待 Actions 终态，整仓终态另计）。
+  不销账，送 QG。

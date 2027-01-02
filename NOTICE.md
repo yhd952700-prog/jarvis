@@ -1382,12 +1382,27 @@ e2b (MIT, Python SDK 2.68.1; upstream repo Apache-2.0): cloud
 sandbox status for `src/common/e2b_sandbox.py`, used unmodified as a
 library; declared in pyproject.toml.
 langfuse (MIT, Copyright (c) 2022 Finto Technologies, Python SDK
-5.4.0): LLM observability status for `src/common/langfuse_status.py`,
-used unmodified as a library; server and ee/ enterprise code not
+5.4.0, wheel licenses/LICENSE verbatim): LLM observability status
+for `src/common/langfuse_status.py`, entry langfuse-check, used
+unmodified as a library; server and ee/ enterprise code not
 taken; declared in pyproject.toml.
 SBOM winner batch 6 (2027-01-01) exercises the SDK whole official
 usage in CI only; Prometheus server (Apache-2.0, v2.53.3 digest
 pin) is likewise a CI fixture only, not bundled or shipped.
+SBOM winner batch 19 division - langfuse stays LLM observability
+SDK authority (OTel sole tracing authority), whole official
+span/generation/score POC in Actions cross-checked against the
+langgraph graph total, zero deletion honest, not repaid, QG owed.
+
+langgraph (MIT, Copyright (c) 2024 LangChain, Inc., 1.3.6, wheel
+licenses/LICENSE verbatim): pinned preset only, status single
+exit `src/common/langgraph_status.py`, entry langgraph-check;
+not a direct runtime dependency, not bundled by default, B-15
+shadow loop stays deleted and src/ keeps zero langgraph imports,
+Jarvis agent loop stays runtime authority. SBOM winner batch 19
+division - whole official StateGraph/checkpoint/interrupt POC in
+Actions only, switching the agent loop NOT_VERIFIED pending
+QG/Hughes ruling, zero deletion honest, not repaid, QG owed.
 pywhispercpp (MIT, Copyright (c) 2023 Abdeladim Sadiki, 1.5.3):
 whisper.cpp/ggml binding declared in the voice extra as the STT
 fallback behind faster-whisper, status probe in

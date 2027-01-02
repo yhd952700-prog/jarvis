@@ -228,6 +228,9 @@ _CATALOG = [
      "不回显密钥）", "e2b", "MIT"),
     ("langfuse-check", "LLM 追踪状态（Langfuse SDK 是否已配置，只查状态"
      "不发数据、不回显密钥，企业版 ee 不拿）", "langfuse", "MIT"),
+    ("langgraph-check", "LangGraph 状态（MIT 官方包钉版与不作第二"
+     "Agent 权威结论，只查状态不跑图、不调模型）",
+     "langgraph", "MIT"),
     ("docling-doc", "Docling 文档校验（粘贴 DoclingDocument JSON，"
      "验结构并渲染 Markdown，只装 slim 基础版不带 OCR 模型）",
      "docling-slim", "MIT"),
@@ -881,6 +884,7 @@ _EXAMPLES: Dict[str, Any] = {
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", {}),
     "sandbox-check": ("输入 status 查云沙箱配置状态", "status", {}),
     "langfuse-check": ("输入 status 查 Langfuse 配置状态", "status", {}),
+    "langgraph-check": ("输入 status 查 LangGraph 钉版与分工结论", "status", {}),
     "sherpa-check": ("输入 status 查语音引擎状态", "status", {}),
     "garak-check": ("输入 status 查红队扫描状态", "status", {}),
     "whisper-cpp-check": ("输入 status 查 whisper.cpp 后路状态", "status", {}),
@@ -3333,6 +3337,17 @@ def _run_langfuse_check(text: str,
     return status
 
 
+def _run_langgraph_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.langgraph_status import langgraph_status
+
+    if options:
+        raise _bad("langgraph-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("langgraph-check text must be: status")
+    return langgraph_status()
+
+
 def _run_sherpa_check(text: str,
                       options: Dict[str, Any]) -> Dict[str, Any]:
     from src.voice.sherpa_probe import sherpa_status
@@ -5434,6 +5449,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "html-date": _run_html_date,
     "sandbox-check": _run_sandbox_check,
     "langfuse-check": _run_langfuse_check,
+    "langgraph-check": _run_langgraph_check,
     "docling-doc": _run_docling_doc,
     "sherpa-check": _run_sherpa_check,
     "garak-check": _run_garak_check,

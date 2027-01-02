@@ -766,6 +766,15 @@ OSS_FACE_COMPONENTS = (
      "entry); not in default bundle, SQLite ledger truth",
      "https://github.com/duckdb/duckdb",
      "data-analysis", "optional"),
+    ("langgraph", "1.3.6", "MIT",
+     "pkg:pypi/langgraph@1.3.6",
+     "OSS agent graph batch 19 whole official StateGraph/"
+     "checkpoint/interrupt POC pinned preset (tools-verify "
+     "Actions, single exit langgraph_status, langgraph-check "
+     "entry); not a direct runtime dependency, not bundled, "
+     "B-15 shadow stays deleted, Jarvis agent loop authority",
+     "https://github.com/langchain-ai/langgraph",
+     "agent", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

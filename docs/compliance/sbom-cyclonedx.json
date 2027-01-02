@@ -13460,6 +13460,34 @@
       "version": "5.4.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/langgraph@1.3.6",
+      "name": "langgraph",
+      "version": "1.3.6",
+      "description": "OSS agent graph batch 19 whole official StateGraph/checkpoint/interrupt POC pinned preset (tools-verify Actions, single exit langgraph_status, langgraph-check entry); not a direct runtime dependency, not bundled, B-15 shadow stays deleted, Jarvis agent loop authority",
+      "scope": "excluded",
+      "purl": "pkg:pypi/langgraph@1.3.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/langchain-ai/langgraph"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L2827",
       "description": "requirements line 2827: lark==1.3.1",
       "externalReferences": [
