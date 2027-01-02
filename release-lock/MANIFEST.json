@@ -121,8 +121,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "fdbf0975771c074ff7ab27a22877f608b277511ca8abe4e9ca7d404e2173febb",
-      "size": 74469,
+      "sha256": "b9071d9cccbcf2182a9cc1ddef65e8beb5b475ebfe193462347d6b7e3cdb4ce4",
+      "size": 74223,
       "source": "scripts/acceptance/local_attack_surface_e2e.py",
       "target": "scripts/acceptance/local_attack_surface_e2e.py"
     },
@@ -296,9 +296,9 @@
     }
   ],
   "git_author": "King Ye",
-  "reason": "database-ce278eaeecfd batch3 fix: sync exact lock copy local_attack_surface_e2e (installer orphan-sweep spec re-aim, ACE non-empty check), restamp seq9",
+  "reason": "database-ce278eaeecfd batch3 fix2: sync exact lock copy local_attack_surface_e2e (win32 DACL readback, orphan-sweep needle), restamp seq10",
   "schema": "liuhao.release-lock/1",
-  "seq": 9,
-  "source_commit": "f8e83569ff66c20b0e82eabac8622a68a0d813b4",
-  "stamped_at": "2027-01-02T07:56:24+00:00"
+  "seq": 10,
+  "source_commit": "482fbd7e269c298b1b64004ede5f84bef82e8ee5",
+  "stamped_at": "2027-01-02T08:07:15+00:00"
 }

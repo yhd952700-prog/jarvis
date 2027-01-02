@@ -695,59 +695,45 @@ def case_loopback_ports(report: Report, inst: Instance, token: str) -> None:
 # ⑤ 安装副本 ACL：读回 DACL
 # --------------------------------------------------------------------------- #
 
-def _powershell_json(script: str) -> Any:
-    proc = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;" + script,
-        ],
-        capture_output=True,
-        timeout=60,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            "powershell failed: "
-            + proc.stderr.decode("utf-8", "replace")[:400]
-        )
-    raw = proc.stdout
-    for encoding in ("utf-8-sig", locale_encoding()):
-        try:
-            text = raw.decode(encoding).strip()
-            if text:
-                return json.loads(text)
-        except (UnicodeDecodeError, ValueError):
-            continue
-    raise RuntimeError(f"cannot parse ACL output: {raw[:200]!r}")
-
-
-def locale_encoding() -> str:
-    import locale
-
-    return locale.getpreferredencoding(False) or "utf-8"
-
-
 def read_acl(path: Path) -> Dict[str, Any]:
-    """读回文件 DACL：AreAccessRulesProtected + 每条 ACE 的 SID/名称。"""
-    quoted = "'" + str(path).replace("'", "''") + "'"
-    script = (
-        f"$p = {quoted};"
-        "$a = Get-Acl -LiteralPath $p;"
-        "$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value;"
-        "$e = @($a.Access | ForEach-Object {"
-        " [pscustomobject]@{"
-        "  Sid = $_.IdentityReference.Translate("
-        "[System.Security.Principal.SecurityIdentifier]).Value;"
-        "  Name = $_.IdentityReference.Value;"
-        "  Inherited = [bool]$_.IsInherited"
-        " }"
-        "});"
-        "[pscustomobject]@{ Me = $me; Protected = [bool]$a.AreAccessRulesProtected;"
-        " Entries = $e } | ConvertTo-Json -Depth 5 -Compress"
-    )
-    return _powershell_json(script)
+    """读回文件 DACL：protected 位 + 每条 ACE 的 SID/继承标志。
+
+    Win32 GetFileSecurity readback. The previous PowerShell
+    Get-Acl reader returned protected=False with zero ACEs on
+    the windows-2022 runner (run 53269057195) for files whose
+    is_restricted_to_current_user readback asserted True in
+    the seed step, so it cannot be the evidence reader.
+    """
+    import win32api
+    import win32security
+
+    descriptor = win32security.GetFileSecurity(
+        str(path), win32security.DACL_SECURITY_INFORMATION)
+    control, _revision = descriptor.GetSecurityDescriptorControl()
+    dacl = descriptor.GetSecurityDescriptorDacl()
+    entries = []
+    if dacl is not None:
+        for index in range(dacl.GetAceCount()):
+            (_ace_type, ace_flags), _mask, ace_sid = dacl.GetAce(index)
+            sid_text = win32security.ConvertSidToStringSid(ace_sid)
+            entries.append({
+                "Sid": sid_text,
+                "Name": sid_text,
+                "Inherited": bool(ace_flags & 0x10),
+            })
+    tok = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32security.TOKEN_ALL_ACCESS)
+    try:
+        me_sid = win32security.GetTokenInformation(
+            tok, win32security.TokenUser)[0]
+        me = win32security.ConvertSidToStringSid(me_sid)
+    finally:
+        tok.Close()
+    return {
+        "Me": me,
+        "Protected": bool(control & win32security.SE_DACL_PROTECTED),
+        "Entries": entries,
+    }
 
 
 def _foreign_entries(entries: List[Dict[str, Any]], me: str) -> List[Dict[str, Any]]:
@@ -1697,7 +1683,7 @@ def _installer_spec_audit(text: str) -> Dict[str, bool]:
             "regquerystringvalue(hkcu" in clean
             and "currentversion\\run" in clean
             and "jarvisaios" in clean
-            and "expandconstant('{app}' + '\\')" in clean
+            and "expandconstant('{app}') + '\\'" in clean
             and "regdeletevalue(hkcu" in clean
         ),
     }
