@@ -77,6 +77,10 @@ def main():
         conf["identifier"] = "com.jarvis.poc"
         conf["productName"] = "poc"
         conf.setdefault("build", {})["frontendDist"] = "../dist"
+        # Static dist is prebuilt; init defaults beforeBuild
+        # to `npm run build` (run 53270019437 root cause).
+        conf["build"]["beforeBuildCommand"] = ""
+        conf["build"]["beforeDevCommand"] = ""
         conf_p.write_text(json.dumps(conf, indent=2))
         icons = root / "src-tauri" / "icons"
         icons.mkdir(exist_ok=True)
