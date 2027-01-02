@@ -46,7 +46,7 @@ MAX_HIT_SCORE = 1e9
 
 _SOURCE_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-_META_KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
+_META_KEY_RE = _SOURCE_RE
 RESERVED_META_KEYS = frozenset({"schema", "scope_id", "fingerprint"})
 _DOS_RESERVED = WINDOWS_RESERVED_STEMS
 
