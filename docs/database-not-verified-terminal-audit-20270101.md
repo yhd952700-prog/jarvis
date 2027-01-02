@@ -70,8 +70,15 @@ its evidence line (guard
   project venv, JARVIS_SMOKE_HEADLESS_PYTHON override, missing
   interpreter still fails (LIFESPAN_SMOKE_EVIDENCE).
 
-Actions evidence pending dispatch: NOT_VERIFIED until a recorded
-successful `operator-scripts-e2e` run id is written here.
+VERIFIED 2027-01-01 (database-f93d236e8785): run `53247523557`
+success @`08b1f64b2`, all six steps green with evidence lines
+BENCH_AUDIT_CHAIN_EVIDENCE rows=500 verified_rows=500
+bytes_per_row=671.74, FORENSICS_EVIDENCE events=12 principals=3
+store sha256 unchanged, LOG_LEAK_SCAN_EVIDENCE self_test=PASS
+clean_hits=0, UPGRADE_DRILL_EVIDENCE checks=20/20,
+AUDIT_CHAIN_KEY_EVIDENCE checks=49 failed=0,
+LIFESPAN_SMOKE_EVIDENCE passed=23 total=23 (headless
+desktop1440/mobile390 zero pageerrors).
 
 Still PINNED NOT_VERIFIED, per-script disposition (batch 2/3
 seeds in the scheduler pool):
@@ -168,8 +175,8 @@ above truly run the same code. It does not upgrade item 3.
 
 Exactly three live NOT_VERIFIED debts, each with owner + unlock:
 cross-version archive face (item 1, needs a real 0.1.0 archive
-nobody has), four operator scripts still pinned plus six batch-1
-faces awaiting a recorded Actions run (item 2), whole-CI terminal +
+nobody has), four operator scripts still pinned (item 2 batch
+2/3; six batch-1 faces VERIFIED run `53247523557`), whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions).
 PG concurrency (item 4) closed by run `53246896700` above.
 Seven-debt repayment is not claimed.
