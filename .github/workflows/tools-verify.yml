@@ -142,6 +142,10 @@ on:
       - "src/common/miniskydive_status.py"
       - "src/common/obsidian_skills_status.py"
       - "tests/test_miniskydive_obsidian_skills_batch37.py"
+      - "scripts/open_code_review_pansalegrand_poc.py"
+      - "src/common/open_code_review_status.py"
+      - "src/common/pansalegrand_status.py"
+      - "tests/test_open_code_review_pansalegrand_batch38.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -459,3 +463,6 @@ jobs:
 
       - name: miniskydive + obsidian-skills whole-official POC (batch 37)
         run: python scripts/miniskydive_obsidian_skills_poc.py
+
+      - name: open-code-review + pansalegrand whole-official POC (batch 38)
+        run: python scripts/open_code_review_pansalegrand_poc.py

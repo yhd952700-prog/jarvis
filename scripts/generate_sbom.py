@@ -1123,6 +1123,30 @@ OSS_FACE_COMPONENTS = (
      "app and paid Sync/Publish not taken, not bundled",
      "https://github.com/obsidianmd/obsidian-skills",
      "skills", "excluded"),
+    ("open-code-review", "1.15.7", "Apache-2.0",
+     "pkg:github/alibaba/open-code-review@1781368811e4f3f99",
+     "OSS review/agent batch 38 open-code-review preset "
+     "proven whole in Actions POC (pinned commit fetch, "
+     "1530 files, 658 Go files, official Node "
+     "launcher/version tests, single exit "
+     "open_code_review_status, open-code-review-check "
+     "entry); queue class-2 preset only, agent_value "
+     "judged_code_review_run sole review admission, "
+     "approval gate sole outbound authority, not bundled",
+     "https://github.com/alibaba/open-code-review",
+     "code-review", "excluded"),
+    ("pansalegrand", "0.7.3-dev.14", "Apache-2.0",
+     "pkg:github/PansaLegrand/open-source-skydive@13652944c9f6f952f",
+     "OSS review/agent batch 38 pansalegrand preset "
+     "proven whole in Actions POC (pinned commit fetch, "
+     "462 files, 220 Rust files, official Node "
+     "gate/align tests 17 pass, single exit "
+     "pansalegrand_status, pansalegrand-check entry); "
+     "queue class-2 preset only, approval gate sole "
+     "execution authority, screen_value/interrupt sole "
+     "frame/interrupt judgement, not bundled",
+     "https://github.com/PansaLegrand/open-source-skydive",
+     "desktop-agent", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

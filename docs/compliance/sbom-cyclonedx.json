@@ -19061,6 +19061,34 @@
       "version": "1.32.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/alibaba/open-code-review@1781368811e4f3f99",
+      "name": "open-code-review",
+      "version": "1.15.7",
+      "description": "OSS review/agent batch 38 open-code-review preset proven whole in Actions POC (pinned commit fetch, 1530 files, 658 Go files, official Node launcher/version tests, single exit open_code_review_status, open-code-review-check entry); queue class-2 preset only, agent_value judged_code_review_run sole review admission, approval gate sole outbound authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/alibaba/open-code-review@1781368811e4f3f99",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/alibaba/open-code-review"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L3971",
       "description": "requirements line 3971: openai==2.54.0",
       "externalReferences": [
@@ -20818,6 +20846,34 @@
       "purl": "pkg:pypi/pangu@7.0.0",
       "type": "library",
       "version": "7.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/PansaLegrand/open-source-skydive@13652944c9f6f952f",
+      "name": "pansalegrand",
+      "version": "0.7.3-dev.14",
+      "description": "OSS review/agent batch 38 pansalegrand preset proven whole in Actions POC (pinned commit fetch, 462 files, 220 Rust files, official Node gate/align tests 17 pass, single exit pansalegrand_status, pansalegrand-check entry); queue class-2 preset only, approval gate sole execution authority, screen_value/interrupt sole frame/interrupt judgement, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:github/PansaLegrand/open-source-skydive@13652944c9f6f952f",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/PansaLegrand/open-source-skydive"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "type": "library",

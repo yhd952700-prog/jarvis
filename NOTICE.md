@@ -1161,6 +1161,33 @@ stays sole vault write admission authority, skill
 catalogue stays sole shipped skill authority, queue
 class 2, not repaid QG owed.
 
+open-code-review (alibaba/open-code-review, Apache-2.0
+verbatim LICENSE Apache License Version 2.0 January
+2004 at pinned commit 1781368811e4f3f99): pinned
+code-review preset 1.15.7, status entry
+open-code-review-check only; not bundled, src zero
+import. SBOM winner batch 38 division: proven whole
+in Actions POC (1530 files at pin, 658 Go files,
+official Node launcher/version tests, no LLM/review/
+outbound run), agent_value judged_code_review_run
+stays sole review admission authority, approval gate
+stays sole outbound authority, queue class 2, not
+repaid QG owed.
+
+pansalegrand (PansaLegrand/open-source-skydive,
+Apache-2.0 verbatim LICENSE Apache License Version
+2.0 January 2004 plus NOTICE Copyright 2026 Open
+Source Skydive contributors at pinned commit
+13652944c9f6f952f): pinned desktop-agent preset
+0.7.3-dev.14, status entry pansalegrand-check only;
+not bundled, src zero import. SBOM winner batch 38
+division: proven whole in Actions POC (462 files at
+pin, 220 Rust files, official Node gate/align tests
+17 pass, no desktop action executed), approval gate
+stays sole execution authority, screen_value/
+interrupt stays sole frame/interrupt judgement,
+queue class 2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

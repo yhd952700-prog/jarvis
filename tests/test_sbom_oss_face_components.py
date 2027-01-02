@@ -87,6 +87,8 @@ EXPECTED = {
     "mermaid": ("13.0.0", "excluded"),
     "miniskydive": ("0.2.1", "excluded"),
     "obsidian-skills": ("1.2.4", "excluded"),
+    "open-code-review": ("1.15.7", "excluded"),
+    "pansalegrand": ("0.7.3-dev.14", "excluded"),
 }
 
 

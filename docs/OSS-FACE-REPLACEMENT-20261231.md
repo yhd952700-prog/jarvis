@@ -2605,3 +2605,62 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态
   另计）。不销账，送 QG。
+
+## 代码审查/桌面副驾面分工（2027-01-02，SBOM赢家批次38，不销账）
+- 许可证先行逐家核原文：open-code-review Apache-2.0
+  （alibaba/open-code-review v1.15.7 钉版 commit
+  1781368811e4f3f99，LICENSE 逐字 Apache License
+  Version 2.0 January 2004，package.json
+  @alibaba-group/open-code-review license
+  Apache-2.0）、pansalegrand Apache-2.0
+  （PansaLegrand/open-source-skydive 0.7.3-dev.14
+  钉版 commit 13652944c9f6f952f，LICENSE 逐字
+  Apache License Version 2.0 January 2004 + NOTICE
+  Copyright 2026 Open Source Skydive contributors）。
+  两家皆四类队列 2 类，种子查重复：批次1-37 各面
+  已做、两家仅有 2026-12-29 审计判定（agent_value
+  审查准入已落地、单次许可判定已删不复活）、无
+  登记/入口，parse/pathvalidate/pint 已登记声明
+  跳过。
+- 分工裁定防第二权威：open-code-review 整套官方
+  真跑证明（钉版 fetch 1530 文件、658 Go 文件、
+  409 Go 测试、2 技能 frontmatter、官方 Node
+  launcher/version 测试 pass）后钉版预置单出口
+  open_code_review_status + 可点入口
+  open-code-review-check 状态-only，agent_value
+  judged_code_review_run 留唯一审查准入权威、
+  审批门留唯一对外权威，仓库自带规则绝不信任、
+  自动外发评论绝不拿，无 LLM/无审查/无 diff
+  外发，src 零 import；pansalegrand 整套官方
+  真跑证明（钉版 fetch 462 文件、220 Rust
+  文件、3 crates、官方 Node gate/align 测试
+  17 pass、无桌面动作）后单出口
+  pansalegrand_status + 入口 pansalegrand-check，
+  审批门留唯一执行权威、screen_value/interrupt
+  留唯一发帧/打断判定权威，无审批常规动作直跑
+  与未签名开发预览分发绝不拿。真审查/真桌面
+  接线 NOT_VERIFIED。
+- 删自研 0 行（如实）：审计判定面已是唯一权威，
+  无手写余面可删，本批只补两家整套真跑证明与
+  单出口/入口、SBOM 缺口（两家均未登记，excluded
+  组件补齐）。
+- 配套同批：NOTICE/oss-registry（open-code-review+
+  pansalegrand 批次38 登记）/SBOM（两家 excluded
+  组件缺口补齐 regen+--check，1280→1282 组件）/
+  守卫 tests/test_open_code_review_pansalegrand_batch38.py/
+  四类队列（open-code-review/pansalegrand 留2类分工
+  登记）/tools-verify 步（双钉版 commit fetch）。
+  缓冲 upcoming 空，批次39 pendulum+pyinstrument
+  种子已补（scheduler SEED，核重复：批次1-38
+  各面已做、两家皆 2 类无登记/入口，parse/
+  pathvalidate/phonenumbers/pint/py3langid/
+  pycryptodome/pygments 已登记声明，跳过）。
+- 真跑：本地 POC 绿（OPEN_CODE_REVIEW_POC
+  pin=1781368811e4 files=1530 go=658 go_tests=409
+  skills=2 node_tests=pass2 + PANSALEGRAND_POC
+  pin=13652944c9f6 files=462 rs=220 crates=3
+  node_tests=pass17 + BATCH38_POC_OK）；tools-verify
+  终态待推恢复分支后回填。真审查/真桌面接线
+  NOT_VERIFIED。
+- 五条件：真装✓（钉版 fetch）真跑✓（POC 面）
+  入口✓ 配套✓ CI 待终态回填。不销账，送 QG。
