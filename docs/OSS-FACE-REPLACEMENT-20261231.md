@@ -2166,6 +2166,19 @@
   空，批次31 astryx+caddy 种子已补（scheduler SEED，
   核重复：批次1-30 各面已做、两家皆 2 类无登记/入口，
   argon2-cffi/astral 已登记声明跳过）。
-- 真跑：tools-verify dispatch 待终态回填。
-- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+- 真跑：tools-verify run 53287152532 success
+  @5ccefea74，assistant-ui+anarlog 步绿
+  （ASSISTANT_UI_ANARLOG_POC assistant-ui=0.16.4
+  messages=4 composer=ok export=4 anarlog=2.0.22
+  mcp_tools=13 doctor=fail-closed integrity=4
+  deb_sha256=3ee7dff655e8）；首跑红四轮根因逐修
+  （node24 navigator getter-only、消息仓 plain-object
+  API、tmp 子目录未建、桌面二进制缺 GUI 库改发现
+  anarlog-cli、run timeout kwarg 冲突、MCP 需本地
+  app.db 空 sqlite 夹具）。守卫 12 passed
+  （--noconftest 标注，含批次29 守卫+SBOM 组件）+
+  ruff F,E9 clean + SBOM regen/--check 绿
+  （1264→1266 组件）。真接线/真捕获 NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
