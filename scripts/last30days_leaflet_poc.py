@@ -122,7 +122,7 @@ console.log('LEAFLET_POC version=' + L.version +
 
 def _run(cmd, **kwargs):
     print("+", " ".join(str(c) for c in cmd), flush=True)
-    return subprocess.run(cmd, check=True, **kwargs)
+    return subprocess.run(cmd, check=True, timeout=900, **kwargs)
 
 
 def last30days_half(tmp: Path) -> None:
@@ -136,7 +136,7 @@ def last30days_half(tmp: Path) -> None:
     _run(["git", "-C", str(repo), "checkout", "-q", "FETCH_HEAD"])
     head = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True).stdout.strip()
+        check=True, capture_output=True, text=True, timeout=60).stdout.strip()
     assert head == LAST30DAYS_PIN, head
     licence = (repo / "LICENSE").read_text(encoding="utf-8")
     assert "MIT License" in licence
