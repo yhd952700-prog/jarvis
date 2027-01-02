@@ -3585,7 +3585,7 @@ components:
     version: 1.38.0
     license: MIT
     category: workflow
-    used: "no"
+    used: "guarded"
     risk: low
     action: >-
       2027-01-01 SBOM winner batch 20 division - temporalio

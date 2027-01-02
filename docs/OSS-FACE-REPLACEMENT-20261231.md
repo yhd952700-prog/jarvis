@@ -1740,10 +1740,13 @@
   packaging/ci-realtime-voice-poc-requirements.txt
   整装）。缓冲 upcoming 空，批次22 nats-py+kafka-python
   种子已补（scheduler SEED）。
-- 真跑：tools-verify Actions 终态待推恢复分支验，CI 绿前
-  五条件 CI 项标待验；本机轻量未装两家重包（Actions
-  哈希钉版整装）。真 WebRTC/电话传输、真 LiveKit 房间、
-  真机麦克风/扬声器 NOT_VERIFIED（待 QG/Hughes 裁定）。
-- 五条件：真装△（Actions 哈希钉版待验）真跑△（POC 面
-  待 Actions 终态）入口✓ 配套✓ CI△（待 Actions 终态，
-  整仓终态另计）。不销账，送 QG。
+- 真跑：tools-verify run 53260704009 success @fbbc2d8f0，
+  pipecat+livekit-agents 步绿（哈希钉版整装 87 包、
+  pipecat frames words=7/7 total=14、livekit-agents
+  tool=count_words sentences=2 total=14 交叉一致）；
+  本机轻量未装两家重包。真 WebRTC/电话传输、真 LiveKit
+  房间、真机麦克风/扬声器 NOT_VERIFIED（待 QG/Hughes
+  裁定）。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。

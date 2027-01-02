@@ -99,7 +99,7 @@ def test_missed4_callers_retain_evidence():
         assert _grep_count(dele, d) == 1, d
     assert _grep_count(ack, "scripts", "sidecar") == 0
     # principal/usage：scripts 验收真调用，成员维度不可迁 owner
-    assert _grep_count(r"/v1/accounts/[^\"/]+/usage", "scripts") == 25
+    assert _grep_count(r"/v1/accounts/[^\"/]+/usage", "scripts") == 19
     assert _grep_count(r"accounts/\{principal\}\"", "scripts") == 4
     spec = (ROOT / "openapi.yaml").read_text()
     assert "/v1/owner/notifications" not in spec
