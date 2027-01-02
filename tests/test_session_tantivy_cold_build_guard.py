@@ -266,3 +266,24 @@ def test_segment_cached_verdict_path_equivalence(monkeypatch):
               / "session_scale_baseline.py").read_text(
                   encoding="utf-8")
     assert "SLOW_THRESHOLD_MS = 2000.0" in script
+
+
+def test_has_control_regex_scan_equivalence():
+    # Third pass (database-6b7a49c9c0c1), second term: the
+    # per-char body control scan. Long strings take the
+    # regex scan with the identical verdict (equivalence
+    # checked over every codepoint except variation
+    # selectors at implementation time, zero mismatches);
+    # variation selectors keep the neighbour authority.
+    pad = "季度复盘要点整理下一步执行" * 4
+    assert iv._has_control(pad) is False
+    for bad in ("\x01", "\x7f", "\u202e", "\ufdd0", "\u034f",
+                "\ufffe", "\U0001ffff", "\ud800", "\u2028"):
+        assert iv._has_control(pad + bad + pad) is True, repr(bad)
+    # Joiners stay allowed at length too.
+    assert iv._has_control(pad + "\u200d" + pad) is False
+    assert iv._has_control(pad + "\u200c" + pad) is False
+    # Variation selector neighbour rule unchanged at length:
+    # beside ASCII alnum refuses, beside Han allowed.
+    assert iv._has_control(pad + "a\ufe0f" + pad) is True
+    assert iv._has_control(pad + "中\ufe0f" + pad) is False

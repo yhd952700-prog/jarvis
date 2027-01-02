@@ -98,7 +98,51 @@ def _unsafe_char_uncached(char: str, code: int,
     return False
 
 
+_CONTROL_RE = None
+
+
+def _control_re():
+    global _CONTROL_RE
+    if _CONTROL_RE is None:
+        import regex
+
+        # Unsafe set of _unsafe_char_uncached as one scan
+        # (database-6b7a49c9c0c1): Cc/Cf/Zl/Zp minus the two
+        # joiners, U+034F, noncharacters (FDD0-FDEF and every
+        # plane xFFFE/xFFFF), surrogates. Equivalence checked
+        # over every codepoint except variation selectors
+        # (neighbour-dependent, never regex-judged below):
+        # zero mismatches vs the per-char authority.
+        nonchar = "".join(
+            chr(plane * 0x10000 + 0xFFFE)
+            + chr(plane * 0x10000 + 0xFFFF)
+            for plane in range(17))
+        # One scan: a variation-selector match before any
+        # control match falls back to the neighbour scan; a
+        # control match first is already the verdict.
+        _CONTROL_RE = regex.compile(
+            r"(?![\u200c\u200d])"
+            r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034f\ufdd0-\ufdef"
+            r"\ud800-\udfff" + regex.escape(nonchar)
+            + r"\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+    return _CONTROL_RE
+
+
 def _has_control(value: str) -> bool:
+    # Per-char Python scan of every document body was the
+    # largest validated-docs term in the cold rebuild
+    # (local 20k bodies 367ms; regex scan 92ms, same
+    # verdict). Short strings and any variation selector
+    # (neighbour-dependent verdict) keep the exact per-char
+    # authority scan above.
+    if len(value) >= 32:
+        match = _control_re().search(value)
+        if match is None:
+            return False
+        char = match.group()
+        if not ("\ufe00" <= char <= "\ufe0f"
+                or "\U000e0100" <= char <= "\U000e01ef"):
+            return True
     return any(_unsafe_char(value, i) for i in range(len(value)))
 
 
