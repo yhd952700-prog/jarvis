@@ -111,7 +111,8 @@ def run_oxlint(binp: Path, tmp: Path) -> bool:
 
     ok = run([str(binp), str(good)], cwd=work)
     assert ok.returncode == 0, ok.stdout + ok.stderr
-    err = run([str(binp), str(bad)], cwd=work)
+    err = run([str(binp), "--deny-warnings", str(bad)],
+              cwd=work)
     assert err.returncode != 0, err.stdout
     assert "no-debugger" in err.stdout + err.stderr, err.stdout
     print("oxlint version=1.100.0 good=pass "
