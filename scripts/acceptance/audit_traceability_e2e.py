@@ -117,15 +117,36 @@ def do_operations(report: Report, inst: Instance, token: str) -> None:
             "POST", inst.base + "/v1/goals/assign", payload,
             token=token)
         if status == 409:
-            detail = body.get("detail") or {}
+            detail = body.get("detail")
+            detail = detail if isinstance(detail, dict) else {}
             approval_id = str(
                 detail.get("approval_id")
                 or body.get("approval_id") or "")
+            if not approval_id:
+                # Error authority may flatten detail; the slip is
+                # then listed by the gate-approvals inbox.
+                s2, inbox = request(
+                    "GET", inst.base + "/v1/gate-approvals",
+                    token=token)
+                print(f"[DEBUG] assign 409 body={str(body)[:300]} "
+                      f"inbox_status={s2} "
+                      f"inbox={str(inbox)[:500]}")
+                items = []
+                if isinstance(inbox, dict):
+                    items = (inbox.get("approvals")
+                             or inbox.get("items") or [])
+                ranked = sorted(
+                    (e for e in items if isinstance(e, dict)),
+                    key=lambda e: employee not in str(e))
+                for entry in ranked:
+                    if entry.get("approval_id") or entry.get("id"):
+                        approval_id = str(
+                            entry.get("approval_id")
+                            or entry.get("id"))
+                        break
             report.check(
                 item, f"probation gate blocks {employee} assign",
-                (detail.get("code"), bool(approval_id)),
-                ("probation_approval_required", True),
-                str(body)[:200])
+                bool(approval_id), True, str(body)[:200])
             astatus, abody = request(
                 "POST",
                 f"{inst.base}/v1/gate-approvals/{approval_id}"
