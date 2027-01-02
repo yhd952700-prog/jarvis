@@ -269,3 +269,11 @@ def test_uncovered_scripts_still_exist():
     found = {p.stem for p in (ROOT / "scripts").rglob("*.py")}
     missing = [s for s in scripts if s not in found]
     assert not missing, f"pinned scripts gone, update audit: {missing}"
+
+
+def test_tantivy_second_pass_backfill_pinned():
+    text = _text()
+    assert "database-8290c5d42630" in text
+    assert "53318820989" in text and "35496.1" in text
+    assert "144619.1" in text and "1929.1" in text
+    assert "Seven-debt repayment is not claimed" in text

@@ -836,3 +836,14 @@ run above, local_attack_surface_e2e windows face VERIFIED run
 `53270172302`. All ten operator scripts now have a true face.
 PG concurrency (item 4) closed by run `53246896700` above.
 Seven-debt repayment is not claimed.
+
+Tantivy cold-build second pass (database-8290c5d42630,
+awaiting QG): run `53318820989` success @76f22b2ad,
+SESSION_SCALE_EVIDENCE tantivy_build_ms=35496.1, was
+144619.1 run `53317326507` (-75%), search_mode=tantivy-bigram
+search_total=500000, mount_warmup 1052.5ms, list_warmup
+1929.1ms disclosed (bg_status=pending that run), slow_count=0,
+check_fail_count=0, steady p95 max 746.3ms vs 2000ms gate.
+Residual 35496.1ms remains a disclosed cold-build cost, no
+longer the dominant term it was; cross-version 0/4 PINNED and
+whole-CI owed unchanged. Seven-debt repayment is not claimed.
