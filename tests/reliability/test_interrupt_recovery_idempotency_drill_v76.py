@@ -39,6 +39,13 @@ effects = Path(effects)
 def executor(capability_id, inputs, *, action_id=None):
     name = inputs["name"]
     if mode == "kill" and name == hang_task and hang_before == "1":
+        # exec_started is journaled (committed) before the executor is
+        # called, so entering this branch proves the journal row exists.
+        # Signal the parent: waiting only for the previous task's effect
+        # plus a fixed sleep races slow runners -- the kill can land
+        # before this task starts, and resume then legitimately re-runs
+        # it (CI run 53319502021 shard 28: all tasks completed).
+        (effects.parent / "hang-started").write_text(name, encoding="utf-8")
         time.sleep(60)  # exec_started is journaled, effect not yet landed
     with effects.open("a", encoding="utf-8") as fh:
         fh.write(name + "-" + mode + "\\n")
@@ -111,8 +118,23 @@ def _kill_mid_task(tmp_path: Path, cap2: str, hang_task: str = "t2",
             time.sleep(0.05)
         else:
             raise AssertionError(f"kill point never reached: {_effects(tmp_path)}")
-        # Let exec_started journaling settle when hanging before the effect.
-        time.sleep(0.5)
+        if hang_before == "1":
+            # The effect count above only proves the *previous* task ran;
+            # it does not prove the hang task started.  Wait for the
+            # executor-entry marker (written after exec_started is
+            # committed, before the effect lands) so the SIGKILL point
+            # is deterministic on slow runners instead of a fixed sleep.
+            marker = tmp_path / "hang-started"
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                if marker.exists():
+                    break
+                assert proc.poll() is None, "child exited before hang point"
+                time.sleep(0.05)
+            else:
+                raise AssertionError(
+                    f"hang point never reached: {_effects(tmp_path)}")
+            assert marker.read_text(encoding="utf-8") == hang_task
         proc.send_signal(signal.SIGKILL)
         proc.communicate(timeout=30)
     finally:
