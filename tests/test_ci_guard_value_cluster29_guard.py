@@ -25,7 +25,7 @@ FACES = {
                        "runs_comfyui", None),
     "llama_cpp_status": ("llama.cpp",
                          ("llama-cli", "llama-server"),
-                         "runs_llama_cpp", None),
+                         "runs_llama_cpp", "b13895"),
 }
 
 

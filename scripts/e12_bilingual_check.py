@@ -28,12 +28,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-REPO = Path("/home/hatch/workspace/recovery/YHD-s3-step2-wave3-e11e14")
-OUTDIR = Path("/home/hatch/workspace/recovery/upgrade3-evidence/closing/rebuild")
+REPO = Path.home() / "workspace/recovery/YHD-s3-step2-wave3-e11e14"
+OUTDIR = Path.home() / "workspace/recovery/upgrade3-evidence/closing/rebuild"
 PORT = 8962
 BASE = f"http://127.0.0.1:{PORT}"
 PASSWORD = "e12-test-password"
-GATEWAY_PY = "/home/hatch/workspace/recovery/venv-v6/bin/python"
+GATEWAY_PY = str(Path.home() / "workspace/recovery/venv-v6/bin/python")
 
 PAGES = ["workbench", "approvals", "TasksAudit", "Overview", "settings"]
 # 工作台根是 div.wb-shell（内含 .wb-composer），其余四页根是 section.wb-page。

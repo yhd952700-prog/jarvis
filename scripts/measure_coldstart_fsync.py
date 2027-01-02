@@ -61,7 +61,7 @@ def filesystem_of(path: Path) -> str:
         if target == mount or target.startswith(mount.rstrip("/") + "/"):
             # >= : stacked mounts on the same point, the later
             # /proc/mounts entry is the visible one (this host
-            # stacks btrfs /home/hatch over an overlay entry).
+            # stacks btrfs the home dir over an overlay entry).
             if len(mount) >= best_len:
                 best_len, best_type = len(mount), parts[2]
     return best_type

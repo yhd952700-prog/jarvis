@@ -5,12 +5,12 @@ Evidence JSON + screenshots in upgrade3-evidence/closing/rebuild/ (FULLMARKS-w5-
 import json, os, subprocess, sys, tempfile, time, urllib.request, urllib.error
 from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
-OUTDIR = Path("/home/hatch/workspace/recovery/upgrade3-evidence/closing/rebuild")
+OUTDIR = Path.home() / "workspace/recovery/upgrade3-evidence/closing/rebuild"
 PORT = 8972
 BASE = f"http://127.0.0.1:{PORT}"
 PASSWORD = "E6bTest!2345"
 NEWPASSWORD = "E6bTest!6789"
-GATEWAY_PY = "/home/hatch/workspace/recovery/venv-v6/bin/python"
+GATEWAY_PY = str(Path.home() / "workspace/recovery/venv-v6/bin/python")
 PHASE = sys.argv[1] if len(sys.argv) > 1 else "s1"
 results = {}
 errors = []
