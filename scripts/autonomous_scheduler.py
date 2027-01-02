@@ -312,6 +312,23 @@ SEED = [
      "Actions success + latency/scale evidence lines or pinned "
      "disposition, guard + docs same batch, QG pass",
      "replenish"),
+    # Replenished 2027-01-01 database-90ba6bd17436 QG pass
+    # (session scale run 53242175386 success), buffer empty:
+    # guard NameError at HEAD (fix in worktree, protect it) +
+    # remaining H NOT_VERIFIED terminal audit.
+    ("database", "Session scale guard fix commit + guard evidence", 1, "light",
+     "Commit the worktree guard fix (script undefined in "
+     "test_gateway_search_bounded_fetch_pinned at HEAD) after "
+     "checking owner, guard tests green, no other-line files swept",
+     "Guard tests pass at pushed SHA + session-scale workflow "
+     "still green or pinned disposition, QG pass",
+     "replenish"),
+    ("database", "H NOT_VERIFIED terminal audit", 2, "light",
+     "Audit remaining database NOT_VERIFIED items (cross-version "
+     "unlock conditions, full script e2e, CI terminals) and "
+     "disposition each with evidence, no fake green",
+     "Per-item evidence or pinned disposition + guard, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
