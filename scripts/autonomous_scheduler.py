@@ -709,6 +709,20 @@ SEED = [
      "caveman + conductor whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch32 claimed, buffer
+    # upcoming empty: next 714 class-2 faces excalidraw +
+    # geopy (both class-2, no registry/status entry yet,
+    # division vs shipped authorities to prove;
+    # duplicate-checked: batches 1-32 faces done,
+    # caveman/conductor class-2 batch32 -- neither
+    # reseeded; cron-descriptor/cua/deepdiff/distro/
+    # dnspython/e2b/emoji/faker/fast-depends/filetype/
+    # flashtext/fonttools/ftfy/geographiclib already
+    # registered declared or status entry, skipped).
+    ("sbom", "179/714 OSS ledger winner batch 33: whiteboard/geo faces", 2, "heavy",
+     "excalidraw + geopy whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",

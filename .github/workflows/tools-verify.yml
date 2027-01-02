@@ -114,6 +114,11 @@ on:
       - "src/common/astryx_status.py"
       - "src/common/caddy_status.py"
       - "tests/test_astryx_caddy_batch31.py"
+      - "scripts/caveman_conductor_poc.py"
+      - "packaging/ci-skills-workflow-poc-requirements.txt"
+      - "src/common/caveman_status.py"
+      - "src/common/conductor_status.py"
+      - "tests/test_caveman_conductor_batch32.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -409,3 +414,8 @@ jobs:
 
       - name: astryx + caddy whole-official POC (batch 31)
         run: python scripts/astryx_caddy_poc.py
+
+      - name: caveman + conductor whole-official POC (batch 32)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-skills-workflow-poc-requirements.txt
+          python scripts/caveman_conductor_poc.py

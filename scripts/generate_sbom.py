@@ -977,6 +977,30 @@ OSS_FACE_COMPONENTS = (
      "gateway sole server authority, not bundled",
      "https://github.com/caddyserver/caddy",
      "https-server", "excluded"),
+    ("caveman", "5.1.0", "Apache-2.0",
+     "pkg:npm/%40caveman-ai/cli@5.1.0",
+     "OSS skills/workflow batch 32 caveman preset "
+     "proven whole in Actions POC (version, help, "
+     "status, tools, setup --install checksum-verified "
+     "binaries, toon round-trip, compress metering, "
+     "single exit caveman_status, caveman-check "
+     "entry); queue class-2 preset only, context_value "
+     "sole compression-fidelity judgement, cloud not "
+     "taken, not bundled",
+     "https://github.com/JuliusBrussee/caveman",
+     "context-compression", "excluded"),
+    ("conductor", "2.1.0", "Apache-2.0",
+     "pkg:pypi/conductor-python@2.1.0",
+     "OSS skills/workflow batch 32 conductor preset "
+     "proven whole offline in Actions POC (workflow "
+     "builder SIMPLE+HUMAN, serialisation round-trip, "
+     "TaskDef retry/timeout, execute fail-closed, "
+     "single exit conductor_status, conductor-check "
+     "entry); queue class-2 preset only, workflow_value "
+     "sole resume judgement, shipped scheduler sole "
+     "workflow authority, not bundled",
+     "https://github.com/conductor-oss/conductor",
+     "durable-workflow", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

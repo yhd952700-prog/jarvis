@@ -6322,6 +6322,20 @@ non_python_components:
     shipped: false
     source: https://github.com/caddyserver/caddy
     evidence: caddyserver/caddy Apache-2.0 read 2027-01-02 (official linux amd64 tarball LICENSE verbatim Apache License Version 2.0 January 2004; xcaddy floating plugin builds never taken); pin v2.11.9 official tarball sha256 5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb in scripts/astryx_caddy_poc.py; pinned preset single exit src/common/caddy_status.py, status entry caddy-check only, not bundled. 2027-01-02 SBOM winner batch 31 division - proven whole in Actions POC (version, list-modules, Caddyfile adapt, validate, loopback respond + reverse_proxy, bad config fail-closed, admin off fixture), proxy_value.judged_https_site_exposure stays sole HTTPS-exposure judgement authority and shipped gateway stays sole server authority, queue class 2, real TLS/ACME/public exposure NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: caveman
+    version: 5.1.0
+    license: Apache-2.0
+    category: context-compression
+    shipped: false
+    source: https://github.com/JuliusBrussee/caveman
+    evidence: JuliusBrussee/caveman Apache-2.0 read 2027-01-02 (npm tarball LICENSE verbatim Apache License Version 2.0 January 2004, NOTICE Copyright 2026 Julius Brussee; LICENSING.md everything in repo Apache-2.0 from 3.0.0, Caveman Cloud hosted service separate commercial never taken); pin @caveman-ai/cli 5.1.0 sha512 integrity pinned in scripts/caveman_conductor_poc.py; pinned preset single exit src/common/caveman_status.py, status entry caveman-check only, src zero caveman import, not bundled. 2027-01-02 SBOM winner batch 32 division - proven whole in Actions POC (version JSON, help, status, tools catalogue, setup --install companion binaries checksum-verified, toon encode/decode round-trip, compress metering, unknown command refused), context_value.judged_compression stays sole compression-fidelity judgement authority, queue class 2, real proxy wiring NOT_VERIFIED, zero deletion honest, not repaid QG owed.
+  - name: conductor
+    version: 2.1.0
+    license: Apache-2.0
+    category: durable-workflow
+    shipped: false
+    source: https://github.com/conductor-oss/conductor
+    evidence: conductor-oss/conductor Apache-2.0 read 2027-01-02 (python-sdk v2.1.0 LICENSE verbatim Apache License Version 2.0 January 2004; wheel METADATA License Apache-2.0, Orkes enterprise SaaS never taken); pin conductor-python 2.1.0 hash-pinned closure in packaging/ci-skills-workflow-poc-requirements.txt; pinned preset single exit src/common/conductor_status.py, status entry conductor-check only, src zero conductor import, not bundled. 2027-01-02 SBOM winner batch 32 division - proven whole offline in Actions POC (ConductorWorkflow builder SIMPLE+HUMAN tasks, to_workflow_def serialisation round-trip, TaskDef retry/timeout, Configuration default host, execute without server fail-closed), workflow_value.judged_workflow_resume stays sole durable-resume judgement authority and shipped scheduler stays sole workflow authority, queue class 2, real server/crash-resume NOT_VERIFIED, zero deletion honest, not repaid QG owed.
   - name: uv
     version: preset
     license: MIT OR Apache-2.0

@@ -1003,6 +1003,33 @@ stays sole HTTPS-exposure judgement authority, shipped
 gateway stays sole server authority, queue class 2, not
 repaid QG owed.
 
+caveman (JuliusBrussee/caveman, Apache-2.0 verbatim npm
+tarball LICENSE, NOTICE Copyright 2026 Julius Brussee;
+LICENSING.md everything in repo Apache-2.0 from 3.0.0,
+Caveman Cloud hosted service separate commercial never
+taken): pinned context-compression preset
+@caveman-ai/cli 5.1.0, status entry caveman-check only;
+not bundled, src zero import. SBOM winner batch 32
+division: proven whole in Actions POC (version JSON,
+help, status, tools catalogue, setup --install
+companion binaries checksum-verified, toon round-trip,
+compress metering, unknown command refused),
+context_value stays sole compression-fidelity judgement
+authority, queue class 2, not repaid QG owed.
+
+conductor (conductor-oss/conductor, Apache-2.0 verbatim
+LICENSE at python-sdk v2.1.0, Apache License Version
+2.0 January 2004; Orkes enterprise SaaS never taken):
+pinned durable-workflow preset conductor-python 2.1.0,
+status entry conductor-check only; not bundled. SBOM
+winner batch 32 division: proven whole offline in
+Actions POC (workflow builder SIMPLE+HUMAN tasks,
+serialisation round-trip, TaskDef retry/timeout,
+execute without server fail-closed), workflow_value
+stays sole durable-resume judgement authority, shipped
+scheduler stays sole workflow authority, queue class
+2, not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

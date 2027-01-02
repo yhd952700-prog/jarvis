@@ -2243,3 +2243,52 @@
 - 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
   入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 技能/工作流面分工（2027-01-02，SBOM赢家批次32，不销账）
+- 许可证先行逐家核原文：caveman Apache-2.0
+  （JuliusBrussee/caveman npm tarball LICENSE 逐字
+  Apache License Version 2.0 January 2004，NOTICE
+  Copyright 2026 Julius Brussee；LICENSING.md 3.0.0
+  起全仓 Apache-2.0，Caveman Cloud 商业托管绝不拿；
+  @caveman-ai/cli 5.1.0 sha512 完整性钉版）、
+  conductor Apache-2.0（conductor-oss python-sdk
+  v2.1.0 LICENSE 逐字 Apache License Version 2.0
+  January 2004；wheel METADATA License: Apache-2.0
+  无 LICENSE 文件如实记，conductor-python 2.1.0
+  哈希钉版闭包，Orkes 企业 SaaS 绝不拿）。两家皆
+  四类队列 2 类。
+- 分工裁定防第二权威：caveman 整套官方真跑证明
+  （version JSON、help、status、tools 目录、setup
+  --install 配套 Go 二进制 checksum-verified、toon
+  encode/decode 往返、compress 计量、未知命令拒绝）
+  后钉版预置单出口 caveman_status + 可点入口
+  caveman-check 状态-only，context_value.
+  judged_compression 留唯一压缩保真判定权威，不作
+  代理改流量/登录采集/云端权威，src 零 caveman
+  import；conductor 整套官方真跑证明
+  （ConductorWorkflow SIMPLE+HUMAN 建流、
+  to_workflow_def 序列化往返、TaskDef
+  retry/timeout、Configuration 默认 host、execute
+  无服务器 fail-closed）后单出口 conductor_status
+  + 入口 conductor-check，workflow_value.
+  judged_workflow_resume 留唯一持久恢复判定权威、
+  随包 scheduler 留唯一工作流权威，不作第二工作流
+  引擎。真代理接线/真服务器/崩溃恢复 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写压缩/工作流余面可删，
+  本批只补两家整套真跑证明与单出口/入口、SBOM
+  缺口（两家均未登记，excluded 组件补齐）。
+- 配套同批：NOTICE/oss-registry（caveman+conductor
+  批次32 登记）/SBOM（两家 excluded 组件缺口补齐
+  regen+--check，1268→1270 组件）/守卫
+  tests/test_caveman_conductor_batch32.py/四类队列
+  （caveman/conductor 留2类分工登记）/tools-verify
+  步（npm sha512 + pip 哈希钉版）。缓冲 upcoming
+  空，批次33 excalidraw+geopy 种子已补（scheduler
+  SEED，核重复：批次1-32 各面已做、两家皆 2 类无
+  登记/入口，cron-descriptor/cua/deepdiff/distro/
+  dnspython/e2b/emoji/faker/fast-depends/filetype/
+  flashtext/fonttools/ftfy/geographiclib 已登记声明
+  或已有入口跳过）。
+- 真跑：tools-verify dispatch 待终态回填。
+- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+  不销账，送 QG。

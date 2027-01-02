@@ -3908,6 +3908,34 @@
       "version": "0.12.10"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40caveman-ai/cli@5.1.0",
+      "name": "caveman",
+      "version": "5.1.0",
+      "description": "OSS skills/workflow batch 32 caveman preset proven whole in Actions POC (version, help, status, tools, setup --install checksum-verified binaries, toon round-trip, compress metering, single exit caveman_status, caveman-check entry); queue class-2 preset only, context_value sole compression-fidelity judgement, cloud not taken, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40caveman-ai/cli@5.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/JuliusBrussee/caveman"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L824",
       "description": "requirements line 824: cbor2==6.3.0",
       "externalReferences": [
@@ -5587,6 +5615,34 @@
       "purl": "pkg:pypi/comtypes@1.5.0",
       "type": "library",
       "version": "1.5.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/conductor-python@2.1.0",
+      "name": "conductor",
+      "version": "2.1.0",
+      "description": "OSS skills/workflow batch 32 conductor preset proven whole offline in Actions POC (workflow builder SIMPLE+HUMAN, serialisation round-trip, TaskDef retry/timeout, execute fail-closed, single exit conductor_status, conductor-check entry); queue class-2 preset only, workflow_value sole resume judgement, shipped scheduler sole workflow authority, not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/conductor-python@2.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/conductor-oss/conductor"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L1260",

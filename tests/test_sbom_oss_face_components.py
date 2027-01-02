@@ -75,6 +75,8 @@ EXPECTED = {
     "anarlog": ("2.0.22", "excluded"),
     "astryx": ("0.7.37", "excluded"),
     "caddy": ("2.11.9", "excluded"),
+    "caveman": ("5.1.0", "excluded"),
+    "conductor": ("2.1.0", "excluded"),
 }
 
 

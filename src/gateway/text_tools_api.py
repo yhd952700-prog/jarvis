@@ -306,6 +306,14 @@ _CATALOG = [
      "Apache-2.0，只查状态不运行不暴露，"
      "proxy_value 仍是唯一 HTTPS 暴露判定权威）", "caddy",
      "Apache-2.0"),
+    ("caveman-check", "上下文压缩预置状态（caveman 钉版预置、"
+     "Apache-2.0，只查状态不运行不改流量，"
+     "context_value 仍是唯一压缩保真判定权威）", "caveman",
+     "Apache-2.0"),
+    ("conductor-check", "持久工作流预置状态（conductor 钉版预置、"
+     "Apache-2.0，只查状态不运行不连服务器，"
+     "workflow_value 仍是唯一恢复判定权威）", "conductor",
+     "Apache-2.0"),
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
@@ -975,6 +983,8 @@ _EXAMPLES: Dict[str, Any] = {
     "anarlog-check": ("输入 status 查 anarlog 会议笔记预置状态", "status", {}),
     "astryx-check": ("输入 status 查 astryx 设计系统预置状态", "status", {}),
     "caddy-check": ("输入 status 查 caddy HTTPS 服务器预置状态", "status", {}),
+    "caveman-check": ("输入 status 查 caveman 上下文压缩预置状态", "status", {}),
+    "conductor-check": ("输入 status 查 conductor 持久工作流预置状态", "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态", "status", {}),
     "promptfoo-check": ("输入 run 真跑确定性评测套件（无模型）；"
                         "输入 status 查状态", "run", {}),
@@ -3650,6 +3660,28 @@ def _run_caddy_check(text: str,
     return caddy_status()
 
 
+def _run_caveman_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.caveman_status import caveman_status
+
+    if options:
+        raise _bad("caveman-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("caveman-check text must be: status")
+    return caveman_status()
+
+
+def _run_conductor_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.conductor_status import conductor_status
+
+    if options:
+        raise _bad("conductor-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("conductor-check text must be: status")
+    return conductor_status()
+
+
 def _run_livekit_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.livekit_status import livekit_status
@@ -5759,6 +5791,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "anarlog-check": _run_anarlog_check,
     "astryx-check": _run_astryx_check,
     "caddy-check": _run_caddy_check,
+    "caveman-check": _run_caveman_check,
+    "conductor-check": _run_conductor_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
     "context7-check": _run_context7_check,
