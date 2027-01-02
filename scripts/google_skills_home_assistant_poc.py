@@ -60,7 +60,7 @@ def google_skills_half(tmp: Path) -> None:
     _run(["git", "-C", str(repo), "checkout", "-q", "FETCH_HEAD"])
     head = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True).stdout.strip()
+        check=True, capture_output=True, text=True, timeout=60).stdout.strip()
     assert head == GOOGLE_SKILLS_PIN, head
     licence = (repo / "LICENSE").read_text(encoding="utf-8")
     assert "Apache License" in licence
