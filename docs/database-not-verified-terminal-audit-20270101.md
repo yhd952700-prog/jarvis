@@ -1,5 +1,24 @@
 # H database NOT_VERIFIED terminal audit (database-9f2f03c0be0e)
 
+Terminal audit refresh 2027-01-02 PST (database-2b6ef481f739) at
+recovery-branch HEAD `a0a389041` (= github
+`recovery/ci-root-cause-20261231` tip, verified by ls-remote).
+Since the previous refresh: cold warmup margin
+(database-93f7294584b1) closed VERIFIED QG-passed, run
+`53301511118` success @`3712203ef` re-verified via gh at this
+refresh (item 2b: list_warmup 826.4ms, was 2291.2ms,
+slow_count=0, check_fail_count=0, steady list p95 87.8ms /
+mount 1233.7ms); disclosed cold costs mount_warmup 1717.6ms
+and chat warmup step 2719.6ms are seeded as pending
+database-3ad5ed52bcf7 (session mount warmup cold margin
+investigation), not a verified claim and not a gate breach
+(warmup is not a steady p95 face). Cross-version stays PINNED
+NOT_VERIFIED 0/4 (item 1, re-verified: no `dist/`, remote tags
+0, GitHub Releases 0, workflow NOT-covered pin present);
+whole-CI terminal still OWED-BY-CI-WATCH (item 3, refreshed run
+ids). No new NOT_VERIFIED debt was opened by the cold warmup
+work. Seven-debt repayment is not claimed.
+
 Terminal audit refresh 2027-01-02 PST (database-d60128b9fa35) at
 recovery-branch HEAD `8eb46ed4b` (= github
 `recovery/ci-root-cause-20261231` tip, verified by ls-remote).
@@ -115,6 +134,13 @@ its disposition marker disappears from this file.
   unwired. Disposition renewed again: PINNED NOT_VERIFIED,
   unlock conditions unchanged, no archive invented.
 - Re-verified 2027-01-02 (database-d60128b9fa35): still 0/4 —
+  no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
+  empty), GitHub Releases 0 (`gh release list` empty),
+  backup-restore-e2e workflow still carries the NOT-covered
+  NOT_VERIFIED pin, `scripts/acceptance/backup_cross_version_e2e.py`
+  present but unwired. Disposition renewed again: PINNED
+  NOT_VERIFIED, unlock conditions unchanged, no archive invented.
+- Re-verified 2027-01-02 (database-2b6ef481f739): still 0/4 —
   no `dist/` in tree, remote tags 0 (`ls-remote --tags github`
   empty), GitHub Releases 0 (`gh release list` empty),
   backup-restore-e2e workflow still carries the NOT-covered
@@ -356,8 +382,15 @@ Gate unchanged 2000ms, no rerun-as-fix; each QG-passed:
   check_fail_count=0, rows=500000. Cold first list now
   carries margin under the unchanged 2000ms steady gate;
   no rerun-as-fix (each run followed a code change).
-  QG review still decides closure; seven-debt repayment
-  is not claimed.
+  Closed VERIFIED QG-passed (re-verified via gh at refresh
+  database-2b6ef481f739: run `53301511118` completed success
+  @`3712203ef`, list_warmup 826.4ms, slow_count=0). Honest
+  residual: mount_warmup 1717.6ms and chat warmup step
+  2719.6ms disclosed in that run; seeded as pending
+  database-3ad5ed52bcf7 (session mount warmup cold margin
+  investigation), not claimed further here. Runner variance
+  is narrowed, never declared impossible; no capacity
+  guarantee. Seven-debt repayment is not claimed.
 
 ## 3. Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED
 
@@ -384,7 +417,13 @@ non-cancelled terminal still failure `53218272052` @`59d14c24f`
 (incl. `53293046757`, now cancelled) cancelled by successor
 pushes, latest completed non-cancelled terminal still failure
 `53218272052` @`59d14c24f` (58-run lookback, next five also
-failure). No completed
+failure). Refreshed again 2027-01-02
+(database-2b6ef481f739): latest ci.yml run `53301436266`
+@`81aac851c` queued, the runs before it (incl.
+`53299415018` and `53296632604`, now cancelled) cancelled by
+successor pushes, latest completed non-cancelled terminal
+still failure `53218272052` @`59d14c24f` (60-run lookback,
+next five also failure, zero success). No completed
 ci.yml success exists for any recent HEAD, so the whole-CI
 terminal for current HEAD is NOT_VERIFIED and must not be claimed
 green by the database route. Owner is the ci route / ci-watch
@@ -446,17 +485,19 @@ above truly run the same code. It does not upgrade item 3.
 ## Remaining after this audit
 
 Exactly two live NOT_VERIFIED debts, each with owner + unlock
-(re-confirmed at 2027-01-02 refresh database-d60128b9fa35):
+(re-confirmed at 2027-01-02 refresh database-2b6ef481f739):
 cross-version archive face (item 1, 0/4, needs a real 0.1.0
 archive nobody has) and whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions,
-latest ci.yml in_progress `53296632604`, latest non-cancelled
+latest ci.yml queued `53301436266`, latest non-cancelled
 terminal failure `53218272052`). Session mount/list/search p95
 faces item 2b VERIFIED incl. runs `53281649418`, `53287164377`,
 `53290491133`, `53294935773` (deep p95 239.5ms),
-`53298313188` (mount third p95 1266.7ms, slow_count=0);
-database-93f7294584b1 pending work (session cold warmup
-margin investigation, cold list_warmup 2291.2ms disclosed).
+`53298313188` (mount third p95 1266.7ms, slow_count=0),
+`53301511118` (cold list_warmup 826.4ms, slow_count=0);
+database-3ad5ed52bcf7 pending work (session mount warmup
+cold margin investigation, mount_warmup 1717.6ms and chat
+warmup step 2719.6ms disclosed).
 Operator scripts:
 six batch-1 faces VERIFIED run `53247523557`, two batch-2
 faces VERIFIED run `53253584929`, batch-3

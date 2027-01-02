@@ -9,7 +9,9 @@ single-char/deep-offset/mount-second-pass QG passes;
 database-a8f192607a54 refreshed it after the deep-pagination
 QG pass (run 53294935773); database-d60128b9fa35 refreshed it
 after the mount third QG pass (run 53298313188, mount p95
-1266.7ms), and this guard pins all refreshes' markers.
+1266.7ms); database-2b6ef481f739 refreshed it after the cold
+warmup QG pass (run 53301511118, list_warmup 826.4ms), and
+this guard pins all refreshes' markers.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
 cross-version face is claimed verified while its archive is still
@@ -62,6 +64,13 @@ REQUIRED = (
     ("2291.2", "list_warmup"),
     ("53296632604", "OWED-BY-CI-WATCH"),
     ("database-93f7294584b1", "pending"),
+    # 2027-01-02 terminal refresh (database-2b6ef481f739)
+    ("database-2b6ef481f739", "Terminal audit refresh"),
+    ("53301511118", "826.4"),
+    ("53301511118", "slow_count=0"),
+    ("1717.6", "mount_warmup"),
+    ("53301436266", "OWED-BY-CI-WATCH"),
+    ("database-3ad5ed52bcf7", "pending"),
 )
 
 
@@ -110,12 +119,20 @@ def test_refresh_no_fake_green():
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "53293046757" in text and "53218272052" in text
     # database-d60128b9fa35: mount third verified face must not
-    # upgrade the two live debts; cold warmup stays pending work,
-    # disclosed not hidden, and whole-CI latest run stays owed.
-    assert "database-93f7294584b1 pending work" in text
+    # upgrade the two live debts; cold warmup was pending work
+    # then, disclosed not hidden, whole-CI latest run stayed owed.
     assert "53298313188" in text and "1266.7" in text
     assert "2291.2" in text
     assert "53296632604" in text and "53218272052" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
+    # database-2b6ef481f739: cold warmup verified face must not
+    # upgrade the two live debts; mount warmup residual stays
+    # pending work, disclosed, whole-CI latest run stays owed.
+    assert "database-3ad5ed52bcf7 pending work" in text
+    assert "53301511118" in text and "826.4" in text
+    assert "1717.6" in text and "2719.6" in text
+    assert "53301436266" in text and "53218272052" in text
+    assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
 
 
