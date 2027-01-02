@@ -17579,6 +17579,34 @@
       "version": "6.4.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/netbirdio/netbird@v0.86.1",
+      "name": "netbird",
+      "version": "0.86.1",
+      "description": "OSS desktop/mesh batch 26 mesh client preset proven whole in Actions POC (sha256-pinned official client tarball, version/help surface, status fail-closed, single exit netbird_status, netbird-check entry); client only -- management/signal/relay/combined AGPLv3 server excluded, not bundled, no mesh joined",
+      "scope": "excluded",
+      "purl": "pkg:github/netbirdio/netbird@v0.86.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/netbirdio/netbird"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L3772",
       "description": "requirements line 3772: networkx==3.7",
       "externalReferences": [
@@ -60740,6 +60768,32 @@
       "purl": "pkg:pypi/tantivy@0.27.0",
       "type": "library",
       "version": "0.27.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tauri-apps/cli@2.13.1",
+      "name": "tauri",
+      "version": "2.13.1",
+      "description": "OSS desktop/mesh batch 26 desktop-shell preset proven whole in Actions POC (official CLI init + no-bundle build, single exit tauri_status, tauri-check entry); not bundled, pywebview sole shipped desktop shell authority, no second shell",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40tauri-apps/cli@2.13.1",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tauri-apps/tauri"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "type": "library",

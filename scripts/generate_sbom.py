@@ -861,6 +861,25 @@ OSS_FACE_COMPONENTS = (
      "fallback only no second STT authority",
      "https://github.com/absadiki/pywhispercpp",
      "model", "optional"),
+    ("tauri", "2.13.1", "Apache-2.0 OR MIT",
+     "pkg:npm/%40tauri-apps/cli@2.13.1",
+     "OSS desktop/mesh batch 26 desktop-shell preset "
+     "proven whole in Actions POC (official CLI init + "
+     "no-bundle build, single exit tauri_status, "
+     "tauri-check entry); not bundled, pywebview sole "
+     "shipped desktop shell authority, no second shell",
+     "https://github.com/tauri-apps/tauri",
+     "desktop-shell", "excluded"),
+    ("netbird", "0.86.1", "BSD-3-Clause",
+     "pkg:github/netbirdio/netbird@v0.86.1",
+     "OSS desktop/mesh batch 26 mesh client preset proven "
+     "whole in Actions POC (sha256-pinned official client "
+     "tarball, version/help surface, status fail-closed, "
+     "single exit netbird_status, netbird-check entry); "
+     "client only -- management/signal/relay/combined "
+     "AGPLv3 server excluded, not bundled, no mesh joined",
+     "https://github.com/netbirdio/netbird",
+     "mesh-vpn", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

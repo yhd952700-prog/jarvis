@@ -64,6 +64,8 @@ EXPECTED = {
     "deno": ("2.9.10", "excluded"),
     "ortools": ("9.15.6755", "excluded"),
     "pywhispercpp": ("1.5.3", "optional"),
+    "tauri": ("2.13.1", "excluded"),
+    "netbird": ("0.86.1", "excluded"),
 }
 
 

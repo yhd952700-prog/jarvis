@@ -1934,3 +1934,36 @@
 - 五条件：真装✓真跑✓（POC 面）入口✓配套✓
   CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
+
+## 桌面壳/组网面分工（2027-01-02，SBOM赢家批次26，不销账）
+- 许可证先行逐家核原文：tauri Apache-2.0 OR MIT
+  （crates/tauri/LICENSE-MIT 逐字，Copyright (c) 2017 -
+  Present Tauri Apps Contributors，LICENSE-APACHE-2.0
+  并列；CLI 钉版 @tauri-apps/cli 2.13.1 npm 声明
+  Apache-2.0 OR MIT）、netbird 客户端 BSD-3-Clause
+  （LICENSE 逐字，Copyright (c) 2022-2026 NetBird GmbH
+  & AUTHORS；同文件边界：management/signal/relay/
+  combined 为 AGPLv3，服务端绝不随包不运行，客户端
+  v0.86.1 linux amd64 tarball sha256 c9a4aa27 钉版）。
+- 分工裁定防第二权威：tauri 整套官方真跑证明（官方
+  CLI init 脚手架 + build --no-bundle 真编译）后仍钉版
+  预置单出口 tauri_status + 可点入口 tauri-check
+  状态-only，pywebview 留唯一随包桌面壳权威，不打包
+  不作第二壳；netbird 整套官方真跑证明（官方客户端
+  version/help 面、status 无守护 fail-closed 不假报
+  已连）后钉版预置单出口 netbird_status + 入口
+  netbird-check，不建组网权威、真组网须 Hughes setup
+  key。真用户应用/真组网 NOT_VERIFIED。
+- 删自研 0 行（如实）：无手写桌面壳/组网余面可删，
+  本批只补两家整套真跑证明与单出口/入口、SBOM 缺口。
+- 配套同批：NOTICE/oss-registry（两家批次26 分工
+  登记）/SBOM（tauri+netbird excluded 组件缺口补齐
+  regen+--check）/守卫
+  tests/test_tauri_netbird_batch26.py/四类队列（两家
+  留1类分工登记）/tools-verify 步（netbird tarball
+  sha256 钉版 + tauri CLI 钉版 + webkit 构建依赖）。
+  缓冲 upcoming 空，批次27 rclone+restic 种子已补
+  （scheduler SEED，核重复：批次1-26 各面已做）。
+- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
+- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
+  tools-verify 终态为准。不销账，送 QG。

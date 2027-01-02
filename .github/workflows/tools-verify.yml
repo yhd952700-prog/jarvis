@@ -88,6 +88,10 @@ on:
       - "src/common/opik_status.py"
       - "src/common/whisper_cpp_status.py"
       - "tests/test_opik_whisper_batch25.py"
+      - "scripts/tauri_netbird_poc.py"
+      - "src/common/tauri_status.py"
+      - "src/common/netbird_status.py"
+      - "tests/test_tauri_netbird_batch26.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -342,3 +346,16 @@ jobs:
           python -m pip install --require-hashes -r packaging/ci-prometheus-poc-requirements.txt -r packaging/ci-structlog-poc-requirements.txt -r packaging/ci-echarts-poc-requirements.txt
           python scripts/echarts_chart_poc.py
 
+
+      - name: tauri + netbird whole-official POC (batch 26)
+        run: |
+          curl -sSfL -o /tmp/netbird.tar.gz https://github.com/netbirdio/netbird/releases/download/v0.86.1/netbird_0.86.1_linux_amd64.tar.gz
+          echo "c9a4aa27aaa67e0a01f0c2f09f9e6936256860a0c2d829c979424f5af7a36180  /tmp/netbird.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/netbird-dist && tar -xzf /tmp/netbird.tar.gz -C /tmp/netbird-dist
+          export NETBIRD_BIN=$(find /tmp/netbird-dist -name netbird -type f | head -1)
+          chmod +x "$NETBIRD_BIN"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf libxdo-dev libssl-dev build-essential file
+          npm install --prefix /tmp/tauri-cli @tauri-apps/cli@2.13.1
+          export TAURI_BIN=/tmp/tauri-cli/node_modules/.bin/tauri
+          python scripts/tauri_netbird_poc.py

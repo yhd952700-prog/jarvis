@@ -888,6 +888,26 @@ sole JS/TS runtime authority -- no second runtime
 authority, queue class 3 duplicate loser proven not
 promoted; status entry deno-check only, not repaid QG owed.
 
+Tauri (tauri-apps/tauri, Apache-2.0 OR MIT, LICENSE-MIT
+verbatim Copyright (c) 2017 - Present Tauri Apps
+Contributors): desktop-shell preset, CLI pin 2.13.1,
+status entry tauri-check only; not bundled, installed or
+redistributed, pywebview stays sole shipped desktop shell.
+SBOM winner batch 26 division: official CLI init +
+no-bundle build proven whole in Actions POC, no second
+shell authority, not repaid QG owed.
+
+NetBird (netbirdio/netbird, BSD-3-Clause verbatim
+Copyright (c) 2022-2026 NetBird GmbH & AUTHORS): mesh
+client preset, pin v0.86.1 (linux amd64 tarball sha256
+c9a4aa27 pinned), status entry netbird-check only; not
+bundled or redistributed. Licence boundary: management/,
+signal/, relay/ and combined/ are AGPLv3 -- no NetBird
+server is bundled or run. SBOM winner batch 26 division:
+official client binary proven whole in Actions POC
+(version/help surface, status fail-closed, no mesh
+joined), not repaid QG owed.
+
 Ruff (astral-sh/ruff, MIT, Copyright (c) 2022 Charles
 Marsh, 0.17.4 uv.lock dev pin): optional dev-time Python
 linter/formatter part preset, status entry only; not

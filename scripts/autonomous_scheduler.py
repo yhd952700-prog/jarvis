@@ -563,6 +563,17 @@ SEED = [
      "tauri + netbird whole official set +配套 same batch, licence first",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-02 sbom batch26 claimed, buffer
+    # upcoming empty: next 714 winner faces (backup/sync
+    # division rclone + restic, both class-1, restic already
+    # shipped backup authority, rclone preset to prove,
+    # division/no-second-backup-authority to prove;
+    # duplicate-checked: tauri/netbird batch26 and earlier
+    # batches 1-25 faces already done).
+    ("sbom", "179/714 OSS ledger winner batch 27: backup/sync faces", 2, "heavy",
+     "rclone + restic whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
