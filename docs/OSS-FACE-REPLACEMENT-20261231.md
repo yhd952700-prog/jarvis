@@ -326,7 +326,9 @@
   队列 1类→3类（63/110，总数 298 不变）、NOTICE/registry
   同批。五条件：真装✓（CI npx 官方包）真跑✓（tools-verify
   终态见本批 run）入口✓（run 真跑套件）配套✓（SBOM npm/
-  NOTICE/registry/守卫同批）CI 待本 SHA 终态。生产/真模型
+  NOTICE/registry/守卫同批）CI✓（tools-verify run
+  53229041376 @d719f34e2 success，promptfoo 步绿，整 run
+  4m27s 全步 success）。生产/真模型
   评测 NOT_VERIFIED（无真模型、模型评分须 Hughes 选 grader
   +批准）。面不销账，送 QG。
 
