@@ -174,8 +174,9 @@ console.log('PASS assistant-ui whole official local ' +
 
 
 def run(args, **kw):
+    kw.setdefault("timeout", 900)
     return subprocess.run(args, capture_output=True, text=True,
-                          timeout=900, **kw)
+                          **kw)
 
 
 def assistant_ui_part(tmp: Path) -> int:
