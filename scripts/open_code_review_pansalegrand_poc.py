@@ -59,10 +59,10 @@ def _fetch(tmp: Path, name: str, url: str, pin: str) -> Path:
                  "--depth", "1", "origin", pin],
                 ["git", "-C", str(repo), "checkout", "-q",
                  "FETCH_HEAD"]):
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, timeout=900)
     head = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True).stdout.strip()
+        check=True, capture_output=True, text=True, timeout=60).stdout.strip()
     assert head == pin, head
     return repo
 
@@ -100,7 +100,7 @@ def ocr_half(tmp: Path) -> None:
         ["node", "--test", "bin/ocr.test.js",
          "scripts/version.test.js"],
         cwd=repo, check=True, capture_output=True,
-        text=True).stdout
+        text=True, timeout=180).stdout
     assert "pass 2" in out, out
     assert "fail 0" in out, out
     print(f"OPEN_CODE_REVIEW_POC pin={OCR_PIN[:12]} "
@@ -136,7 +136,7 @@ def pan_half(tmp: Path) -> None:
         ["node", "--test", "benchmarks/core/gate.test.mjs",
          "benchmarks/align.test.mjs"],
         cwd=repo, check=True, capture_output=True,
-        text=True).stdout
+        text=True, timeout=180).stdout
     assert "pass 17" in out, out
     assert "fail 0" in out, out
     print(f"PANSALEGRAND_POC pin={PAN_PIN[:12]} "

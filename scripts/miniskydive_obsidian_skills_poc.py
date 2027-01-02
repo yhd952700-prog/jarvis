@@ -59,10 +59,10 @@ def _fetch(tmp: Path, name: str, url: str, pin: str) -> Path:
                  "--depth", "1", "origin", pin],
                 ["git", "-C", str(repo), "checkout", "-q",
                  "FETCH_HEAD"]):
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, timeout=900)
     head = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True).stdout.strip()
+        check=True, capture_output=True, text=True, timeout=60).stdout.strip()
     assert head == pin, head
     return repo
 
@@ -109,7 +109,7 @@ def miniskydive_half(tmp: Path) -> None:
            "PATH": "/usr/bin:/bin:/usr/local/bin"}
     out = subprocess.run(
         [sys.executable, "-c", probe], check=True,
-        capture_output=True, text=True, env=env).stdout
+        capture_output=True, text=True, env=env, timeout=120).stdout
     assert "parser=ok" in out, out
     print(f"MINISKYDIVE_POC pin={MINISKYDIVE_PIN[:12]} "
           f"files={len(files)} src={len(src_py)} "
