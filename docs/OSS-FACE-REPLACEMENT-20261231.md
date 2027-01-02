@@ -1546,8 +1546,13 @@
   留1类分工登记）/tools-verify 步（POC 临时前缀
   npm 钉版整装）。缓冲 upcoming 空，批次17
   vite+uv 种子已补（scheduler SEED）。
-- 真跑：待 tools-verify 终态回填（NOT_VERIFIED）。
-  vite→rolldown 切换 NOT_VERIFIED（待 QG/Hughes
-  裁定）。
-- 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
-  CI△。不销账，送 QG。
+- 真跑：tools-verify run 53241883860 success
+  （SHA a70a4224c，batch16 步绿）：esbuild
+  version=0.28.2 bundle+minify=node:5
+  transform=ts-stripped bad=unresolved PASS；rolldown
+  version=1.6.0 bundle+minify=node:5 bad=unresolved
+  PASS。vite→rolldown 切换 NOT_VERIFIED（待
+  QG/Hughes 裁定）。
+- 五条件：真装✓（CI npm 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
