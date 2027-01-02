@@ -888,7 +888,7 @@ _EXAMPLES: Dict[str, Any] = {
                        "（不联网不用模型）；输入 status 查状态",
                        "run", {}),
     "hindsight-check": ("输入 probe 只查自配服务器版本（不读不写"
-                        "记忆）；输入 status 查状态", "status", {}),
+                       "记忆）；输入 status 查状态", "status", {}),
     "scrapling-check": ("输入 status 查 Scrapling 抓取预置状态", "status", {}),
     "qdrant-check": ("输入 status 查 Qdrant 向量检索状态", "status", {}),
     "paddleocr-check": ("输入 status 查 PaddleOCR OCR 预置状态", "status", {}),
