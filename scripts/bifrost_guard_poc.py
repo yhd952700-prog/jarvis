@@ -144,8 +144,8 @@ def main():
         data = Path(tmp) / "data"
         data.mkdir()
         (data / "config.json").write_text(json.dumps(config), encoding="utf-8")
-        os.chmod(data, 0o777)
-        os.chmod(data / "config.json", 0o666)
+        os.chmod(data, 0o777)  # nosec B103 - poc temp dir, container uid must write; loopback only, deleted after
+        os.chmod(data / "config.json", 0o666)  # nosec B103 - same poc temp fixture as above
         run = subprocess.run(
             ["docker", "run", "-d", "--name", "bifrost-poc",
              "--network", "host",

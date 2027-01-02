@@ -57,24 +57,25 @@
 | # | Kernel | 路径 | `__init__.py` 行 | 全包 `.py` 行 | Definition Lock 依据 | 职责 |
 |---|--------|------|------|------|---------------------|------|
 | 1 | **identity** | `src/kernels/identity/` | 3490 | 7234 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
-| 2 | **memory** | `src/kernels/memory/` | 1627 | 3162 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
+| 2 | **memory** | `src/kernels/memory/` | 1627 | 3277 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
 | 3 | **context** | `src/kernels/context/` | 270 | 270 | §112 | 12 类输入 → 压缩 → 模型就绪上下文 |
 | 4 | **capability** | `src/kernels/capability/` | 972 | 972 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1660 | 1660 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
-| 6 | **execution** | `src/kernels/execution/` | 3883 | 6475 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
+| 6 | **execution** | `src/kernels/execution/` | 4041 | 6716 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
 | 7 | **resource** | `src/kernels/resource/` | 925 | 925 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
-| 8 | **event** | `src/kernels/event/` | 838 | 928 | §112 | 统一事件总线、correlation ID、死信重试 |
+| 8 | **event** | `src/kernels/event/` | 839 | 929 | §112 | 统一事件总线、correlation ID、死信重试 |
 | 9 | **network** | `src/kernels/network/` | 1260 | 1260 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
 | 10 | **trust** | `src/kernels/trust/` | 779 | 779 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 980 | 980 | §112 | 结果评估、反馈、重规划触发、升级 |
-| 12 | **security** | `src/kernels/security/` | 949 | 1221 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
-| 13 | **audit** | `src/kernels/audit/` | 6251 | 12067 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
-| 14 | **plugin** | `src/kernels/plugin/` | 1720 | 1720 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
-| — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1653* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
+| 12 | **security** | `src/kernels/security/` | 949 | 1223 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
+| 13 | **audit** | `src/kernels/audit/` | 6394 | 12334 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
+| 14 | **plugin** | `src/kernels/plugin/` | 1766 | 1766 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
+| — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1903* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：25,604 行（`__init__.py`）/ 全包 `.py` 39,653 行。**
+**14 个注册内核合计：25,952 行（`__init__.py`）/ 全包 `.py` 40,325 行。**
 连同非注册的 `retention/`：`src/kernels/` 全树 = 25,738 / 41,306 行。
 
+> **2027-01-01 复算（ci-53218272052）**：按 HEAD 实测重写 §1 行数列；合计 25,952 / 40,325。代码变动，口径不变。
 > **2026-12-29 复算（ci46-backend，CI 52523434464）**：`execution` 3,693→3,883 / 6,285→6,475；合计 25,604 / 39,653。代码变动，口径不变。
 >
 > **2026-12-28 复算（ci42-backend，CI 52439047664）**：`identity` 全包 7,224→7,234；合计 25,414 / 39,463。代码变动，口径不变。

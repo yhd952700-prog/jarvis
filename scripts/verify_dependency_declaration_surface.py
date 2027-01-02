@@ -358,11 +358,19 @@ def declared_packages() -> Set[str]:
     # Covers "name>=1.0", "name[extra]>=1.0", "name ; python_version<.."
     for match in re.finditer(r'^\s*"([A-Za-z0-9][A-Za-z0-9._-]*)', text, re.MULTILINE):
         found.add(normalize(match.group(1)))
-    manifest = REPO / "packaging" / "headroom-minimal-requirements.txt"
-    if manifest.is_file():
+    # Isolated-face hash locks are declaration surface too: faces whose
+    # pins conflict with the core lock (presidio/invokeai/llamafactory/
+    # voxcpm) or are POC-only (litellm/scrapling/valkey) live in
+    # packaging/ci-*-requirements.txt with --require-hashes installs in
+    # their verify workflows, deliberately NOT in pyproject. A name only
+    # counts when a lock actually pins it (name==version line).
+    for manifest in sorted((REPO / "packaging").glob("ci-*-requirements.txt")) + [
+            REPO / "packaging" / "headroom-minimal-requirements.txt"]:
+        if not manifest.is_file():
+            continue
         for line in manifest.read_text(encoding="utf-8").splitlines():
             line = line.strip()
-            if line and not line.startswith("#"):
+            if line and not line.startswith("#") and "==" in line:
                 found.add(normalize(
                     re.split(r"[<>=!~;\[\s]", line, maxsplit=1)[0]))
     return found
@@ -423,6 +431,27 @@ IMPORT_ROOT_ALIASES: Dict[str, str] = {
     "win32security": "pywin32",
     # ci-av 2026-12-23: optional-extra distributions whose import root
     # differs from the PyPI name (declared in pyproject extras).
+    "Bio": "biopython",
+    "barcode": "python-barcode",
+    "dns": "dnspython",
+    "dotenv": "python-dotenv",
+    "fastmcp": "fastmcp-slim",
+    "frontmatter": "python-frontmatter",
+    "markdown_it": "markdown-it-py",
+    "ruamel": "ruamel-yaml",
+    "snappy": "python-snappy",
+    "stl": "numpy-stl",
+    "ulid": "python-ulid",
+    "casbin": "pycasbin",
+    "currency_converter": "currencyconverter",
+    "discord": "discord.py",
+    "kafka": "kafka-python",
+    "nats": "nats-py",
+    "slugify": "python-slugify",
+    "opencc": "opencc-python-reimplemented",
+    "pptx": "python-pptx",
+    "odf": "odfpy",
+    "webview": "pywebview",
     "kokoro": "kokoro-onnx",
     "llama_cpp": "llama-cpp-python",
     "pydantic_ai": "pydantic-ai-slim",
@@ -571,6 +600,14 @@ def parse_jobs(path: Path) -> Dict[str, Dict[str, object]]:
             or re.search(r"\buv\s+(sync|pip\s+install|tool\s+run)\b", stripped)
         ):
             bucket["installs"].append(stripped)  # type: ignore[union-attr]
+        if "bootstrap-test-env.sh" in stripped:
+            # Unified bootstrap is the install authority: expand to the
+            # uv sync line inside the script so B/C judge the real extras.
+            boot = REPO / "scripts" / "ci" / "bootstrap-test-env.sh"
+            if boot.is_file():
+                for bline in boot.read_text(encoding="utf-8").splitlines():
+                    if "uv sync" in bline and not bline.strip().startswith("#"):
+                        bucket["installs"].append(bline.strip())  # type: ignore[union-attr]
         if "pytest" in stripped and not stripped.startswith("#"):
             bucket["pytests"].append(stripped)  # type: ignore[union-attr]
     return jobs
