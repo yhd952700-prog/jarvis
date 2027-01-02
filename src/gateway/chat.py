@@ -3325,15 +3325,23 @@ def _search_in_scope(
     """在当前可读范围内搜索；根账号合并子树并标出每条结果的归属。"""
     owners = _readable_session_owners(context)
     store = get_conversation_store()
-    limit = search_limit(limit, default=20, high=200)
+    # Internal window (database-93dee95f89a3): limit here is
+    # the gateway fetch window, already bounded by the route
+    # (page <=200) or the filtered-fetch cap (100000); clamping
+    # it to 200 forced deep pages to re-scan the hit set once
+    # per 200 rows and truncated merged search at 200/owner.
+    limit = (max(1, min(100000, limit)) if type(limit) is int
+             else search_limit(limit, default=20, high=200))
     offset = query_offset(offset)
     if len(owners) == 1:
+        extra = {"_limit_cap": limit} if limit > 200 else {}
         return store.search(
             owners[0],
             q,
             limit=limit,
             offset=offset,
             known_principals=context.subtree,
+            **extra,
         )
     merged: List[Dict[str, object]] = []
     totals = 0
@@ -3343,13 +3351,21 @@ def _search_in_scope(
     index_total = 0
     notices: List[str] = []
     modes: List[str] = []
+    # One search per owner per request, window offset+limit:
+    # a deep merged page can draw every row from one owner, so
+    # the old 200/owner cap both truncated deep pages and (via
+    # the gateway page loop) re-ran every owner's scan per
+    # 200-row slice (database-93dee95f89a3).
+    window = offset + limit
     for owner in owners:
+        extra = {"_limit_cap": window} if window > 200 else {}
         result = store.search(
             owner,
             q,
-            limit=min(200, offset + limit),
+            limit=window,
             offset=0,
             known_principals=context.subtree,
+            **extra,
         )
         # search-check-e: store verdict refill judged (search_value);
         # garbage totals crashed int(), "false" read ready/degraded,
@@ -3371,7 +3387,7 @@ def _search_in_scope(
             modes.append(mode)
         rows = result.get("results")
         if type(rows) in (list, tuple):
-            for item in list(rows)[:200]:
+            for item in list(rows)[:window]:
                 judged = search_hit_row(item, owner)
                 if judged is not None:
                     merged.append(judged)
@@ -3442,14 +3458,42 @@ def search_sessions(
     # 结果）填满或命中集耗尽为止；total 在耗尽时是门内精确数，
     # 未耗尽时 = store 命中总数减已见被门过滤数（无过滤时即
     # 精确总数，被过滤行只会让它偏大、绝不泄漏被过滤内容）。
+    # No-filter fast path (database-93dee95f89a3): root caller
+    # without space_id can never be filtered (_session_space_
+    # denied short-circuits root, allowed is None), so one
+    # search at the exact offset/limit replaces the page loop
+    # that re-scanned the 500k hit set once per 200 rows on
+    # deep pages (offset 10000 = 51 scans; merged = 51 x
+    # owners). Filtered callers keep the bounded loop below.
+    if allowed is None and context.is_root is True:
+        direct = _search_in_scope(context, q, limit, offset)
+        if type(direct) is dict:
+            rows = direct.get("results")
+            direct["results"] = (
+                list(rows)[:limit]
+                if type(rows) in (list, tuple) else [])
+            direct["count"] = len(direct["results"])
+            direct["total"] = search_count(direct.get("total"))
+            direct["has_more"] = (
+                offset + direct["count"] < direct["total"])
+            direct["offset"] = offset
+            direct["limit"] = limit
+            direct["query"] = q
+            return direct
     kept: List[Dict[str, object]] = []
     result: Dict[str, object] = {}
     fetched = 0
     filtered_out = 0
     store_total = 0
     exhausted = False
+    chunk = 200
     while fetched < 100000 and len(kept) < offset + limit:
-        page = _search_in_scope(context, q, 200, fetched)
+        # Filtered deep page: fetch the whole remaining window
+        # in one search (growing geometrically if the gate
+        # filters most rows) instead of re-scanning per 200.
+        needed = offset + limit - len(kept)
+        chunk = min(100000 - fetched, max(chunk, needed))
+        page = _search_in_scope(context, q, chunk, fetched)
         if type(page) is not dict:
             exhausted = True
             break
@@ -3457,7 +3501,7 @@ def search_sessions(
             result = page
         store_total = search_count(page.get("total"))
         raw_rows = page.get("results")
-        rows = list(raw_rows)[:200] if type(raw_rows) in (list, tuple) else []
+        rows = list(raw_rows)[:chunk] if type(raw_rows) in (list, tuple) else []
         for r in rows:
             if type(r) is not dict:
                 filtered_out += 1
@@ -3477,6 +3521,7 @@ def search_sessions(
                 continue
             kept.append(r)
         fetched += len(rows)
+        chunk = min(100000, chunk * 2)
         if not rows or fetched >= store_total:
             exhausted = True
             break

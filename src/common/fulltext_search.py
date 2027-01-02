@@ -319,6 +319,7 @@ class ScopedFullTextIndex:
     def search(
         self, query: str, *, limit: int,
         require_all_terms: bool = False,
+        max_limit: int = 1000,
     ) -> Tuple[List[Tuple[str, float]], int]:
         """返回 ([(doc_id, score)] 按分降序, 总命中数)。
 
@@ -335,6 +336,14 @@ class ScopedFullTextIndex:
         judged_limit = clamped_limit_or_none(limit)
         if judged_limit is None:
             raise ValueError("limit shape invalid")
+        # Deep-offset session search (database-93dee95f89a3): the
+        # 1000-hit clamp silently emptied indexed pages past
+        # offset 1000 (total correct, count 0). Only a caller
+        # that explicitly raises max_limit (session search,
+        # bounded by its own fetched cap) widens the bound;
+        # knowledge search keeps the 1000 default.
+        if type(max_limit) is int and max_limit > 1000:
+            judged_limit = max(1, min(max_limit, limit))
         judged_query = query_text_or_none(query)
         if judged_query is None:
             return [], 0

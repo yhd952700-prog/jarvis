@@ -373,6 +373,27 @@ def run(args: argparse.Namespace) -> int:
             search_timing[label] = _timed(
                 lambda p=path: get(p), rounds=SEARCH_ROUNDS
             )
+        # Deep-offset pages (database-93dee95f89a3): scan deep
+        # page near the 62.5k single-char tail and indexed page
+        # past the old 1000-hit tantivy clamp. One search at
+        # the exact offset, not one re-scan per 200 rows.
+        # Offsets scale with the dataset; at the gated 500k
+        # rows they are exactly 60000 (scan tail) / 10000.
+        scan_deep_offset = max(0, seed["rows"] // 8 - 2500)
+        index_deep_offset = min(10000, seed["rows"] // 2)
+        deep_searches = {
+            f"单字降级深分页（客 offset={scan_deep_offset}）": (
+                "客", scan_deep_offset),
+            f"索引深分页（复盘 offset={index_deep_offset}）": (
+                "复盘", index_deep_offset),
+        }
+        for label, (query, deep_offset) in deep_searches.items():
+            path = (
+                f"/v1/sessions/search?q={urllib.parse.quote(query)}"
+                f"&limit=20&offset={deep_offset}")
+            search_timing[label] = _timed(
+                lambda p=path: get(p), rounds=SEARCH_ROUNDS
+            )
         _, fts_body = search_timing["常见 2 字（复盘）"]["value"]
         _, scan_body = search_timing["单字降级（客）"]["value"]
         report["checks"].append(
@@ -384,6 +405,28 @@ def run(args: argparse.Namespace) -> int:
                 and int(fts_body.get("total") or 0) > 0,
                 "detail": f"mode={fts_body.get('mode')} ready={fts_body.get('ready')} "
                 f"total={fts_body.get('total')}",
+            }
+        )
+        _, deep_scan_body = search_timing[
+            f"单字降级深分页（客 offset={scan_deep_offset}）"]["value"]
+        _, deep_index_body = search_timing[
+            f"索引深分页（复盘 offset={index_deep_offset}）"]["value"]
+        report["checks"].append(
+            {
+                "name": "深分页真达尾部（scan+索引）",
+                "ok": deep_scan_body.get("count") == 20
+                and deep_scan_body.get("mode") == "scan"
+                and int(deep_scan_body.get("total") or 0) > scan_deep_offset + 20
+                and deep_index_body.get("count") == 20
+                and deep_index_body.get("mode") in (
+                    "tantivy-bigram", "fts5-bigram")
+                and int(deep_index_body.get("total") or 0) > index_deep_offset + 20,
+                "detail": (
+                    f"scan count={deep_scan_body.get('count')} "
+                    f"total={deep_scan_body.get('total')} "
+                    f"index count={deep_index_body.get('count')} "
+                    f"mode={deep_index_body.get('mode')} "
+                    f"total={deep_index_body.get('total')}"),
             }
         )
         report["checks"].append(

@@ -2832,7 +2832,8 @@ class ConversationStore:
                 # 不能用知识库的 OR 召回——否则多词查询 total 膨胀
                 # 为任一词的命中并集（CI 53233898245 shard13）。
                 hits, total = index.search(
-                    text, limit=offset + limit, require_all_terms=True)
+                    text, limit=offset + limit, require_all_terms=True,
+                    max_limit=max(1000, offset + limit))
             except FullTextUnavailable as exc:
                 logger.warning(
                     "conversation tantivy unavailable, FTS5 fallback: %s", exc)
@@ -2843,17 +2844,29 @@ class ConversationStore:
                     seqs.append(int(doc_id))
                 except (TypeError, ValueError):
                     continue
-            rows = []
-            if seqs:
-                placeholders = ", ".join("?" for _ in seqs)
-                rows = self._conn.execute(
+            # Deep-offset bound (database-93dee95f89a3): the old
+            # fetch pulled wide rows for every candidate up to
+            # offset+limit (IN list grows with offset, past the
+            # SQLite variable limit at deep pages) then sliced
+            # 20. Order is seq DESC, so sort the int seqs first
+            # and fetch only the page; ghost/missing rows (index
+            # fingerprint should prevent them) backfill from the
+            # next chunk so page shape is unchanged.
+            seqs.sort(reverse=True)
+            page = []
+            cursor = offset
+            while len(page) < limit and cursor < len(seqs):
+                chunk = seqs[cursor:cursor + (limit - len(page))]
+                cursor += len(chunk)
+                placeholders = ", ".join("?" for _ in chunk)
+                page.extend(self._conn.execute(
                     "SELECT seq, principal_id, turn, role, content, created_at"
                     " FROM conversation_turns"
                     f" WHERE seq IN ({placeholders})"
                     " AND owner_principal = ? ORDER BY seq DESC",
-                    [*seqs, principal],
-                ).fetchall()
-            page = rows[offset:offset + limit]
+                    [*chunk, principal],
+                ).fetchall())
+            page = page[:limit]
             results = [
                 {
                     "session_id": _session_id_from_key(
@@ -2887,14 +2900,27 @@ class ConversationStore:
         limit: int = 20,
         offset: int = 0,
         known_principals: Sequence[str] = (),
+        _limit_cap: int = 200,
     ) -> Dict[str, Any]:
-        """在当前账号的会话里全文搜索消息（tantivy 优先，降级 FTS5/扫描并明说）。"""
+        """在当前账号的会话里全文搜索消息（tantivy 优先，降级 FTS5/扫描并明说）。
+
+        ``_limit_cap`` is gateway-internal only
+        (database-93dee95f89a3): merged-owner search must fetch
+        offset+limit candidates per owner in ONE search instead
+        of re-scanning per 200-row page; the public page cap
+        stays 200 for every caller that does not pass it.
+        """
         # search-check-b：入口形状先判定（search_value 唯一权威）。
         # 垃圾 query 读空、垃圾 limit/offset 钳制不崩；垃圾
         # principal 绝不归一成空再放大为全账号搜索（fail-closed
         # 空结果），只有显式 None 才是旧口径全账号。
         text = search_query_or_none(query) or ""
-        limit_i = search_limit(limit, default=20, high=200)
+        if type(_limit_cap) is int and _limit_cap > 200:
+            cap = min(_limit_cap, 100000)
+            limit_i = (max(1, min(cap, limit))
+                       if type(limit) is int else 20)
+        else:
+            limit_i = search_limit(limit, default=20, high=200)
         offset_i = search_offset(offset)
         if principal is not None and search_identity_or_none(
                 normalize_principal(principal)) is None:
