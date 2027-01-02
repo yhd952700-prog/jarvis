@@ -7,8 +7,9 @@ the audit doc; database-1bcb0b4bb457 refreshed it 2027-01-02
 still owed); database-bf9850605a5f refreshed it again after the
 single-char/deep-offset/mount-second-pass QG passes;
 database-a8f192607a54 refreshed it after the deep-pagination
-QG pass (run 53294935773), and this guard pins all refreshes'
-markers.
+QG pass (run 53294935773); database-d60128b9fa35 refreshed it
+after the mount third QG pass (run 53298313188, mount p95
+1266.7ms), and this guard pins all refreshes' markers.
 Doc: docs/database-not-verified-terminal-audit-20270101.md. Guard
 fails if an item or its disposition marker is deleted, if the
 cross-version face is claimed verified while its archive is still
@@ -54,6 +55,13 @@ REQUIRED = (
     ("53294935773", "289.4"),
     ("53293046757", "OWED-BY-CI-WATCH"),
     ("database-a05b79bc5eea", "pending"),
+    # 2027-01-02 terminal refresh (database-d60128b9fa35)
+    ("database-d60128b9fa35", "Terminal audit refresh"),
+    ("53298313188", "1266.7"),
+    ("53298313188", "slow_count=0"),
+    ("2291.2", "list_warmup"),
+    ("53296632604", "OWED-BY-CI-WATCH"),
+    ("database-93f7294584b1", "pending"),
 )
 
 
@@ -99,9 +107,16 @@ def test_refresh_no_fake_green():
         "pending database-724eb762db06" in text
     # database-a8f192607a54: deep-pagination verified face must not
     # upgrade the two live debts; mount third pass stays pending.
-    assert "database-a05b79bc5eea pending work" in text
     assert "cross-version backup restore — PINNED NOT_VERIFIED" in text
     assert "53293046757" in text and "53218272052" in text
+    # database-d60128b9fa35: mount third verified face must not
+    # upgrade the two live debts; cold warmup stays pending work,
+    # disclosed not hidden, and whole-CI latest run stays owed.
+    assert "database-93f7294584b1 pending work" in text
+    assert "53298313188" in text and "1266.7" in text
+    assert "2291.2" in text
+    assert "53296632604" in text and "53218272052" in text
+    assert "Whole-CI terminal — OWED-BY-CI-WATCH, NOT_VERIFIED" in text
 
 
 def test_uncovered_scripts_still_exist():
