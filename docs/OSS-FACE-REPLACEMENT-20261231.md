@@ -2346,6 +2346,20 @@
   （scheduler SEED，核重复：批次1-33 各面已做、两家
   皆 2 类无登记/入口，glom/hijridate/holidays 已登记
   声明跳过）。
-- 真跑：tools-verify dispatch 待终态回填。
-- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+- 真跑：tools-verify run 53299913554 success
+  @0f4043c35，excalidraw+geopy 步绿
+  （excalidraw elements=3 version=6
+  bounds=[10,20,380,165] svgBytes=2070；geopy
+  geodesic_mi=538.39 great_circle_mi=537.0
+  shipped_m=866455.4 交叉一致）；红四轮根因修绿
+  （53295154809 ESM open-color.json import attribute
+  缺失改钉版 esbuild 打包官方消费方式；
+  53296471335 devicePixelRatio 等 jsdom globals 缺；
+  53297372893 canvas getContext null 改确定性 2d
+  stub；53298864614 FontFace/document.fonts stub）。
+  守卫 4 passed（本机直跑，pytest 本机 OOM 如实）+
+  SBOM regen/--check 绿（1270→1272 组件）。真接线/
+  真地理编码服务 NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
