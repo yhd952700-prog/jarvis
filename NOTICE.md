@@ -847,16 +847,25 @@ whole in Actions POC, not a second repo gate this batch,
 biome stays the frontend lint/format authority until a
 QG/Hughes gate ruling; not repaid, QG owed.
 
-esbuild (evanw/esbuild, MIT): optional dev-time
-JavaScript/TypeScript bundler/minifier part preset,
-status entry only; not bundled, installed or
-redistributed, bundle/transpile/minify stay off,
-installing and any run need Hughes approval.
+esbuild (evanw/esbuild, MIT,
+Copyright (c) 2020 Evan Wallace, 0.28.2): vite minifier
+authority, pinned
+devDependency (vite configs minify: "esbuild"), status
+entry only in product; not bundled or redistributed.
+SBOM winner batch 16 division - whole official
+bundle/minify/transform POC in Actions on temp fixtures,
+vite stays frontend build authority, zero deletion
+honest, not repaid, QG owed.
 
-rolldown (rolldown/rolldown, MIT): optional dev-time
+rolldown (rolldown/rolldown, MIT, Copyright (c)
+2024-present VoidZero Inc. & Contributors, 1.6.0,
+THIRD-PARTY-LICENSE in npm tarball): optional dev-time
 JavaScript/TypeScript bundler part preset, status entry
-only; not bundled, installed or redistributed, bundling
-stays off, installing and any run need Hughes approval.
+only; not bundled or redistributed. SBOM winner batch 16
+division - proven whole in Actions POC, not a second
+bundler authority this batch, vite stays the frontend
+build authority until a QG/Hughes switch ruling; not
+repaid, QG owed.
 
 OR-Tools (google/or-tools, Apache-2.0): optional dev-time
 optimization part preset (CP-SAT/routing/scheduling),

@@ -42,6 +42,10 @@ on:
       - "src/common/biome_status.py"
       - "src/common/oxc_status.py"
       - "tests/test_frontend_lint_batch15.py"
+      - "scripts/frontend_bundler_poc.py"
+      - "src/common/esbuild_status.py"
+      - "src/common/rolldown_status.py"
+      - "tests/test_frontend_bundler_batch16.py"
       - "scripts/echarts_chart_poc.py"
       - "packaging/ci-echarts-poc-requirements.txt"
       - "frontend/scripts/echarts-render.mjs"
@@ -183,6 +187,9 @@ jobs:
 
       - name: biome + oxc whole-package POC (batch 15)
         run: python scripts/frontend_lint_poc.py
+
+      - name: esbuild + rolldown whole-package POC (batch 16)
+        run: python scripts/frontend_bundler_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |

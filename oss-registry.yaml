@@ -6157,14 +6157,14 @@ non_python_components:
     category: js-bundler
     shipped: false
     source: https://github.com/rolldown/rolldown
-    evidence: rolldown/rolldown 14202 stars MIT read 2026-12-30, repository about 95MB, npm rolldown 1.6.0 unpacked 1088244 bytes plus native binding, hot Rust JavaScript/TypeScript bundler with Rollup-compatible API; pinned dev preset single exit src/common/rolldown_status.py, status entry rolldown-check only, never installs or runs rolldown or bundles files, not bundled, install and any run need Hughes approval.
+    evidence: rolldown/rolldown 14202 stars MIT read 2026-12-30, repository about 95MB, npm rolldown 1.6.0 unpacked 1088244 bytes plus native binding, hot Rust JavaScript/TypeScript bundler with Rollup-compatible API; pinned dev preset single exit src/common/rolldown_status.py, status entry rolldown-check only, never installs or runs rolldown or bundles files, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 16 division - rolldown 1.6.0 MIT npm tarball LICENSE verbatim (Copyright (c) 2024-present VoidZero Inc. & Contributors, THIRD-PARTY-LICENSE noted) proven whole in Actions POC, not a second bundler authority this batch, vite stays frontend build authority until QG/Hughes switch ruling; zero deletion honest, not repaid QG owed.
   - name: esbuild
     version: preset
     license: MIT
     category: js-bundler
     shipped: false
     source: https://github.com/evanw/esbuild
-    evidence: evanw/esbuild 40406 stars MIT read 2026-12-30, repository about 21MB, npm esbuild 0.28.2 unpacked 147361 bytes, hot JavaScript/TypeScript bundler/minifier; pinned dev preset single exit src/common/esbuild_status.py, status entry esbuild-check only, never installs or runs esbuild or bundles/transpiles/minifies files, not bundled, install and any run need Hughes approval.
+    evidence: evanw/esbuild 40406 stars MIT read 2026-12-30, repository about 21MB, npm esbuild 0.28.2 unpacked 147361 bytes, hot JavaScript/TypeScript bundler/minifier; pinned dev preset single exit src/common/esbuild_status.py, status entry esbuild-check only, never installs or runs esbuild or bundles/transpiles/minifies files, not bundled, install and any run need Hughes approval. 2027-01-01 SBOM winner batch 16 division - esbuild 0.28.2 MIT npm tarball LICENSE.md verbatim (Copyright (c) 2020 Evan Wallace) is the vite minifier authority, pinned devDependency + vite configs minify esbuild, vite stays frontend build authority; whole official bundle/minify/transform POC in Actions, zero deletion honest, not repaid QG owed.
   - name: ruff
     version: preset
     license: MIT

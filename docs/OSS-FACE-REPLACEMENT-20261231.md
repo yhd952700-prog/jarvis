@@ -1520,3 +1520,34 @@
   裁定）。
 - 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
   CI△。不销账，送 QG。
+
+## 前端打包面分工（2027-01-01，SBOM赢家批次16，不销账）
+- 许可证先行逐家核原文：esbuild 0.28.2 MIT（npm
+  tarball LICENSE.md 逐字，Copyright (c) 2020 Evan
+  Wallace；frontend devDependency 钉版）、rolldown
+  1.6.0 MIT（npm tarball LICENSE 逐字，Copyright (c)
+  2024-present VoidZero Inc. & Contributors，
+  THIRD-PARTY-LICENSE 已注；状态预置钉版）。
+- 分工裁定防第二权威：vite ^5.4.10=前端构建唯一权威
+  （全部 frontend build:* 脚本 vite build，本批不换）；
+  esbuild=vite 下 minifier 权威（钉版 devDependency、
+  vite 配置 minify: "esbuild"，单出口 esbuild_status +
+  可点入口 esbuild-check 状态-only 审批门不变）；
+  rolldown=整套官方真跑证明，但本批不作第二打包
+  权威——不加 rolldown devDependency/配置/构建脚本，
+  待 QG/Hughes 切门裁定。单出口 rolldown_status +
+  可点入口 rolldown-check 状态-only 不变。
+- 删自研 0 行（如实）：两面无手写 bundler/minifier
+  余面。
+- 配套同批：NOTICE/oss-registry/SBOM（esbuild 已在册
+  devDependency，rolldown 预置登记同 oxlint 先例，
+  regen 核对）/守卫
+  tests/test_frontend_bundler_batch16.py/四类队列（两家
+  留1类分工登记）/tools-verify 步（POC 临时前缀
+  npm 钉版整装）。缓冲 upcoming 空，批次17
+  vite+uv 种子已补（scheduler SEED）。
+- 真跑：待 tools-verify 终态回填（NOT_VERIFIED）。
+  vite→rolldown 切换 NOT_VERIFIED（待 QG/Hughes
+  裁定）。
+- 五条件：真装△ 真跑△（POC 面待终态）入口✓ 配套✓
+  CI△。不销账，送 QG。
