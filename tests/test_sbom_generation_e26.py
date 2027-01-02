@@ -349,8 +349,12 @@ def test_uv_lock_no_version_drift_vs_sbom():
     gen = _load_script()
     lock = gen.parse_uv_lock(ROOT / "uv.lock")
     data = json.loads(SBOM.read_text(encoding="utf-8"))
+    # Only PyPI components compare to uv.lock: ollama binary
+    # (pkg:github, 0.40.26) shares its name with the PyPI
+    # client (0.6.5) and is not lock drift (CI 53264819311).
     sbom = {c["name"].lower().replace("_", "-"): c["version"]
-            for c in data["components"] if c.get("version")}
+            for c in data["components"] if c.get("version")
+            and str(c.get("purl") or "").startswith("pkg:pypi/")}
     diffs = sorted((n, sorted(lock[n]), sbom[n])
                    for n in set(lock) & set(sbom)
                    if sbom[n] not in lock[n])
