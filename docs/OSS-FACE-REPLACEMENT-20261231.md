@@ -2227,6 +2227,19 @@
   两家皆 2 类无登记/入口，cbor2 已登记声明、
   cloudflare/security-audit-skill 已装 repo skill
   跳过）。
-- 真跑：tools-verify dispatch 待终态回填。
-- 五条件：真装/真跑待 CI 终态，入口✓ 配套✓。
+- 真跑：tools-verify run 53289057910 success
+  @5ceb4e072，astryx+caddy 步绿
+  （ASTRYX_CADDY_POC astryx=0.7.37
+  components=180 theme=neutral-dark clicks=1
+  caddy=2.11.9 modules=137 adapt=ok validate=ok
+  bad=fail-closed health=ok reverse_proxy=ok
+  integrity=7 tarball_sha256=5b8cb7faf872）；首跑
+  即绿（本地整套 POC 先真跑同绿，/tmp 512M
+  tmpfs 首试 ENOSPC 清探针后绿如实记）。守卫 12
+  passed（--noconftest 标注，含批次30 守卫+SBOM
+  组件）+ scheduler 21 passed + ruff F,E9 clean +
+  SBOM regen/--check 绿（1266→1268 组件）。真接线/
+  真 TLS/ACME/公网暴露 NOT_VERIFIED。
+- 五条件：真装✓（CI 钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
   不销账，送 QG。
