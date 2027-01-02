@@ -77,23 +77,25 @@ workaround, item 5) are not a CI substitute. Unlock: a completed
 `ci.yml` run at a named SHA with conclusion success, recorded by
 ci-watch; database then re-pins this section with that run id.
 
-## 4. Postgres items — VERIFIED, with one scoped remainder
+## 4. Postgres items — VERIFIED
 
 - Dual-track verification: run `53103858695` success, alembic 011
   head, 73 tables, 13 CASCADE FKs (database-55676139).
-- PG concurrency under the concurrent-write drill
-  (database-93ee37a67ef8): PG face wired 2027-01-01
-  (database-d3b3ac4fc9fa) -- scripts/pg_concurrent_write_drill.py
-  runs the same 6x50 hash-set drill against the CI PostgreSQL
-  service in verify_metrics_persist.yml (dispatch) and ci.yml P0
-  Gate, fails closed on non-PG URLs, guard
-  tests/test_h_pg_concurrent_write_drill.py same batch. Status
-  stays NOT_VERIFIED until a recorded Actions run prints
-  PG_DRILL_EVIDENCE with hash-set equality; the run id is recorded
-  here in the follow-up commit. Product default is SQLite;
-  Postgres is the staging/dual-track face, so this does not block
-  the SQLite claim — but it must not be quoted as PG-proven
-  before that evidence line exists.
+- PG concurrency under the concurrent-write drill: VERIFIED
+  2027-01-01 (database-d3b3ac4fc9fa). scripts/
+  pg_concurrent_write_drill.py runs the same 6x50 hash-set drill
+  as the SQLite face (database-93ee37a67ef8) against the CI
+  PostgreSQL service in verify_metrics_persist.yml (dispatch) and
+  ci.yml P0 Gate, fails closed on non-PG URLs, guard
+  tests/test_h_pg_concurrent_write_drill.py same batch. Evidence:
+  run `53246896700` success @`a6d43c4f2`, PG_DRILL_EVIDENCE
+  postgresql 16.16, rows 300, per-space 100/100/100, fk_rejected
+  6, race_winners 1, hash_set_equal true, rowset_sha256
+  682065cda341b49e11c48a3dcd2f494cf71e92856f21babb25128a90ea3ecbbc
+  (identical to the SQLite drill rowset). First dispatch run
+  `53246757693` failed: ON CONFLICT arbiter index does not cover
+  the PK, race loser raised UniqueViolation; fixed to bare
+  ON CONFLICT DO NOTHING, guard pin updated same batch.
 
 ## 5. Local pytest host-OOM NOT_VERIFIED notes — SUPERSEDED, scoped
 
@@ -129,6 +131,7 @@ above truly run the same code. It does not upgrade item 3.
 Exactly three live NOT_VERIFIED debts, each with owner + unlock:
 cross-version archive face (item 1, needs a real 0.1.0 archive
 nobody has), ten operator/forensic/bench scripts' full e2e
-(item 2, per-script Actions wiring), whole-CI terminal + PG
-concurrency + knowledge-converge collection (items 3/4/6,
-ci-watch / Actions). Seven-debt repayment is not claimed.
+(item 2, per-script Actions wiring), whole-CI terminal +
+knowledge-converge collection (items 3/6, ci-watch / Actions).
+PG concurrency (item 4) closed by run `53246896700` above.
+Seven-debt repayment is not claimed.
