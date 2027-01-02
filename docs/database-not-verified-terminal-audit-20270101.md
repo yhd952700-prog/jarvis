@@ -123,8 +123,22 @@ is a Linux-partial or CI-overlay claim:
   the main evidence line is Windows-gated in the script, and
   the workflow fails on any [SKIP]. Release-lock exact copy
   synced same batch (restamp seq8, changed=1).
-  Status at wiring commit: NOT_VERIFIED until the windows job
-  run is recorded below; a Linux partial run is not evidence.
+  VERIFIED 2027-01-01: run `53270172302` @`dd2c886f3`,
+  local-attack-surface-windows job success (negative controls
+  exit 1 0/4, main checks 85/85, no [SKIP],
+  LOCAL_ATTACK_SURFACE_EVIDENCE failed=0
+  contract=local-session-owner windows=True
+  allow_missing_installed=False). Path there, root-caused:
+  run `53263890531` 75/81 (audit bool facts
+  key_reentered/stored_key_resent masked to [redacted] --
+  fixed exact-bool keep in audit_value; installer orphan-sweep
+  spec stale; seed used windows_acl.tighten SetFileSecurity
+  which does not set SE_DACL_PROTECTED), run `53269057195`
+  78/85 (orphan-sweep needle paren; PowerShell Get-Acl reader
+  returned protected=False/aces=[] despite seed
+  is_restricted assert -- replaced with win32 GetFileSecurity
+  readback, ACE non-empty/contains-me anti-vacuous check).
+  A Linux partial run is still not evidence.
 - `measure_coldstart_fsync` recorded run on the target
   filesystem (not CI): script now reads the work-dir mount
   from /proc/mounts (stacked mounts: later entry wins --
@@ -232,7 +246,7 @@ collection (items 3/6, ci-watch / Actions). Operator scripts:
 six batch-1 faces VERIFIED run `53247523557`, two batch-2
 faces VERIFIED run `53253584929`, batch-3
 measure_coldstart_fsync VERIFIED as target-filesystem recorded
-run above, local_attack_surface_e2e windows face wired and
-NOT_VERIFIED until its windows-2022 run id is recorded here.
+run above, local_attack_surface_e2e windows face VERIFIED run
+`53270172302`. All ten operator scripts now have a true face.
 PG concurrency (item 4) closed by run `53246896700` above.
 Seven-debt repayment is not claimed.

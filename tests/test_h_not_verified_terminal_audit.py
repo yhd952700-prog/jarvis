@@ -26,7 +26,7 @@ REQUIRED = (
     ("PG concurrency", "NOT_VERIFIED"),
     ("knowledge-converge", "PINNED to CI"),
     ("COLDSTART_FSYNC_EVIDENCE", "target_filesystem=True"),
-    ("local_attack_surface_e2e", "windows-2022"),
+    ("53270172302", "LOCAL_ATTACK_SURFACE_EVIDENCE"),
     ("Seven-debt repayment is not claimed", "Remaining"),
 )
 
