@@ -333,8 +333,15 @@ def main() -> int:
             check(f"{label}：CLI 退出码非 0", drill["code"] != 0, str(drill["code"]))
             check(f"{label}：中文可读错误", drill["expect"] in drill["raw"],
                   drill["raw"][-300:])
+            # CLI 启动 temp-sweep 会先建数据根并落自己的 stamp 缓存，
+            # 那不是恢复数据；半恢复指 stamp 之外留下任何条目。
+            leftover = []
+            if drill["target"].exists():
+                leftover = sorted(
+                    q.name for q in drill["target"].iterdir()
+                    if q.name != "temp-sweep.stamp.json")
             check(f"{label}：未留下半恢复目录",
-                  not drill["target"].exists(), str(drill["target"]))
+                  not leftover, f"{drill['target']} leftover={leftover}")
 
         # ---------------- 实测数字 ----------------
         size_mb = archive.stat().st_size / (1024 * 1024)
