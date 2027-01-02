@@ -83,8 +83,11 @@ desktop1440/mobile390 zero pageerrors).
 Operator scripts batch 2 (database-28b0e31a6d0d, 2027-01-01):
 two more scripts re-aimed and wired into the same workflow,
 each step asserting its evidence line (guard extended same
-batch). Verification run id is recorded below once the Actions
-terminal lands; until then this batch is WIRED, not VERIFIED:
+batch). VERIFIED 2027-01-01: run `53253584929` success
+@`efec16236`, all eight steps green incl. audit traceability
+39/39 (target field populated after the projection-truncation
+fix: identity keys survive the 20-key cap, run `53252472888`
+root cause) and usage ledger reconciliation:
 
 - `audit_traceability_e2e` re-aimed from the deleted
   multi-account tree to loopback local-session owner/employee
@@ -188,7 +191,7 @@ Exactly three live NOT_VERIFIED debts, each with owner + unlock:
 cross-version archive face (item 1, needs a real 0.1.0 archive
 nobody has), two operator scripts still pinned (item 2 batch 3;
 six batch-1 faces VERIFIED run `53247523557`, two batch-2 faces
-wired pending their Actions terminal), whole-CI terminal +
+VERIFIED run `53253584929`), whole-CI terminal +
 knowledge-converge collection (items 3/6, ci-watch / Actions).
 PG concurrency (item 4) closed by run `53246896700` above.
 Seven-debt repayment is not claimed.
