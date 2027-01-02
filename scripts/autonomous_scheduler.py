@@ -506,6 +506,20 @@ SEED = [
      "gate lowering, no rerun-as-fix",
      "Actions success + warmup evidence, guard same batch, QG pass",
      "replenish"),
+    ("database", "Database terminal audit refresh after mount warmup",
+     1, "light",
+     "Refresh NOT_VERIFIED terminal audit after mount warmup "
+     "pass run 53303764871 mount_warmup 1277.2ms; cross-version "
+     "pinned + whole-CI owed honest",
+     "Audit doc + guard, QG pass",
+     "replenish"),
+    ("database", "Session chat step cold margin investigation",
+     2, "heavy",
+     "chat_step 1847.3ms run 53303764871 still highest cold "
+     "step disclosed; root-cause cold chat path, no gate "
+     "lowering, no rerun-as-fix",
+     "Actions success + warmup evidence, guard same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
