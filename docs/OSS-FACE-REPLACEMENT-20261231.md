@@ -2065,6 +2065,17 @@
   upcoming 空，批次29 a2ui+ag-ui 种子已补
   （scheduler SEED，核重复：批次1-28 各面已做、
   a2ui/ag-ui 皆 2 类无登记/入口）。
-- 真跑：待 tools-verify 终态回填。守卫本机轻量先行。
-- 五条件：真装/真跑（POC 面）/入口/配套/CI 以
-  tools-verify 终态为准。不销账，送 QG。
+- 真跑：tools-verify run 53274900293 success
+  @1d1762645，msgspec+aiofiles 步绿
+  （MSGSPEC_AIOFILES_POC msgspec=0.23.0
+  json+msgpack+convert ok bytes=54 aiofiles=25.1.0
+  async-io ok size=29）；首跑即绿。守卫 12 passed
+  （--noconftest 标注，含批次27 守卫）+ scheduler
+  21 passed + ruff F,E9 clean + SBOM regen/--check
+  绿（1260→1262 组件）。注：tools-verify workflow
+  路径/步编辑被他线 dcfa3140f 同批卷入其提交，
+  内容完整在 HEAD，如实登记。真用户数据
+  NOT_VERIFIED。
+- 五条件：真装✓（CI 哈希钉版真装）真跑✓（POC 面）
+  入口✓ 配套✓ CI✓（本 workflow 绿，整仓终态另计）。
+  不销账，送 QG。
