@@ -2955,7 +2955,9 @@ async def lifespan(app: FastAPI):
             f"store={_timings.get('store_ms', -1):.1f}ms "
             f"probes={_timings.get('probes_ms', -1):.1f}ms "
             f"list_probe={_timings.get('list_probe_ms', -1):.1f}ms "
-            f"mount_probe={_timings.get('mount_probe_ms', -1):.1f}ms")
+            f"mount_probe={_timings.get('mount_probe_ms', -1):.1f}ms "
+            f"list_continuation="
+            f"{'bg' if _timings.get('list_continuation_started') else 'skip'}")
 
     def _warm_roster_employees() -> None:
         from ..ai.roster_payload import prewarm_roster_payload

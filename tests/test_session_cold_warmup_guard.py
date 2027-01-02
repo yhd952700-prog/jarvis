@@ -464,3 +464,77 @@ def test_list_probe_limit_bounds_warmup(tmp_path):
     for garbage in (0, -1, "5", 5.0, True, None):
         assert store.list_session_ids(
             None, [], True, probe_limit=garbage) == full
+
+
+def test_prejudge_chunks_warm_memo_semantics_unchanged(tmp_path):
+    """database-8f41da3e0bf1 QG rework: bounded probe moved
+    cold judgement to list_warmup 2160.3ms run 53309114087.
+    prejudge_session_ids warms the judgement memo chunk by
+    chunk; full list result identical, garbage bounds no-op,
+    garbage rows still filtered by the real list."""
+    store = _store(tmp_path)
+    _seed_turns(store, [
+        (f"jarvis-owner-cont{i:03d}", 1, 100.0 + i, "owner")
+        for i in range(120)] + [
+        ("jarvis-['evil']", 1, 1.0, "owner"),
+        ("not-jarvis-x", 1, 2.0, "owner")])
+    assert store.prejudge_session_ids(0, 25) == 25
+    assert store.prejudge_session_ids(25, 25) == 25
+    assert store.prejudge_session_ids(100, 25) == 22
+    assert store.prejudge_session_ids(122, 25) == 0
+    for bad in ((-1, 25), (0, 0), (0, -1), ("0", 25),
+                (0, "25"), (True, 25), (0, True), (None, None)):
+        assert store.prejudge_session_ids(*bad) == 0
+    full = store.list_session_ids(None, [], True)
+    assert len(full) == 120
+    assert "owner-cont000" in full
+    assert not any("evil" in sid for sid in full)
+    # Memo really warmed: re-judging a pre-judged rest hits.
+    from src.common.session_value import _chat_session_id_cached
+    before = _chat_session_id_cached.cache_info().hits
+    store.list_session_ids(None, [], True)
+    assert _chat_session_id_cached.cache_info().hits > before
+
+
+def test_list_continuation_nonblocking_single_flight():
+    """Continuation must not block warmup/chat_step and must
+    not duplicate: while one chunk loop is stuck, a second
+    start is refused; after release it drains and a fresh
+    start is accepted again."""
+    import threading
+    import time
+
+    from src.gateway import chat
+
+    entered = threading.Event()
+    release = threading.Event()
+    offsets = []
+
+    class _FakeStore:
+        def prejudge_session_ids(self, offset, limit):
+            offsets.append(offset)
+            entered.set()
+            release.wait(timeout=10)
+            return 0
+
+    store = _FakeStore()
+    started = time.perf_counter()
+    assert chat._start_list_continuation(store) is True
+    assert time.perf_counter() - started < 2
+    assert entered.wait(timeout=10)
+    assert offsets == [50]
+    assert chat._start_list_continuation(store) is False
+    release.set()
+    deadline = time.perf_counter() + 10
+    while chat._LIST_CONTINUATION_RUNNING:
+        assert time.perf_counter() < deadline
+        time.sleep(0.01)
+    # Stub store without the face: skipped, never raises.
+    assert chat._start_list_continuation(object()) is False
+    chat_text = (ROOT / "src/gateway/chat.py").read_text(
+        encoding="utf-8")
+    assert "jarvis-session-list-continuation" in chat_text
+    assert "list_continuation_started" in chat_text
+    main_text = (ROOT / "src/gateway/main.py").read_text(
+        encoding="utf-8")
+    assert "list_continuation=" in main_text

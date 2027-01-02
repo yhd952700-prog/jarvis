@@ -2587,6 +2587,46 @@ class ConversationStore:
             ids.add(rest)
         return sorted(ids)
 
+    def prejudge_session_ids(
+        self, offset: Any = 0, limit: Any = 25,
+    ) -> int:
+        """Warm the key-judgement memo for one raw-key chunk.
+
+        QG rework (database-8f41da3e0bf1): the bounded warmup
+        probe (probe_limit=50) cut chat_step to 314.5ms run
+        53309114087 but moved the remaining ~950 cold
+        judgements onto the first user list (list_warmup
+        2160.3ms, was 541.9ms) -- cost moved to the first
+        screen, not removed. The judgement verdict is a pure
+        function of the exact rest string and memoised
+        (session_value lru_cache), so a background continuation
+        can pre-judge the remaining raw keys chunk by chunk
+        after the bounded probe, without blocking the chat
+        step or changing any list result: this face returns
+        only how many raw keys the chunk held, writes
+        nothing, and list_session_ids still judges (now from
+        memo) and filters exactly as before. Garbage bounds
+        judge nothing and return 0.
+        """
+        if type(offset) is not int or offset < 0 \
+                or type(limit) is not int or limit <= 0:
+            return 0
+        with self._lock:
+            rows = self._conn.execute(
+                "WITH RECURSIVE ids(x) AS ("
+                " SELECT MIN(principal_id) FROM conversation_turns"
+                " UNION ALL"
+                " SELECT (SELECT MIN(principal_id)"
+                " FROM conversation_turns WHERE principal_id > x)"
+                " FROM ids WHERE x IS NOT NULL)"
+                " SELECT x FROM ids WHERE x IS NOT NULL"
+                f" LIMIT {limit} OFFSET {offset}"
+            ).fetchall()
+        for (raw,) in rows:
+            if type(raw) is str and raw.startswith("jarvis-"):
+                chat_session_id_or_none(raw[len("jarvis-"):])
+        return len(rows)
+
     def list_sessions_page(
         self,
         principal: Optional[str],

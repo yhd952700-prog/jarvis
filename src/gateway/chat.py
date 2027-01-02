@@ -326,6 +326,75 @@ def get_conversation_store():
     return _impl()
 
 
+# Background list-judgement continuation (database-8f41da3e0bf1
+# QG rework): bounded probe alone moved cold judgement cost to
+# the first user list (list_warmup 2160.3ms run 53309114087 vs
+# 541.9ms before, chat_step 314.5ms). After the bounded probe a
+# single-flight daemon thread pre-judges the remaining raw keys
+# in small chunks with yields, so neither the chat step nor the
+# first list pays the full cold judgement; the memoised verdict
+# is identical and full list semantics are unchanged. Capped at
+# the judgement memo capacity (8192): pre-judging beyond it
+# would evict the ids the first page needs. Best-effort: a
+# failure is logged and the first list judges cold exactly as
+# before the bounded probe existed.
+_LIST_CONTINUATION_LOCK = threading.Lock()
+_LIST_CONTINUATION_RUNNING = False
+_LIST_CONTINUATION_CAP = 8000
+
+
+def _start_list_continuation(store: Any) -> bool:
+    """Spawn the chunked pre-judgement thread; False if one is
+    already running or the store has no prejudge face (stubs)."""
+    global _LIST_CONTINUATION_RUNNING
+    prejudge = getattr(store, "prejudge_session_ids", None)
+    if not callable(prejudge):
+        return False
+    with _LIST_CONTINUATION_LOCK:
+        if _LIST_CONTINUATION_RUNNING:
+            return False
+        _LIST_CONTINUATION_RUNNING = True
+
+    def _continue() -> None:
+        global _LIST_CONTINUATION_RUNNING
+        started = time.perf_counter()
+        judged = 0
+        try:
+            # Offset 50: the bounded probe already judged the
+            # first raw page synchronously.
+            offset = 50
+            while offset < _LIST_CONTINUATION_CAP:
+                raw = prejudge(offset, 25)
+                if type(raw) is not int or raw <= 0:
+                    break
+                judged += raw
+                offset += raw
+                if raw < 25:
+                    break
+                # Yield between chunks: foreground requests
+                # arriving mid-continuation share the GIL with
+                # a background optimisation, never queue behind
+                # the whole remaining library.
+                time.sleep(0.002)
+            logger.info(
+                "session list judgement continuation done: "
+                "%d raw keys in %.1fms",
+                judged, (time.perf_counter() - started) * 1000)
+        except Exception:  # noqa: BLE001 - 续判失败回落冷判
+            logger.warning(
+                "session list judgement continuation failed",
+                exc_info=True)
+        finally:
+            with _LIST_CONTINUATION_LOCK:
+                _LIST_CONTINUATION_RUNNING = False
+
+    threading.Thread(
+        target=_continue,
+        name="jarvis-session-list-continuation",
+        daemon=True).start()
+    return True
+
+
 def warmup() -> Dict[str, float]:
     """后台预热对话链的重依赖（不阻塞就绪；失败由调用方如实上报）。
 
@@ -415,6 +484,11 @@ def warmup() -> Dict[str, float]:
 
         _timings["list_probe_ms"] = (
             time.perf_counter() - _probe_started) * 1000
+        # Remaining ids pre-judge in the background (see
+        # _start_list_continuation): not joined, so chat_step
+        # stays bounded and the first list reads memo hits.
+        _timings["list_continuation_started"] = (
+            1.0 if _start_list_continuation(store) else 0.0)
         _mount_started = time.perf_counter()
 
         # Exercise the mount history-page path once here
