@@ -176,7 +176,7 @@ async def run_faststream(total: int) -> None:
         else:
             raise AssertionError("bad typed message must raise")
         # mock only exists under the test broker (run 53256487080)
-        on_total.mock.assert_called_once()
+        assert on_total.mock.call_count == 2  # good+bad publish recorded
     assert len(received) == 1, received
     assert received[0].total == total, received
     assert received[0].source == "temporal", received
