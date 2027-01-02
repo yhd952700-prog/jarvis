@@ -12,6 +12,13 @@ def make_pump(tmp_path, executor, **kw):
     kw.setdefault("ledger", ledger)
     kw.setdefault("budget_check", lambda name: {})
     kw.setdefault("budget_record", lambda name, usage: None)
+    # Isolate from real host pressure (CI 53307939206 shard17, E24
+    # shard-05 precedent in test_s3_2_sig): the default steward reads
+    # live CPU/mem via the dual-engine core; strained (or a slow cold
+    # pressure call) defers claiming normal work, so wait_stopped(5)
+    # expired with stop_reason None under shard load. Steward-specific
+    # tests pass steward_fn explicitly and still exercise that path.
+    kw.setdefault("steward_fn", lambda: {"level": "normal"})
     kw.setdefault("poll_interval", 0.02)
     kw.setdefault("approval_poll_interval", 0.01)
     return ResidentPump("bot-test", queue=DispatchQueue(), executor=executor, **kw), ledger
@@ -242,3 +249,28 @@ def test_steward_pressure_never_runs_on_event_loop_thread(tmp_path):
 
     asyncio.run(main())
     assert seen["ident"] != seen["loop_ident"]
+
+
+def test_monthly_cap_stop_isolated_from_host_pressure(tmp_path, monkeypatch):
+    # Regression (CI 53307939206 shard17): even if the real host
+    # steward reports strained, make_pump must not consult it, so the
+    # monthly-cap stop stays deterministic under shard load.
+    import src.ai.resident_pump as pump_mod
+
+    monkeypatch.setattr(pump_mod, "steward_pressure",
+                        lambda: {"level": "strained"})
+
+    async def main():
+        pump, _ = make_pump(
+            tmp_path,
+            lambda item, route: {"status": "completed",
+                                 "usage": {"total_tokens": 50, "calls": 1}},
+            bot_monthly_token_cap=50)
+        assert pump.steward_fn() == {"level": "normal"}
+        pump.submit({"id": "i1", "goal_id": "g1", "title": "a"})
+        pump.submit({"id": "i2", "goal_id": "g2", "title": "b"})
+        await pump.start()
+        status = await pump.wait_stopped(timeout=5)
+        assert status["stop_reason"] == "budget_exceeded"
+        assert status["tracked_goals"]["g1"] == "completed"
+    asyncio.run(main())

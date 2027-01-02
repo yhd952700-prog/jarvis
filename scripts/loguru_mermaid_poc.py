@@ -145,7 +145,7 @@ console.log('MERMAID_POC version=13.0.0 ' +
 
 def _run(cmd, **kwargs):
     print("+", " ".join(str(c) for c in cmd), flush=True)
-    return subprocess.run(cmd, check=True, **kwargs)
+    return subprocess.run(cmd, check=True, timeout=900, **kwargs)
 
 
 def loguru_half(tmp: Path) -> None:
