@@ -272,6 +272,32 @@ class TestCapabilityDiscovery:
         none = registry.discover_by_capability("admin")
         assert none == []
 
+    def test_phone_shaped_slug_hex_principal_registers(self):
+        # CI 53314051193 shard4: _uid("agent-ok") mints
+        # agent-ok-<hex10>; an all-digit suffix starting with 0
+        # read as a landline phone PII and register() raised
+        # ValueError("invalid agent registration") ~0.09% of
+        # runs.  The minted slug-hex shape is an identifier,
+        # not a phone number; sensitive slug segments and the
+        # bare digit run still refuse.
+        from src.common.delegate_value import judged_principal
+        from src.common.session_value import secret_shaped_text
+
+        registry = AgentRegistry()
+        agent = registry.register(
+            "agent-ok-0720859634", capabilities=["compute"],
+            trust_score=0.9)
+        assert agent.principal == "agent-ok-0720859634"
+        assert agent.registered is True
+        assert judged_principal("agent-ok-0123456789") == \
+            "agent-ok-0123456789"
+        assert secret_shaped_text("agent-ok-0720859634") is False
+        for bad in ("sk-0123456789", "password-0123456789",
+                    "auth-token-0123456789", "api-key-0123456789",
+                    "0720859634"):
+            assert judged_principal(bad) == "", bad
+            assert secret_shaped_text(bad) is True, bad
+
     def test_unregister_removes_from_discovery(self):
         registry = AgentRegistry()
         p = _uid("u1")
