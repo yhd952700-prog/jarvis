@@ -46,7 +46,7 @@ GOOGLE_SKILLS_PIN = "6b178b3d204f26def0ba36df99090e288b3ed469"
 
 def _run(cmd, **kwargs):
     print("+", " ".join(str(c) for c in cmd), flush=True)
-    subprocess.run(cmd, check=True, **kwargs)
+    subprocess.run(cmd, check=True, timeout=900, **kwargs)
 
 
 def google_skills_half(tmp: Path) -> None:
