@@ -768,7 +768,7 @@ def self_test_fake_secret(root: Path) -> dict:
         # NB: "AKIA"+"FAKE..." is allowlisted by gitleaks as an obvious
         # placeholder and is NOT caught (verified 2026-12-20); the plant
         # must look like a real key shape to prove detection works.
-        fake.write_text("aws_access_key_id = " + "AKIA" + "Q7X2M9PL4KD8R3WZ\n")
+        fake.write_text("aws_access_key_id = " + "AKIA" + "Q7X2MPLKDRWZAB34\n")
         result = scan_gitleaks(root, target=Path(tmp))
     result["self_test"] = "fake-secret"
     return result

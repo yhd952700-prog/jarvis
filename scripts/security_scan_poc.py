@@ -71,7 +71,7 @@ def gitleaks_scan(exe, verb, target, report, stdin_text=None):
 
 def gitleaks_poc(exe: Path, tmp: Path) -> None:
     # Clearly fake, assembled at runtime: no literal secret in git.
-    fake = "AKIA" + "Q7X2M9PL4KD8R3WZ"
+    fake = "AKIA" + "Q7X2MPLKDRWZAB34"
     plant = f"aws_access_key_id = {fake}\n"
 
     clean = tmp / "clean"
@@ -152,7 +152,7 @@ def trivy_poc(tmp: Path) -> None:
     check(proc.returncode == 1 and len(vulns) >= 1,
           "trivy fs vulnerable pin caught exit 1")
 
-    fake = "AKIA" + "Q7X2M9PL4KD8R3WZ"
+    fake = "AKIA" + "Q7X2MPLKDRWZAB34"
     secret = tmp / "tsecret"
     secret.mkdir()
     (secret / "config.txt").write_text(
