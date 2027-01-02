@@ -37,10 +37,12 @@ if workflow is not None:
     # Path.resolve must pass through (run 53253363179).
     with workflow.unsafe.imports_passed_through():
         import sys
-        from pathlib import Path
 
-        ROOT = Path(__file__).resolve().parent.parent
-        sys.path.insert(0, str(ROOT))
+        # String ops only: Path.resolve is sandbox-restricted
+        # even inside imports_passed_through (run 53254865210).
+        ROOT = __file__.rsplit("/", 2)[0] or "."
+        if ROOT not in sys.path:
+            sys.path.insert(0, ROOT)
 
         from src.common.faststream_spec import (  # noqa: E402
             faststream_spec_check,
